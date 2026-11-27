@@ -1,13 +1,29 @@
-/* Item 10, layout B (Albin 2026-11-21): one row of same-size buttons, the
-   everyday ones at the left and the destructive ones pushed to the right. A
-   phone gives each group its own lines, the destructive ones last. Its own
-   file so devices.component.css stays inside the per-stylesheet budget. */
-.actions { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0.5rem 1.5rem; }
+/* Item 10, layout B (Albin 2026-11-21): same-size buttons, the everyday ones
+   first and the destructive ones on their own line after them, both from the
+   left (a phone-width card: two to a line, below). Its own file so
+   devices.component.css stays inside the per-stylesheet budget. */
+.actions { display: flex; flex-direction: column; gap: 0.5rem; }
 .act-main, .act-danger { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.act-danger { margin-left: auto; }
-.actions .btn, .actions select { min-width: 9.5rem; min-height: 2.15rem; text-align: center; white-space: normal; }
+/* 10.5rem: wide enough for the longest everyday label (Pull the summary now),
+   so a card's buttons come out the same width; three still fit a half-width
+   desktop card (about 34rem). */
+.actions .btn, .actions select { min-width: 10.5rem; min-height: 2.15rem; text-align: center; white-space: normal; }
+/* A link styled as a button (Import a CSV) centred as a <button> centres its
+   label, so the labels of a row line up whatever the row's height. */
+.actions .btn { display: inline-flex; align-items: center; justify-content: center; }
 .btn-wrap { display: flex; }
-@media (max-width: 560px) {
-  .act-main, .act-danger { display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin-left: 0; }
+/* The destructive buttons carry no .btn-primary/.btn-secondary, so they had
+   the browser's 2px button border and normal-weight text: the same 1px
+   border and semibold label as the buttons beside them, in red. */
+.actions .btn.danger { border: 1px solid rgba(248, 113, 113, 0.7); font-weight: 600; }
+/* A phone-width card: two to a line with no label wrapping, the buttons
+   running on from the everyday group into the destructive one (Pair again
+   and Forget the pairing share a line). The tighter padding is what lets
+   "Pull the summary now" fit half a phone's card; a longer translation still
+   wraps rather than spilling out. */
+@container (max-width: 26rem) {
+  .actions:has(> .act-main) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .act-main, .act-danger { display: contents; }
   .actions .btn, .actions select, .btn-wrap { min-width: 0; width: 100%; }
+  .actions .btn { padding-left: 0.4rem; padding-right: 0.4rem; }
 }
