@@ -5,6 +5,48 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.3.4] - 2026-11-28
+
+### Added
+- **The session page's detail chart zooms to a drag (#145).** A mouse drag
+  across the chart zooms to that part, as OSCAR's charts do, with a blue box
+  while dragging; Shift and drag pans. Touch is unchanged (one finger pans,
+  two pinch). Thanks [rccoleman](https://github.com/rccoleman).
+- **The detail chart lists the night's figures (#140).** One line with the
+  night's min, median, 95% and 99.5% under the chart, and a second line for
+  the part in view once zoomed. They are taken from the values the chart
+  draws, so they will not match OSCAR's full-resolution figures exactly; the
+  ⓘ note says so. Flow has no line. Thanks
+  [rccoleman](https://github.com/rccoleman).
+
+### Fixed
+- **An O2Ring over a Mule: one request at a time, and a failed download no
+  longer breaks every later one (#135).** In `http` mode the collect
+  endpoint's download and the regular live poll shared one connection to the
+  Mule; a poll during a long download broke it, and every later request
+  failed with `Failed initialization` until a restart. Requests now take
+  turns, a failed request starts over on a fresh connection, collects run
+  one at a time, and `POST /api/oximetry/collect` answers `502` with
+  `ring_unreachable` or `download_failed` instead of `no_new_files` when the
+  ring cannot be read. Direct Bluetooth was not affected. Reported by
+  [szabolcs-kun](https://github.com/szabolcs-kun), fixed with
+  [rccoleman](https://github.com/rccoleman) (#139).
+- **force_complete closes a night that started after midnight (#136).** The
+  night was closed under the date the session started instead of the card
+  folder it is stored in, so it stayed `live`; the MQTT `force_complete`
+  command did not close the night at all. Both close it under its card
+  folder now, and the close holds through a reparse and a restart. Reported
+  by [szabolcs-kun](https://github.com/szabolcs-kun).
+- **Stream stamps that run a little early no longer cost a sample (#138).**
+  An AirSense 11 stamps each second a few ms short of its samples; over an
+  hour the sample grid got ahead of the stamps and a real sample was taken
+  for a repeat and dropped, one to four times a night. A block's samples are
+  skipped only when it repeats time already covered. Thanks
+  [rccoleman](https://github.com/rccoleman).
+- **AirSense 11 pairing failures now include the machine's own error code
+  (#144).** "machine refused the code" now says which refusal, for example
+  `(-11005 VerificationFailure)`.
+
 ## [7.3.3] - 2026-11-28
 
 ### Added
