@@ -337,6 +337,7 @@ std::optional<nlohmann::ordered_json> Session::call(int id, const std::string& m
     std::vector<uint8_t> frame;
     {
         std::lock_guard<std::mutex> lk(m_);
+        rpc_error_.clear();
         if (!connected_) return std::nullopt;
         // SDD-071: only requests that carry no key material are captured.
         if (capture_ && (method == "Get" || method == "SubscribeEvent" ||
@@ -377,6 +378,11 @@ std::optional<nlohmann::ordered_json> Session::call(int id, const std::string& m
         *err = (e->is_object() && code != e->end() && code->is_number())
                    ? static_cast<int>(code->get<double>())
                    : -1;
+        const auto msg = e->is_object() ? e->find("message") : e->end();
+        rpc_error_ = " (" + std::to_string(*err);
+        if (e->is_object() && msg != e->end() && msg->is_string())
+            rpc_error_ += " " + msg->get<std::string>().substr(0, 80);
+        rpc_error_ += ")";
         return std::nullopt;
     }
     const auto res = r.find("result");
@@ -430,7 +436,7 @@ Result Session::pairStart() {
             last_error_ = "the machine disconnected during the key exchange";
             return Result::Connect;
         }
-        last_error_ = ec ? "machine refused the key exchange" : "key exchange failed";
+        last_error_ = ec ? "machine refused the key exchange" + rpc_error_ : "key exchange failed";
         return ec ? Result::Verify : Result::Protocol;
     }
     server_pk_ = *server_pk;
@@ -487,7 +493,7 @@ Result Session::pairConfirm(const std::string& code, Credentials* out) {
             last_error_ = "the machine disconnected before it confirmed";
             r = Result::Connect;
         } else {
-            last_error_ = ec ? "machine refused the code" : "no answer to the confirmation";
+            last_error_ = ec ? "machine refused the code" + rpc_error_ : "no answer to the confirmation";
             r = ec ? Result::Verify : Result::Protocol;
         }
     } else if (!client_id || !m2 || !nonce || client_id->empty() || client_id->size() > 32) {

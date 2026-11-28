@@ -221,6 +221,9 @@ private:
     std::optional<Cipher> cipher_;
     int next_id_ = 2;
     std::string last_error_;
+    // #144: the last error reply's code and message, as the machine sent them
+    // (" (-11005 VerificationFailure)"), for the pairing's refusal text.
+    std::string rpc_error_;
 
     int pending_id_ = -1;
     std::optional<json> reply_;

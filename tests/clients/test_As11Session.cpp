@@ -235,7 +235,8 @@ TEST(As11Session, AWrongCodeIsRefusedAndNothingIsKept) {
     EXPECT_EQ(rig.session.pairConfirm("4830", &c), Result::Verify);
     EXPECT_FALSE(c.valid());
     EXPECT_FALSE(rig.session.pairPending());
-    EXPECT_EQ(rig.session.lastError(), "machine refused the code");
+    // #144: the machine's own code and message say which refusal it was.
+    EXPECT_EQ(rig.session.lastError(), "machine refused the code (-11005 refused)");
     // The exchange is closed: a second code needs a new start.
     EXPECT_EQ(rig.session.pairConfirm(kCode, &c), Result::Protocol);
 }
