@@ -1093,10 +1093,20 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
             annotations: baseAnns,
           },
           zoom: {
-            pan: { enabled: true, mode: 'x', onPanComplete: onZoomed },
+            // A mouse drag zooms to the part dragged across, as OSCAR's does;
+            // Shift and drag pans. The plugin asks for Shift from a mouse
+            // only, so a finger still pans and two pinch.
+            pan: { enabled: true, mode: 'x', modifierKey: 'shift', onPanComplete: onZoomed },
             zoom: {
               wheel: { enabled: true },
               pinch: { enabled: true },
+              drag: {
+                enabled: true,
+                threshold: 5,   // a click is not a zoom
+                backgroundColor: 'rgba(100, 181, 246, 0.15)',
+                borderColor: '#64b5f6',
+                borderWidth: 1,
+              },
               mode: 'x',
               onZoomComplete: onZoomed,
             },
