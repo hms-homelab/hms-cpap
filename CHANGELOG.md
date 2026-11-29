@@ -5,6 +5,17 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.4.1] - 2026-11-29
+
+### Fixed
+- **A Devices card's buttons line up at every width (#152).** The
+  destructive buttons (Forget the pairing and the like) get their own line after
+  the everyday ones instead of sitting alone at the right of a second line,
+  every button is the same width, a phone-width card puts two to a line
+  without wrapping a label, and the destructive buttons have the same border
+  and weight as the rest, still in red. Thanks
+  [rccoleman](https://github.com/rccoleman).
+
 ## [7.4.0] - 2026-11-29
 
 ### Added
