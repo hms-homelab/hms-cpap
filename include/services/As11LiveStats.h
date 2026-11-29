@@ -90,6 +90,11 @@ public:
     /// a second.
     bool announceIfDue(long long now_s);
     bool announced() const;
+    /// Home Assistant came online (its birth message on homeassistant/status):
+    /// with the option on, the configs are said again, as every other
+    /// hms-cpap entity is, so a broker that kept no retained messages does
+    /// not leave the sensors gone; with it off, nothing is sent.
+    bool homeAssistantOnline(bool enabled);
     /// Offers a snapshot; sends what is due. Returns how many messages went out.
     int offer(const As11LiveStats::Snapshot& s, long long now_s);
     /// The option was switched off: the discovery configs are cleared (an

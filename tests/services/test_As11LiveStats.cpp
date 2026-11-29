@@ -206,6 +206,24 @@ TEST_F(As11LiveStatsPublisherTest, ABrokerThatIsAwayIsAskedOnceAMinuteNotEverySe
     EXPECT_EQ(tries, after) << "said once, not again";
 }
 
+TEST_F(As11LiveStatsPublisherTest, AHomeAssistantBirthSaysTheConfigsAgainOnlyWithTheOptionOn) {
+    As11LiveStatsPublisher p(pub, "dev", "CPAP", 10);
+    ASSERT_TRUE(p.announce());
+    out.clear();
+    // Already announced: the birth still says them again (a broker without
+    // retained messages lost them), like every other hms-cpap entity.
+    EXPECT_TRUE(p.homeAssistantOnline(true));
+    int configs = 0;
+    for (auto& m : out) {
+        EXPECT_TRUE(m.retain) << m.topic;
+        if (!m.payload.empty() && m.topic.rfind("homeassistant/sensor/dev/as11_live_", 0) == 0) ++configs;
+    }
+    EXPECT_EQ(configs, 11);
+    out.clear();
+    EXPECT_FALSE(p.homeAssistantOnline(false));
+    EXPECT_TRUE(out.empty()) << "the option off: nothing is sent";
+}
+
 TEST_F(As11LiveStatsPublisherTest, FiguresGoOutRoundedAndTheSensorsComeOnline) {
     As11LiveStatsPublisher p(pub, "dev", "CPAP", 10);
     EXPECT_EQ(p.offer(snap(3.04, 9.06), 1000), 3);   // online + leak + pressure

@@ -1433,6 +1433,9 @@ private:
     /// Announces the sensors once (a broker that is away: tried again at
     /// most once a minute); true when they are announced.
     bool announceAs11LiveStats();
+    /// Home Assistant came online: the live sensors are said again when the
+    /// option is on, as DataPublisherService says its own.
+    void as11LiveStatsHomeAssistantOnline();
 
     /// SDD-050: hand the publisher what the card's identification file says
     /// the machine is. The card root is the local folder when the card is

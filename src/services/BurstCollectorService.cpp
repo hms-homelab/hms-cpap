@@ -424,6 +424,7 @@ void BurstCollectorService::initMqtt() {
 
 void BurstCollectorService::initDataPublisher() {
     data_publisher_ = std::make_unique<DataPublisherService>(mqtt_client_, db_service_);
+    data_publisher_->setOnHomeAssistantOnline([this] { as11LiveStatsHomeAssistantOnline(); });
     // SDD-050: before initialize(), so the first announce already names the
     // machine rather than announcing a bare device and correcting it.
     refreshCardIdentity();
@@ -1026,6 +1027,10 @@ bool BurstCollectorService::announceAs11LiveStats() {
     // Once it has succeeded, nothing; while the broker is away, a try at
     // most once a minute (not with every one-second block).
     return pub && pub->announceIfDue(static_cast<long long>(std::time(nullptr)));
+}
+
+void BurstCollectorService::as11LiveStatsHomeAssistantOnline() {
+    if (const auto pub = as11StatsPublisher()) pub->homeAssistantOnline(as11LiveStatsEnabled());
 }
 
 void BurstCollectorService::applyAs11LiveStats(bool on) {
@@ -5782,6 +5787,7 @@ void BurstCollectorService::reloadConfig() {
     // Rebuild DataPublisherService if DB or MQTT changed
     if (rebuild_publisher) {
         data_publisher_ = std::make_unique<DataPublisherService>(mqtt_client_, db_service_);
+        data_publisher_->setOnHomeAssistantOnline([this] { as11LiveStatsHomeAssistantOnline(); });
         data_publisher_->initialize();
         setupMqttSubscriptions();
     }

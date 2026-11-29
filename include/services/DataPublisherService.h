@@ -8,6 +8,7 @@
 #include "utils/MachineIdentity.h"
 #include <json/json.h>
 #include "clients/IO2RingClient.h"
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -48,6 +49,11 @@ public:
      * @return true if initialized successfully
      */
     bool initialize();
+
+    /// Also run when Home Assistant comes online (its birth message), after
+    /// this service has said its own discovery again: for the entities it
+    /// does not own (the AirSense 11's live figures). Set before initialize().
+    void setOnHomeAssistantOnline(std::function<void()> fn) { on_ha_online_ = std::move(fn); }
 
     /**
      * Publish complete CPAP session
@@ -204,6 +210,7 @@ public:
     void publishOximetrySummary(const std::string& sleep_date_yyyymmdd);
 
 private:
+    std::function<void()> on_ha_online_;
     /// The card-health entities are declared once per run.
     bool card_health_declared_ = false;
     std::shared_ptr<hms::MqttClient> mqtt_client_;

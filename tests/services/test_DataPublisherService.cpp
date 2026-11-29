@@ -125,6 +125,27 @@ TEST_F(DataPublisherServiceTest, HAStatusOnline_RepublishesDiscovery) {
 }
 
 /**
+ * Test: the birth hook (the AirSense 11's live sensors) runs on "online" only,
+ * after the service's own discovery.
+ */
+TEST_F(DataPublisherServiceTest, HAStatusOnline_RunsTheBirthHookAndOfflineDoesNot) {
+    if (!mqtt_client->connect()) GTEST_SKIP() << "MQTT broker not available";
+    std::atomic<int> hooked{0};
+    data_publisher->setOnHomeAssistantOnline([&hooked] { hooked++; });
+    data_publisher->initialize();
+    auto ha = std::make_unique<hms::MqttClient>(testMqttConfig("test_ha_birth_hook"));
+    ASSERT_TRUE(ha->connect());
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    ha->publish("homeassistant/status", "offline", 1, false);
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    EXPECT_EQ(hooked.load(), 0) << "offline runs nothing";
+    ha->publish("homeassistant/status", "online", 1, false);
+    for (int i = 0; i < 50 && hooked.load() == 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(hooked.load(), 1);
+    ha->disconnect();
+}
+
+/**
  * Test: HA status "offline" message does NOT trigger discovery
  */
 TEST_F(DataPublisherServiceTest, HAStatusOffline_DoesNotRepublish) {

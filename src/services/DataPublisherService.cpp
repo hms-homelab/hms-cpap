@@ -41,6 +41,7 @@ bool DataPublisherService::initialize() {
                 if (payload == "online") {
                     std::cout << "🏠 Home Assistant restarted, republishing discovery..." << std::endl;
                     publishDiscovery();
+                    if (on_ha_online_) on_ha_online_();
                 }
             }, 1);
         std::cout << "✅ Subscribed to homeassistant/status" << std::endl;

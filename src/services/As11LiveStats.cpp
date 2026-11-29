@@ -189,6 +189,11 @@ bool As11LiveStatsPublisher::announced() const {
     return announced_;
 }
 
+bool As11LiveStatsPublisher::homeAssistantOnline(bool enabled) {
+    if (!enabled) return false;
+    return announce();
+}
+
 int As11LiveStatsPublisher::offer(const As11LiveStats::Snapshot& snap, long long now_s) {
     if (!publish_ || !snap.streaming || !snap.any()) return 0;
     std::lock_guard<std::mutex> lk(mu_);
