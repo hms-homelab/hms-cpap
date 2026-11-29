@@ -795,6 +795,7 @@ TEST(HealthEngines, SqliteFailureBranchesAndTheNextSuccess) {
     EXPECT_EQ(m.snapshot().database.status, Status::Ok) << "the next success";
     EXPECT_FALSE(db.executeQueryChecked("SELECT * FROM no_such_table", {}).ok);
     EXPECT_EQ(m.snapshot().database.status, Status::Ok) << "a statement refused is the engine answering";
+    db.disconnect();   // Windows cannot remove a folder whose database file is open
     fs::remove_all(dir);
 }
 
@@ -939,6 +940,12 @@ TEST_P(HealthUnderAHeldEngine, BothRoutesAnswerWithin50ms) {
     expectRoutesAnswerFast(m);
     for (auto& t : holders) t.join();
     EXPECT_TRUE(probe.get());
+    // Every copy of the engine let go first: Windows cannot remove a folder
+    // whose database file is still open.
+    probe = {};
+    holders.clear();
+    is_connected = nullptr;
+    keep.reset();
     m.reset();
     fs::remove_all(dir);
 }
