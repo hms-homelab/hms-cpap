@@ -30,6 +30,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   memory figures) when it connects and once on each change, never on a
   timer. With the switch off, nothing of it goes. The switch's hint says so,
   in all five languages.
+- **An AirSense 11's live figures in Home Assistant while it streams therapy
+  (#147).** With "Send live figures to Home Assistant during therapy" on (in
+  the AirSense 11's Bluetooth settings, needs MQTT), the leak, mask pressure,
+  therapy and expiratory pressure, respiratory rate, tidal volume, minute
+  ventilation, snore, flow limitation, and SpO2 and heart rate when the
+  machine's oximeter sends them, appear as 11 sensors of the hms-cpap device
+  on `cpap/<device_id>/realtime/as11/<name>`. A figure goes out at most every
+  10 seconds and only when it moved, and never retained, so a Home Assistant
+  restart does not replay a stale value into automations. The sensors read
+  unavailable when therapy ends or when hms-cpap stops (through the broker's
+  will on `cpap/<device_id>/status`). They are announced under the device id,
+  so a device id change clears them, and again whenever Home Assistant comes
+  online, like every other hms-cpap entity. Switching the option off removes
+  them. Thanks [rccoleman](https://github.com/rccoleman).
 
 ### Changed
 - **`/health` keeps its shape and is still 200 whenever hms-cpap answers.**
