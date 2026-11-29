@@ -59,6 +59,21 @@ export function as11LiveFigures(d: As11Live | null): (As11LiveFigure & { icon: s
   return out;
 }
 
+/**
+ * How old the figures are now, in seconds: the age the server gave with the
+ * last good reply plus the time since that reply arrived (this browser's
+ * clock), so the figures keep ageing while later requests fail.
+ */
+export function as11LiveAgeS(d: As11Live | null, receivedAtMs: number, nowMs: number): number {
+  if (!d) return 0;
+  return (d.age_s ?? 0) + Math.max(0, nowMs - receivedAtMs) / 1000;
+}
+
+/** The figures are stalled, not live, once they are older than AS11_LIVE_STALE_S. */
+export function as11LiveIsStale(d: As11Live | null, receivedAtMs: number, nowMs: number): boolean {
+  return !!d && as11LiveAgeS(d, receivedAtMs, nowMs) > AS11_LIVE_STALE_S;
+}
+
 /** When to ask again: not at all without the AirSense 11 over Bluetooth, soon while it streams. */
 export function as11LiveNextPollMs(d: As11Live | null): number | null {
   if (!d) return AS11_LIVE_IDLE_MS;             // the request failed: try again later

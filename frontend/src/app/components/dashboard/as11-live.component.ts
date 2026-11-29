@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslatePipe } from '@ngx-translate/core';
 import { CpapApiService } from '../../services/cpap-api.service';
-import { As11Live, As11LiveFigure, AS11_LIVE_STALE_S, as11LiveFigures, as11LiveNextPollMs } from './as11-live';
+import { As11Live, As11LiveFigure, as11LiveAgeS, as11LiveFigures, as11LiveIsStale, as11LiveNextPollMs } from './as11-live';
 
 /**
  * The AirSense 11's live figures (leak, mask pressure, respiratory rate...)
@@ -20,7 +20,7 @@ import { As11Live, As11LiveFigure, AS11_LIVE_STALE_S, as11LiveFigures, as11LiveN
       <div class="section-header">
         <div class="section-title"><i class="fa-solid fa-tower-broadcast"></i> {{ 'dashboard.as11Live.title' | translate }}</div>
         <div class="section-subtitle" [class.stale]="stale">
-          {{ stale ? ('dashboard.as11Live.stale' | translate: { seconds: data?.age_s }) : ('dashboard.as11Live.subtitle' | translate) }}
+          {{ stale ? ('dashboard.as11Live.stale' | translate: { seconds: staleSeconds }) : ('dashboard.as11Live.subtitle' | translate) }}
         </div>
       </div>
       <div class="metrics-row" [class.stale]="stale">
@@ -54,11 +54,19 @@ export class As11LiveComponent implements OnInit, OnDestroy {
   figures: (As11LiveFigure & { icon: string })[] = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
   private gone = false;
+  /** When the last good reply arrived, and when the last request ended (good or failed). */
+  private receivedAt = 0;
+  private checkedAt = 0;
 
   constructor(private api: CpapApiService) {}
 
+  /** Judged at the last request, so figures kept from a good reply go stale while later requests fail. */
   get stale(): boolean {
-    return (this.data?.age_s ?? 0) > AS11_LIVE_STALE_S;
+    return as11LiveIsStale(this.data, this.receivedAt, this.checkedAt);
+  }
+
+  get staleSeconds(): number {
+    return Math.round(as11LiveAgeS(this.data, this.receivedAt, this.checkedAt));
   }
 
   ngOnInit(): void {
@@ -79,8 +87,10 @@ export class As11LiveComponent implements OnInit, OnDestroy {
 
   private landed(d: As11Live | null): void {
     if (this.gone) return;
+    this.checkedAt = Date.now();
     if (d) {
       this.data = d;
+      this.receivedAt = this.checkedAt;
       this.figures = as11LiveFigures(d);
     }
     const next = as11LiveNextPollMs(d);
