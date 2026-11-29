@@ -6,9 +6,10 @@ import { As11Live, As11LiveFigure, AS11_LIVE_STALE_S, as11LiveFigures, as11LiveN
 
 /**
  * The AirSense 11's live figures (leak, mask pressure, respiratory rate...)
- * while it streams therapy. Draws nothing unless the option is on in
- * Settings and the machine is streaming; it asks once, and keeps asking only
- * when the option is on.
+ * while it streams therapy over this host's Bluetooth. Draws nothing unless
+ * the machine is streaming; it asks once, and keeps asking only when the
+ * AirSense 11 over Bluetooth is set up. Not tied to the Settings option that
+ * sends the figures to Home Assistant.
  */
 @Component({
   selector: 'app-as11-live',
@@ -24,11 +25,8 @@ import { As11Live, As11LiveFigure, AS11_LIVE_STALE_S, as11LiveFigures, as11LiveN
       </div>
       <div class="metrics-row" [class.stale]="stale">
         <div class="rt-card" *ngFor="let f of figures">
-          <div class="rt-icon"><i class="fa-solid" [ngClass]="f.icon"></i></div>
-          <div class="rt-content">
-            <div class="rt-label">{{ 'dashboard.as11Live.' + f.label | translate }}</div>
-            <div class="rt-value">{{ f.value }}<span class="rt-unit" *ngIf="f.unit"> {{ f.unit }}</span></div>
-          </div>
+          <div class="rt-label"><i class="fa-solid" [ngClass]="f.icon"></i>{{ 'dashboard.as11Live.' + f.label | translate }}</div>
+          <div class="rt-value">{{ f.value }}<span class="rt-unit" *ngIf="f.unit"> {{ f.unit }}</span></div>
         </div>
       </div>
     </div>
@@ -39,12 +37,14 @@ import { As11Live, As11LiveFigure, AS11_LIVE_STALE_S, as11LiveFigures, as11LiveN
     .section-title { font-size: 1.05rem; font-weight: 600; color: #e0e0e0; }
     .section-subtitle { font-size: 0.8rem; color: #888; margin-top: 0.2rem; }
     .section-subtitle.stale { color: #f0a050; }
-    .metrics-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+    /* An even grid: every card the same width, whatever the last row holds. */
+    .metrics-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 0.75rem; }
     .metrics-row.stale { opacity: 0.5; }
-    .rt-card { display: flex; align-items: center; gap: 0.75rem; flex: 1 1 160px; min-width: 160px;
-      background: #1e1e2f; border: 1px solid #333; border-radius: 8px; padding: 0.9rem 1rem; }
-    .rt-icon { font-size: 1.1rem; color: #60a5fa; }
-    .rt-label { font-size: 0.75rem; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+    .rt-card { min-width: 0; background: #1e1e2f; border: 1px solid #333; border-radius: 8px; padding: 0.8rem 1rem; }
+    /* The icon beside the label, on one line, so every value sits at the same height. */
+    .rt-label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; color: #888;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 0.3rem; }
+    .rt-label i { color: #60a5fa; font-size: 0.9rem; flex: none; }
     .rt-value { font-size: 1.5rem; font-weight: 700; color: #e0e0e0; }
     .rt-unit { font-size: 0.8rem; font-weight: 400; color: #888; }
   `],

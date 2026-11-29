@@ -121,7 +121,7 @@ TEST(As11LiveStats, TheAgeSaysHowLongAgoTheLastBlockLanded) {
     EXPECT_TRUE(j["streaming"].asBool());
 }
 
-TEST(As11LiveStats, WhenSwitchedOffTheAnswerCarriesNoFigures) {
+TEST(As11LiveStats, WithoutTheBluetoothSourceTheAnswerCarriesNoFigures) {
     As11LiveStats st([] { return 100LL; });
     st.block(blockWith({{as11::kLeak, 0.1}}));
     const auto j = st.toJson(false);

@@ -3,7 +3,7 @@
 
 /** GET /api/as11/live: the AirSense 11's figures while it streams therapy. */
 export interface As11Live {
-  enabled: boolean;
+  enabled: boolean;     // the AirSense 11 over this host's Bluetooth is set up
   streaming: boolean;
   age_s?: number;
   leak_lpm?: number | null;
@@ -59,9 +59,9 @@ export function as11LiveFigures(d: As11Live | null): (As11LiveFigure & { icon: s
   return out;
 }
 
-/** When to ask again: not at all while the option is off, soon while it streams. */
+/** When to ask again: not at all without the AirSense 11 over Bluetooth, soon while it streams. */
 export function as11LiveNextPollMs(d: As11Live | null): number | null {
   if (!d) return AS11_LIVE_IDLE_MS;             // the request failed: try again later
-  if (!d.enabled) return null;                  // the option is off: nothing to watch
+  if (!d.enabled) return null;                  // no AirSense 11 over Bluetooth: nothing will stream
   return d.streaming ? AS11_LIVE_STREAMING_MS : AS11_LIVE_IDLE_MS;
 }

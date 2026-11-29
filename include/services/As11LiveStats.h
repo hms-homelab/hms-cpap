@@ -59,8 +59,10 @@ public:
 
     Snapshot snapshot() const;
 
-    /// What GET /api/as11/live answers. `age_s` says how long ago the last
-    /// block landed, so the page can grey out a stream that has stalled.
+    /// What GET /api/as11/live answers. `enabled`: the AirSense 11 over this
+    /// host's Bluetooth is set up (without it nothing streams, and the page
+    /// stops asking). `age_s` says how long ago the last block landed, so the
+    /// page can grey out a stream that has stalled.
     Json::Value toJson(bool enabled) const;
     static Json::Value toJson(const Snapshot& s, bool enabled, long long now_s);
 

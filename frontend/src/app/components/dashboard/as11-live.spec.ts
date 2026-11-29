@@ -38,7 +38,7 @@ test('SpO2 and heart rate show when the machine sends them', () => {
   assert.deepEqual(f.map((x) => `${x.label}=${x.value}`), ['spo2=95.5', 'heartRate=62']);
 });
 
-test('with the option off nothing is asked again', () => {
+test('without the AirSense 11 over Bluetooth nothing is asked again', () => {
   assert.equal(as11LiveNextPollMs({ enabled: false, streaming: false }), null);
 });
 
