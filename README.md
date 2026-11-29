@@ -85,9 +85,10 @@ yet shown on a real machine. What each machine gives you, and why:
 
 ## Install
 
-Pick one. Every path ends at the same four-screen setup wizard in your browser:
-where to store data, where the data comes from, which optional extras to turn
-on, and whether to start at boot.
+Pick one. Every path ends at the same five-step setup wizard in your browser:
+a welcome, where to store data, where the data comes from, which optional
+extras to turn on (and whether to start at login or at boot), and a last step
+that applies it all.
 
 ### Home Assistant add-on (easiest if you run HA)
 
@@ -288,8 +289,8 @@ Turn it on in `config.json`:
 ```
 
 `address` is optional: left empty, the first AirSense 11 the scan finds is
-used. Then pair from **Settings, AirSense 11 over Bluetooth**: press **Pair
-AirSense 11**, read the code off the machine's screen and type it within the
+used. Then pair from the **Devices** page: on the AirSense 11's card, press
+**Pair AirSense 11**, read the code off the machine's screen and type it within the
 minute the machine allows. The machine holds one pairing at a time, so this
 replaces the myAir app's pairing (and a bridge's); myAir's nightly reports
 keep arriving over the machine's own modem. The pairing is kept in

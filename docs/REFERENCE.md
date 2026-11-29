@@ -124,7 +124,7 @@ is also read from a local folder or the upload page.
 
 ## Quick Start
 
-Download it, run it, and answer four screens in a browser. No config file, no
+Download it, run it, and go through five steps in a browser. No config file, no
 terminal, no YAML.
 
 ### Windows
