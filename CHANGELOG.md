@@ -5,7 +5,7 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [7.3.5] - 2026-11-28
+## [7.3.5] - 2026-11-29
 
 ### Added
 - **A Linux x86_64 release download.** `hms-cpap-linux-x86_64.tar.gz` runs
@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `README.txt` inside has the install lines. Every build installs and starts
   it on a clean Debian 13 before it ships. No earlier release had one: a
   64-bit Linux computer had the Docker image or a build by hand.
+
+### Fixed
+- **The test suite never talks to a real home broker.** The agent's tests
+  built their MQTT clients on `localhost:1883`, so a run on a computer that
+  is also the house's MQTT broker left test topics retained there. They now
+  use the throwaway test broker like every other test, and skip without one.
+  A new guard test fails on any test that names a local broker.
 
 ## [7.3.4] - 2026-11-28
 
