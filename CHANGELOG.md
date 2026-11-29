@@ -44,6 +44,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so a device id change clears them, and again whenever Home Assistant comes
   online, like every other hms-cpap entity. Switching the option off removes
   them. Thanks [rccoleman](https://github.com/rccoleman).
+- **The Dashboard shows an AirSense 11's live figures while it streams
+  (#151).** A card of the same figures, from a new `GET /api/as11/live`,
+  asked for every 2 seconds while the machine streams therapy and every 15
+  seconds while it waits. It shows whenever the AirSense 11 is set up over
+  this computer's Bluetooth, with or without the Home Assistant option. A
+  figure that has not moved for 10 seconds is greyed out and says how long.
+  The card also turns stale while its requests fail, not only on a reply
+  that says so, and a request that fails while the machine streamed is
+  tried again in 2 seconds. Thanks [rccoleman](https://github.com/rccoleman).
 
 ### Changed
 - **`/health` keeps its shape and is still 200 whenever hms-cpap answers.**
