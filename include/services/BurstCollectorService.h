@@ -11,6 +11,7 @@
 #include "services/MyAirService.h"
 #include "services/AirSense11Pull.h"
 #include "clients/IAirSense11Pairing.h"
+#include "services/As11LiveStats.h"
 #include "services/As11NightImport.h"
 #include "services/As11NightWriter.h"
 #include "clients/Ds2BleReader.h"
@@ -620,8 +621,14 @@ public:
     /// observeCardListing, SDD-068).
     void cardMaskTick(long long now_s);
 private:
+    bool as11LiveStatsEnabled() const;
     std::shared_ptr<LiveState> liveState() const;
     std::shared_ptr<mule::LivePublisher> as11Live() const;
+    /// A block of the stream, for the live figures and their MQTT sensors.
+    void as11LiveBlock(const as11::StreamBlock& b);
+    std::shared_ptr<As11LiveStats> as11_stats_ = std::make_shared<As11LiveStats>();
+    std::shared_ptr<As11LiveStatsPublisher> as11_stats_pub_;   // under live_mtx_
+    std::shared_ptr<As11LiveStatsPublisher> as11StatsPublisher() const;
     mutable std::mutex live_mtx_;
     std::shared_ptr<LiveState> live_;
     std::shared_ptr<mule::LivePublisher> as11_live_;   // the Bluetooth night, on live_
@@ -1397,6 +1404,7 @@ private:
         std::string airsense11_ble_address;
         bool airsense11_ble_capture = false;   // SDD-071, applied live
         bool airsense11_strict_stream_gaps = false;   // PR #106, applied live
+        bool airsense11_ble_live_stats = false;   // applied live
         bool ds2_ble_enabled = false;
         std::string ds2_ble_address;
     };
@@ -1419,6 +1427,12 @@ private:
     void initAirSense11();
     /// SDD-071: the capture setting onto the running Bluetooth client.
     void applyAirSense11Capture(bool on);
+    /// The live-figures option switched: the sensors are announced to Home
+    /// Assistant (so they exist before a night streams), or taken away.
+    void applyAs11LiveStats(bool on);
+    /// Announces the sensors once (a broker that is away: tried again at
+    /// most once a minute); true when they are announced.
+    bool announceAs11LiveStats();
 
     /// SDD-050: hand the publisher what the card's identification file says
     /// the machine is. The card root is the local folder when the card is

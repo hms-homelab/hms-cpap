@@ -441,6 +441,12 @@ import { showLocalModelSection } from './local-model';
               <p class="hint" *ngIf="config.airsense11_ble.capture && !captureFile?.path">
                 {{ 'settings.as11.captureNone' | translate }}
               </p>
+              <!-- Below the recording's own line, so that line is not read as this one's. -->
+              <label class="toggle-row">
+                {{ 'settings.as11.liveStats' | translate }}
+                <input type="checkbox" [(ngModel)]="config.airsense11_ble.live_stats" name="as11_live_stats" />
+              </label>
+              <p class="hint">{{ 'settings.as11.liveStatsHint' | translate }}</p>
             </ng-container>
             <!-- PR #106: how gaps in the stream are written. Shown with the
                  switch off too: a bridge's AirSense 11 stream goes through
@@ -1984,9 +1990,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
         }
         if (cfg.o2ring.set_clock === undefined) cfg.o2ring.set_clock = true;
         if (!cfg.airsense11_ble) {
-          cfg.airsense11_ble = { enabled: false, address: '', capture: false, strict_stream_gaps: false };
+          cfg.airsense11_ble = { enabled: false, address: '', capture: false, live_stats: false, strict_stream_gaps: false };
         }
         if (cfg.airsense11_ble.capture === undefined) cfg.airsense11_ble.capture = false;
+        if (cfg.airsense11_ble.live_stats === undefined) cfg.airsense11_ble.live_stats = false;
         if (cfg.airsense11_ble.strict_stream_gaps === undefined) cfg.airsense11_ble.strict_stream_gaps = false;
         if (!cfg.ds2_ble) {
           cfg.ds2_ble = { enabled: false, address: '' };

@@ -982,6 +982,14 @@ void BurstCollectorService::setLiveState(std::shared_ptr<LiveState> live) {
                                                        live_->deviceName());
     as11_live_->setState(live_, LiveState::kAs11Ble);
     as11_live_->announce();
+    // The AirSense 11's live figures go out on the same broker and device.
+    as11_stats_pub_ = std::make_shared<As11LiveStatsPublisher>(live_->publisher(), live_->deviceId(),
+                                                               live_->deviceName());
+    if (as11LiveStatsEnabled()) {
+        // The sensors exist in Home Assistant before a night streams. A
+        // broker that is away now is tried again, once a minute at most.
+        as11_stats_pub_->announceIfDue(static_cast<long long>(std::time(nullptr)));
+    }
     // SDD-064 D5: the device's mask going off is a night's end, whichever
     // source saw it; it is what starts a DreamStation 2 read.
     live_->setMaskHook([this](const LiveState::MaskChange& c, bool night_ended) {
@@ -1001,6 +1009,45 @@ std::shared_ptr<LiveState> BurstCollectorService::liveState() const {
 std::shared_ptr<mule::LivePublisher> BurstCollectorService::as11Live() const {
     std::lock_guard<std::mutex> lk(live_mtx_);
     return as11_live_;
+}
+
+bool BurstCollectorService::as11LiveStatsEnabled() const {
+    return app_config_ && app_config_->airsense11_ble.live_stats;
+}
+
+std::shared_ptr<As11LiveStatsPublisher> BurstCollectorService::as11StatsPublisher() const {
+    std::lock_guard<std::mutex> lk(live_mtx_);
+    return as11_stats_pub_;
+}
+
+bool BurstCollectorService::announceAs11LiveStats() {
+    const auto pub = as11StatsPublisher();
+    // Once it has succeeded, nothing; while the broker is away, a try at
+    // most once a minute (not with every one-second block).
+    return pub && pub->announceIfDue(static_cast<long long>(std::time(nullptr)));
+}
+
+void BurstCollectorService::applyAs11LiveStats(bool on) {
+    if (const auto pub = as11StatsPublisher()) {
+        if (on) pub->announce();   // switched on: said now, not when due
+        else    pub->retract();
+    }
+    std::cout << "Config reload: AirSense11 live figures -> "
+              << (on ? "on, announced to Home Assistant" : "off, removed from Home Assistant") << std::endl;
+}
+
+void BurstCollectorService::as11LiveBlock(const as11::StreamBlock& b) {
+    // Where the night stands on the machine's clock: the live AHI is events
+    // over the hours so far, and without this it has none.
+    if (auto p = as11Live()) p->block(b.serial, b.start_ms, b.endMs());
+    // Always kept (it is a few assignments a second); the option decides
+    // whether anyone is shown it.
+    as11_stats_->block(b);
+    if (!as11LiveStatsEnabled()) return;
+    // Announced at start and when the option is switched on; a broker that was
+    // away then is tried again here, once a minute at most.
+    if (!announceAs11LiveStats()) return;
+    if (const auto pub = as11StatsPublisher()) pub->offer(as11_stats_->snapshot(), static_cast<long long>(std::time(nullptr)));
 }
 
 std::string BurstCollectorService::cardMaskSource() const {
@@ -1114,6 +1161,8 @@ void BurstCollectorService::cardMaskTick(long long now_s) {
     const auto live = liveState();
     if (!live) return;
     live->tick(LiveState::Clock::time_point(std::chrono::seconds(now_s)));
+    // The live-figure sensors announced late: the broker was away at start.
+    if (as11LiveStatsEnabled()) announceAs11LiveStats();
 }
 
 void BurstCollectorService::applyAirSense11Capture(bool on) {
@@ -1168,6 +1217,12 @@ void BurstCollectorService::initAirSense11() {
                     if (on) p->announce();   // again: a broker that was away at start
                     p->therapy(serial, serial, on);
                 }
+                as11_stats_->therapy(on);
+                if (!on) {
+                    // Only when the sensors were ever announced.
+                    const auto pub = as11StatsPublisher();
+                    if (pub && pub->announced()) pub->ended();
+                }
                 // Issue #50: no burst reads this night while it streams (it
                 // is imported when the stream ends), so the session's own
                 // topics are said here: ON while the machine streams, OFF
@@ -1179,11 +1234,7 @@ void BurstCollectorService::initAirSense11() {
             [this](const std::string& serial, const as11::RespEvent& e) {
                 if (auto p = as11Live()) p->event(serial, serial, e);
             },
-            // Where the night stands on the machine's clock: the live AHI is
-            // events over the hours so far, and without this it has none.
-            [this](const as11::StreamBlock& b) {
-                if (auto p = as11Live()) p->block(b.serial, b.start_ms, b.endMs());
-            },
+            [this](const as11::StreamBlock& b) { as11LiveBlock(b); },
         });
         client->startNightLoop(as11_night_writer_, [this] { as11_summary_due_ = true; });
         airsense11_pull_ = std::make_unique<AirSense11Pull>(client, db_service_, device_id_,
@@ -5457,6 +5508,7 @@ void BurstCollectorService::snapshotConfig(ConfigSnapshot& snap) {
     snap.airsense11_ble_address = app_config_->airsense11_ble.address;
     snap.airsense11_ble_capture = app_config_->airsense11_ble.capture;
     snap.airsense11_strict_stream_gaps = app_config_->airsense11_ble.strict_stream_gaps;
+    snap.airsense11_ble_live_stats = app_config_->airsense11_ble.live_stats;
     snap.ds2_ble_enabled = app_config_->ds2_ble.enabled;
     snap.ds2_ble_address = app_config_->ds2_ble.address;
 }
@@ -5793,6 +5845,8 @@ void BurstCollectorService::reloadConfig() {
         // (AirSense11BleClient::streamOnce reads it before StartStream).
         applyAirSense11Capture(nc.airsense11_ble_capture);
     }
+    if (nc.airsense11_ble_live_stats != last_config_.airsense11_ble_live_stats)
+        applyAs11LiveStats(nc.airsense11_ble_live_stats);
 
     // PR #106: the gap policy is the shared writer's own, set on the writer
     // that is there (every stream source keeps feeding it): from the next
