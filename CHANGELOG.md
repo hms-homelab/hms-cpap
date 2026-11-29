@@ -66,6 +66,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **The 32-bit Raspberry Pi build says it is `linux-armhf`**, where it said
   `linux-x64`.
+- **`hms-cpap-macos-arm64.zip` starts on a Mac without Homebrew.** The zip
+  held the bare build, which loads jsoncpp, OpenSSL, libpq, mysql-client and
+  a dozen more from Homebrew, so "unzip, run" stopped with "Library not
+  loaded" on a Mac without them. Those libraries now ride in `lib/` beside
+  `hms_cpap`, and the build fails if anything still loads from outside the
+  folder. `HmsCpap.dmg` is unchanged and is still the download for most
+  people.
+- **The setup wizard's welcome says "your CPAP machine"**, not "your ResMed
+  device", in all five languages: hms-cpap reads more than ResMed.
+- **The README's install steps match the app.** The setup wizard has five
+  steps, not four, and an AirSense 11 is paired from the Devices page, not
+  from Settings.
 
 ## [7.3.5] - 2026-11-29
 
