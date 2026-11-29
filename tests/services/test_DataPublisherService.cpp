@@ -34,11 +34,12 @@ const std::string kPubTopics = "cpap/" + kPubDevice + "/";
 class DataPublisherServiceTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        mqtt_broker = "tcp://localhost:1883";
+        const auto cfg = testMqttConfig("test_data_publisher");
+        mqtt_broker = cfg.broker + ":" + std::to_string(cfg.port);  // named in the skip message
         setenv("CPAP_DEVICE_ID", kPubDevice.c_str(), 1);
 
         // Create MQTT client and database service
-        mqtt_client = std::make_shared<hms::MqttClient>(testMqttConfig("test_data_publisher"));
+        mqtt_client = std::make_shared<hms::MqttClient>(cfg);
         db_service = std::make_shared<SQLiteDatabase>(":memory:");
 
         // Create DataPublisherService

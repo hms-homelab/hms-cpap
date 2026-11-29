@@ -19,10 +19,10 @@ using namespace hms;
 class MqttClientTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        // Skip tests if MQTT broker not available
-        mqtt_broker = "tcp://localhost:1883";
+        const auto cfg = testMqttConfig("test_client");
+        mqtt_broker = cfg.broker + ":" + std::to_string(cfg.port);  // named in the skip message
 
-        client = std::make_unique<hms::MqttClient>(testMqttConfig("test_client"));
+        client = std::make_unique<hms::MqttClient>(cfg);
     }
 
     void TearDown() override {

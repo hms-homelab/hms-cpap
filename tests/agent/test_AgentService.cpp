@@ -4,6 +4,7 @@
 #include "agent/IAgentLLM.h"
 #include "agent/AgentMemory.h"
 #include "mqtt_client.h"
+#include "TestBroker.h"
 #include <nlohmann/json.hpp>
 #include <atomic>
 #include <chrono>
@@ -65,10 +66,7 @@ TEST(AgentServiceTest, ConstructsWithoutCrash) {
     config.device_id = "test_dev";
     config.db_connection_string = "host=localhost dbname=nonexistent_test_db_999";
 
-    MqttConfig mqtt_cfg;
-    mqtt_cfg.broker = "localhost";
-    mqtt_cfg.port = 1883;
-    mqtt_cfg.client_id = "test_agent";
+    MqttConfig mqtt_cfg = testMqttConfig("test_agent");
     auto mqtt = std::make_shared<MqttClient>(mqtt_cfg);
     auto llm = std::make_shared<MockAgentLLM>();
 
@@ -101,10 +99,7 @@ TEST(AgentServiceTest, StartWithBadDbDoesNotRun) {
     config.db_connection_string =
         "host=127.0.0.1 port=1 dbname=nope connect_timeout=1";
 
-    MqttConfig mqtt_cfg;
-    mqtt_cfg.broker = "localhost";
-    mqtt_cfg.port = 1883;
-    mqtt_cfg.client_id = "test_agent_baddb";
+    MqttConfig mqtt_cfg = testMqttConfig("test_agent_baddb");
     auto mqtt = std::make_shared<MqttClient>(mqtt_cfg);
     auto llm = std::make_shared<MockAgentLLM>();
 
@@ -453,16 +448,10 @@ protected:
         resp_topic_ = "cpap/" + device_id_ + "/agent/response";
         status_topic_ = "cpap/" + device_id_ + "/agent/status";
 
-        MqttConfig svc_cfg;
-        svc_cfg.broker = "localhost";
-        svc_cfg.port = 1883;
-        svc_cfg.client_id = device_id_ + "_svc";
+        MqttConfig svc_cfg = testMqttConfig(device_id_ + "_svc");
         svc_mqtt_ = std::make_shared<MqttClient>(svc_cfg);
 
-        MqttConfig test_cfg;
-        test_cfg.broker = "localhost";
-        test_cfg.port = 1883;
-        test_cfg.client_id = device_id_ + "_test";
+        MqttConfig test_cfg = testMqttConfig(device_id_ + "_test");
         test_mqtt_ = std::make_shared<MqttClient>(test_cfg);
 
         if (!svc_mqtt_->connect() || !test_mqtt_->connect()) {
@@ -908,16 +897,10 @@ protected:
         resp_topic_ = "cpap/" + device_id_ + "/agent/response";
         status_topic_ = "cpap/" + device_id_ + "/agent/status";
 
-        MqttConfig svc_cfg;
-        svc_cfg.broker = "localhost";
-        svc_cfg.port = 1883;
-        svc_cfg.client_id = device_id_ + "_svc";
+        MqttConfig svc_cfg = testMqttConfig(device_id_ + "_svc");
         svc_mqtt_ = std::make_shared<MqttClient>(svc_cfg);
 
-        MqttConfig test_cfg;
-        test_cfg.broker = "localhost";
-        test_cfg.port = 1883;
-        test_cfg.client_id = device_id_ + "_test";
+        MqttConfig test_cfg = testMqttConfig(device_id_ + "_test");
         test_mqtt_ = std::make_shared<MqttClient>(test_cfg);
 
         if (!svc_mqtt_->connect() || !test_mqtt_->connect()) return;
