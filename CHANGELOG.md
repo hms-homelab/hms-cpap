@@ -5,6 +5,18 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.3.5] - 2026-11-28
+
+### Added
+- **A Linux x86_64 release download.** `hms-cpap-linux-x86_64.tar.gz` runs
+  CpapDash natively on a 64-bit PC or server with Debian 13 (trixie), without
+  Docker. It holds the service built the way the Docker image is built (the
+  same patched Drogon), the web UI, the narrator model, a sample systemd unit
+  for `/opt/hms-cpap` and the list of Debian packages it needs; the
+  `README.txt` inside has the install lines. Every build installs and starts
+  it on a clean Debian 13 before it ships. No earlier release had one: a
+  64-bit Linux computer had the Docker image or a build by hand.
+
 ## [7.3.4] - 2026-11-28
 
 ### Added
