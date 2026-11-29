@@ -423,7 +423,7 @@ std::string binaryHeader(uint32_t req_id, uint32_t seq, bool last, uint16_t kind
 }
 
 std::string helloFrame(const std::string& version, const std::string& source,
-                       const std::string& machine_clock) {
+                       const std::string& machine_clock, const Json::Value& health) {
     Json::Value v;
     v["t"]      = "hello";
     v["mode"]   = "hms";
@@ -432,6 +432,17 @@ std::string helloFrame(const std::string& version, const std::string& source,
     // (device.connected), and ingest reads the source from there.
     v["state"]["source"] = source;
     if (!machine_clock.empty()) v["state"][kMachineClockField] = machine_clock;   // SDD-074
+    if (health.isObject()) v["state"]["health"] = health;                        // SDD-084
+    return compact(v);
+}
+
+std::string stateFrame(const std::string& source, const std::string& machine_clock,
+                       const Json::Value& health) {
+    Json::Value v;
+    v["t"] = "state";
+    v["state"]["source"] = source;
+    if (!machine_clock.empty()) v["state"][kMachineClockField] = machine_clock;
+    v["state"]["health"] = health;
     return compact(v);
 }
 
@@ -686,6 +697,16 @@ void CpapDashStreamer::setSourceProvider(std::function<std::string()> p) {
 void CpapDashStreamer::setOximetryBackfill(std::function<void()> f) {
     std::lock_guard<std::mutex> lk(mu_);
     oximetry_backfill_ = std::move(f);
+}
+
+void CpapDashStreamer::setHealthProvider(std::function<Json::Value()> p) {
+    std::lock_guard<std::mutex> lk(mu_);
+    health_provider_ = std::move(p);
+}
+
+void CpapDashStreamer::healthChanged() {
+    // The worker sees it at its next turn; nothing here takes a lock.
+    health_pending_.store(true);
 }
 
 void CpapDashStreamer::apply(const Settings& s) {
@@ -971,6 +992,7 @@ void CpapDashStreamer::setState(const std::string& state, int http_status, const
         status_.reason = reason;
         listener = state_listener_;
         now = status_;
+        now.queued = queue_.size();   // as status() says it
     }
     // SDD-073 D6: the change goes out as it happens (the setup watch socket).
     if (changed && listener) listener(now);
@@ -1138,15 +1160,21 @@ CpapDashStreamer::SessionEnd CpapDashStreamer::session(CpapDashLink& link, uint6
     }
     SessionEnd end;
     std::function<std::string()> source_of;
+    std::function<Json::Value()> health_of;
     {
         std::lock_guard<std::mutex> lk(mu_);
         source_of = source_provider_;
+        health_of = health_provider_;
     }
+    const auto source_now = [&] { return source_of ? source_of() : std::string("ezshare"); };
+    const auto clock_now = [] { return machine_clocks::zoneFor(machine_clocks::primaryDevice()).setting(); };
     // Asked on every hello: a change of source shows on the next connect.
-    // SDD-074: so is a change of the machine's clock setting.
-    link.sendText(cdstream::helloFrame(
-        version_, source_of ? source_of() : "ezshare",
-        machine_clocks::zoneFor(machine_clocks::primaryDevice()).setting()));
+    // SDD-074: so is a change of the machine's clock setting. SDD-084: and
+    // the health as it is now, so a change made while away is in it and no
+    // state frame is owed for it.
+    health_pending_.store(false);
+    link.sendText(cdstream::helloFrame(version_, source_now(), clock_now(),
+                                       health_of ? health_of() : Json::Value()));
     const auto hello_by = std::chrono::steady_clock::now() + t.hello_timeout;
     bool acked = false;
     while (!acked) {
@@ -1197,6 +1225,17 @@ CpapDashStreamer::SessionEnd CpapDashStreamer::session(CpapDashLink& link, uint6
         }
         if (std::chrono::steady_clock::now() - last_rx > t.silence) {
             return {End::Silence, 0, "CpapDash went silent", true};
+        }
+        // SDD-084: the health changed since the last frame: one state frame,
+        // the whole state, the health as it is as it goes.
+        if (health_of && health_pending_.exchange(false)) {
+            if (!link.sendText(cdstream::stateFrame(source_now(), clock_now(), health_of()))) {
+                health_pending_.store(true);
+                SessionEnd lost;
+                lost.end = End::Closed;
+                lost.connected = true;
+                return lost;
+            }
         }
         auto w = popWork();
         if (!w) {

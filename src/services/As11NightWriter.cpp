@@ -1,4 +1,5 @@
 #include "services/As11NightWriter.h"
+#include "health/Health.h"
 #include "services/As11CardEdf.h"
 #include "services/CardFileFeed.h"
 #include "utils/MachineClocks.h"
@@ -73,10 +74,18 @@ bool writeFileAtomic(const fs::path& path, const std::vector<uint8_t>& bytes) {
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        if (!out) return false;
+        if (!out) {
+            health::model().storageWrite(false);   // SDD-084: the data folder not writable
+            return false;
+        }
     }
     fs::rename(tmp, path, ec);
-    if (ec) { fs::remove(tmp, ec); return false; }
+    if (ec) {
+        fs::remove(tmp, ec);
+        health::model().storageWrite(false);
+        return false;
+    }
+    health::model().storageWrite(true);
     return true;
 }
 

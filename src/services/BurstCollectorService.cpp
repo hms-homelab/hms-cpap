@@ -16,6 +16,7 @@
 #include "services/As11StrWriter.h"
 #include "services/CardFileFeed.h"
 #include "services/OximetryOutbox.h"
+#include "health/Health.h"
 #ifdef WITH_BLE
 #include "clients/O2RingBleClient.h"
 #include "clients/AirSense11BleClient.h"
@@ -2045,8 +2046,10 @@ bool BurstCollectorService::fetchWholeFile(const std::string& folder, const std:
     if (ec) {
         std::cerr << "⚠️  CPAP: could not move " << part << " into place: " << ec.message() << std::endl;
         std::filesystem::remove(part, ec);
+        health::model().storageWrite(false);   // SDD-084: the data folder not writable
         return false;
     }
+    health::model().storageWrite(true);
     return true;
 }
 
@@ -2080,6 +2083,8 @@ void BurstCollectorService::reportCardHealth(long long now, bool answering) {
         card_health_said_at_ = now;
     }
     card_health_said_ = health;
+    // SDD-084: each collection's outcome is the source's and the card's.
+    hms_cpap::health::model().cardAnswered(answering, health);
     std::lock_guard<std::mutex> lk(facts_mtx_);
     card_facts_.last_attempt         = now;
     card_facts_.answering            = answering;
@@ -2113,11 +2118,24 @@ bool BurstCollectorService::requestAs11Pull() {
 
 void BurstCollectorService::noteAs11Pull(const AirSense11Pull::Result& r) {
     if (!r.asked) return;
-    std::lock_guard<std::mutex> lk(facts_mtx_);
-    as11_facts_.summary_at   = nowSeconds();
-    as11_facts_.days_written = r.written;
-    as11_facts_.error        = r.error;
-    if (!r.newest_day.empty()) as11_facts_.summary_day = r.newest_day;
+    {
+        std::lock_guard<std::mutex> lk(facts_mtx_);
+        as11_facts_.summary_at   = nowSeconds();
+        as11_facts_.days_written = r.written;
+        as11_facts_.error        = r.error;
+        if (!r.newest_day.empty()) as11_facts_.summary_day = r.newest_day;
+    }
+    // SDD-084: a pull's outcome. Over this host's Bluetooth it is the
+    // machine heard or not; through a Mule & Miner, an answer is the pairing
+    // there working.
+    if (app_config_ && app_config_->airsense11_ble.enabled) {
+        const std::string& serial = app_config_->airsense11_ble.paired_serial;
+        const std::string id = serial.empty() ? std::string("as11_ble") : serial;
+        if (r.error.empty()) health::model().deviceHeard("as11_ble", id);
+        else health::model().deviceAway("as11_ble", id);
+    } else if (r.error.empty()) {
+        health::model().bluetoothPaired(true);
+    }
 }
 
 bool BurstCollectorService::fileDoneOnRecord(const std::string& folder,
@@ -4288,6 +4306,8 @@ bool BurstCollectorService::localSourceIsReady() {
     }
     bluetooth_only_logged_ = false;
     local_layout_ = classifyLocalDir(local_source_dir_);
+    // SDD-084: the SDD-010 check at each collection is the source's.
+    health::model().folderChecked(local_layout_ == LocalDirLayout::Root);
     if (local_layout_ != LocalDirLayout::Root) {
         const auto d = local_layout_log_.onFailure(
             localDirProblem(local_layout_, local_source_dir_) + ". " +
@@ -4992,6 +5012,17 @@ void BurstCollectorService::runLoop() {
         // (or settled) from this burst, not from being reloaded.
         try {
             tellLiveNight();
+        } catch (...) {}
+
+        // SDD-084: a burst's end is when the newest night's state, and the
+        // pairing of a machine read over this host's Bluetooth, are looked at.
+        try {
+            health::model().nightEvent();
+            if (app_config_ && app_config_->airsense11_ble.enabled) {
+                if (auto p = getAirSense11Pairing()) health::model().bluetoothPaired(p->paired());
+            } else if (app_config_ && app_config_->ds2_ble.enabled) {
+                if (auto d = getDs2Reader()) health::model().bluetoothPaired(d->paired());
+            }
         } catch (...) {}
 
         // The card's mask off (no growth for long enough), and the live

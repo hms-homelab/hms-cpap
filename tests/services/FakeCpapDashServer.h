@@ -169,6 +169,10 @@ public:
     std::string lastPath() { std::lock_guard<std::mutex> lk(mu_); return last_path_; }
     std::map<std::string, std::string> lastHeaders() { std::lock_guard<std::mutex> lk(mu_); return last_headers_; }
     Json::Value lastHello() { std::lock_guard<std::mutex> lk(mu_); return last_hello_; }
+    /// SDD-084: every {"t":"state"} frame, in arrival order.
+    std::vector<Json::Value> states() { std::lock_guard<std::mutex> lk(mu_); return states_; }
+    size_t statesLocked() const { return states_.size(); }
+    long long chunkBytesLocked() const { return chunk_bytes_; }
     std::vector<Ready> readies() { std::lock_guard<std::mutex> lk(mu_); return readies_; }
     long long chunkBytes() { std::lock_guard<std::mutex> lk(mu_); return chunk_bytes_; }
     /// The file as landed, by machine|date_folder|rel_dir|filename.
@@ -393,6 +397,13 @@ private:
                     events_.push_back(exact ? "round" : "round:bad-shape");
                 }
                 cv_.notify_all();
+            } else if (t == "state") {
+                // SDD-084: the socket keeps a state as it came; so does this.
+                {
+                    std::lock_guard<std::mutex> lk(mu_);
+                    states_.push_back(v);
+                }
+                cv_.notify_all();
             } else if (t == "file_ready") {
                 const uint32_t req = v.get("req_id", 0).asUInt();
                 const uint32_t n = v.get("chunks", 0).asUInt();
@@ -478,6 +489,7 @@ private:
     std::string last_path_;
     std::map<std::string, std::string> last_headers_;
     Json::Value last_hello_;
+    std::vector<Json::Value> states_;
     std::vector<Ready> readies_;
     std::map<std::string, std::string> landed_;
     std::map<std::string, std::string> oxi_landed_;

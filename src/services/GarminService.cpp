@@ -1,5 +1,7 @@
 #include "services/GarminService.h"
 
+#include "health/Health.h"
+
 #include "database/SqlDialect.h"
 #include "services/OximetryOutbox.h"
 #include "services/RemovedNights.h"
@@ -161,7 +163,16 @@ void GarminService::handle(Event e, const std::string& date_folder, const std::s
     struct Busy {
         GarminService* s;
         explicit Busy(GarminService* x) : s(x) { std::lock_guard<std::mutex> lk(s->mu_); s->busy_ = true; }
-        ~Busy() { std::lock_guard<std::mutex> lk(s->mu_); s->busy_ = false; }
+        ~Busy() {
+            bool signed_in = false;
+            {
+                std::lock_guard<std::mutex> lk(s->mu_);
+                s->busy_  = false;
+                signed_in = s->state_ == "signed_in";
+            }
+            // SDD-084: each Garmin event ends in a sign-in state.
+            health::model().garminSignedIn(signed_in);
+        }
     } busy(this);
 
     if (!enabled()) return;

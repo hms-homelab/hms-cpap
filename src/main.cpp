@@ -35,6 +35,9 @@
 #include "services/RemovedNights.h"
 #include "services/SetupService.h"
 #include "services/SupplyPublisher.h"
+#include "services/UpdateService.h"
+#include "health/Health.h"
+#include "health/HealthFeed.h"
 #include "services/MyAirService.h"
 #include "web/IngressBase.h"
 #include "web/DataMoveServer.h"
@@ -937,6 +940,20 @@ int main(int argc, char** argv) {
         portableSetenv("AGENT_EMBED_MODEL", config.agent.embed_model.c_str());
     }
 
+    // ── SDD-084: the health model ───────────────────────────────────
+    // Started before anything opens the database or the broker, so the first
+    // connect and the MQTT client's first callback are already its events.
+    hms_cpap::health::feed::watchMqtt();
+    hms_cpap::health::model().setReaders(hms_cpap::health::feed::readersFor(data_dir));
+    hms_cpap::health::model().start(
+        {HMS_CPAP_VERSION, hms_cpap::SetupService::capabilities().platform,
+         hms_cpap::health::feed::installKind(
+             std::getenv("SUPERVISOR_TOKEN") != nullptr, hms_cpap::update::isContainerised(),
+             hms_cpap::update::handoffMode() == hms_cpap::update::Handoff::Supervisor)});
+    hms_cpap::health::model().databaseEngine(config.database.type);
+    hms_cpap::health::feed::configure(hms_cpap::health::model(), config, data_dir,
+                                      hms_cpap::BurstCollectorService::airSense11BleCompiled());
+
     // ── Create IDatabase from config ────────────────────────────────
     // Backend selection goes through makeDatabaseFromConfig() so the service
     // path, BurstCollectorService and the --backfill/--reparse CLI tools can
@@ -1329,6 +1346,14 @@ int main(int argc, char** argv) {
             hms_cpap::CpapController::setQueryService(query_service);
             hms_cpap::CpapController::setConfig(&config, config_path);
             hms_cpap::CpapController::setBurstService(burst_service.get());
+            // SDD-084: the newest night as the night list shows it, read at a
+            // burst's end (on the burst's thread).
+            hms_cpap::health::model().setReaders(hms_cpap::health::feed::readersFor(
+                hms_cpap::AppConfig::dataDir(), [qs = query_service]() -> std::optional<hms_cpap::health::Night> {
+                    const auto rows = qs->getSessions(1, 0);
+                    if (!rows.isArray() || rows.empty()) return std::nullopt;
+                    return hms_cpap::health::feed::nightOfSessionsRow(rows[0]);
+                }));
 
             // SDD-004 equipment profiles + supplies. Uses the same connection the
             // web layer uses (web_db when the backend needs a separate one).
@@ -1424,10 +1449,23 @@ int main(int argc, char** argv) {
                     },
                     [s = cpapdash_stream](const std::string& root) { s->burstEnded(root); });
                 hms_cpap::CpapController::setStreamService(cpapdash_stream);
-                // SDD-073 D6: "Connected to CpapDash" as it happens.
+                // SDD-073 D6: "Connected to CpapDash" as it happens. SDD-084:
+                // the stream's state is the health model's cloud part.
                 cpapdash_stream->setStateListener([](const hms_cpap::CpapDashStreamer::Status& st) {
                     hms_cpap::SetupWatch::streamEvent(st.toJson());
+                    hms_cpap::health::model().cloudState(st.state, static_cast<long long>(st.queued));
                 });
+                // The listener is told of changes; a stream switched off from
+                // the start never changes, so its state is said here, once.
+                if (!config.cpapdash.stream) hms_cpap::health::model().cloudState("off", 0);
+                // SDD-084: the hello's state.health, and one state frame for
+                // each change of what the cloud carries.
+                cpapdash_stream->setHealthProvider(
+                    [] { return hms_cpap::health::cloudJson(hms_cpap::health::model().snapshot()); });
+                hms_cpap::health::model().listen(
+                    [w = std::weak_ptr<hms_cpap::CpapDashStreamer>(cpapdash_stream)] {
+                        if (auto s = w.lock()) s->healthChanged();
+                    });
                 hms_cpap::SetupWatch::setStreamSource(
                     [w = std::weak_ptr<hms_cpap::CpapDashStreamer>(cpapdash_stream)] {
                         if (auto s = w.lock()) return s->status().toJson();
@@ -1460,6 +1498,8 @@ int main(int argc, char** argv) {
                 garmin = std::make_shared<hms_cpap::GarminService>(std::move(gd));
                 garmin->start();
                 hms_cpap::CpapController::setGarminService(garmin);
+                // SDD-084: its sign-in state as it starts.
+                hms_cpap::health::model().garminSignedIn(garmin->status()["state"].asString() == "signed_in");
                 if (burst_service)
                     burst_service->addNightClosedListener(
                         [g = garmin](const std::string& folder) { g->onNightClosed(folder); });
@@ -1516,6 +1556,13 @@ int main(int argc, char** argv) {
             hms_cpap::night_landed::listen(
                 [q = daily_only_queue](const std::string& folder, const std::optional<hms_cpap::STRDailyRecord>&) {
                     q->enqueue(folder);
+                });
+            // SDD-084: a night landed is when the data folder's space and the
+            // memory are read (the night's own state is read at the burst's
+            // end, where the ledger moves).
+            hms_cpap::night_landed::listen(
+                [](const std::string&, const std::optional<hms_cpap::STRDailyRecord>&) {
+                    hms_cpap::health::model().storageEvent();
                 });
 
             // SDD-041: check GitHub for a newer stable release, daily and on
@@ -2012,8 +2059,9 @@ int main(int argc, char** argv) {
                             return;
                         }
                         const std::string path = req->path();
-                        const bool is_api =
-                            path.rfind("/api/", 0) == 0 || path == "/health";
+                        // SDD-084: /health/details is a server route too.
+                        const bool is_api = path.rfind("/api/", 0) == 0 || path == "/health" ||
+                                            path == "/health/details";
                         const size_t slash = path.find_last_of('/');
                         const bool has_extension =
                             path.find_last_of('.') != std::string::npos &&
@@ -2212,6 +2260,11 @@ int main(int argc, char** argv) {
                     sleep_bridge->setReleaseFeed(release_feed.get());
                     hms_cpap::sleepbridge::installRoutes(sleep_bridge.get(), release_feed.get());
                     sleep_bridge->start();
+                    // SDD-084: the bridges known from before this start: listed,
+                    // not heard yet.
+                    for (const auto& b : sleep_bridge->status()["bridges"])
+                        hms_cpap::health::model().deviceKnown("sleepbridge", b["sender"].asString(),
+                                                              b.get("fw_version", "").asString());
                     // SDD-073: "Use this bridge" and the setup watch read the
                     // bridges from here.
                     hms_cpap::CpapController::sleepbridge_status_ = [svc = sleep_bridge.get()] {
@@ -2239,6 +2292,9 @@ int main(int argc, char** argv) {
                                             mo.data_dir, hms_cpap::hostLocalClock(),
                                             config.airsense11_ble.strict_stream_gaps);
                     mule_stream = std::make_unique<hms_cpap::mule::MuleService>(mo, night);
+                    for (const auto& u : mule_stream->status()["units"])   // SDD-084, as the bridges
+                        hms_cpap::health::model().deviceKnown("mule", u["serial"].asString(),
+                                                              u.get("fw", "").asString());
                     hms_cpap::mule::FirmwareUpdater::Options fo;
                     if (const char* m = std::getenv("HMS_CPAP_MULE_RELEASE_BASE"); m && *m) fo.release_base = m;
                     fo.jobs_dir     = (std::filesystem::path(mo.data_dir) / "ota" / "mule").string();
@@ -2358,6 +2414,7 @@ int main(int argc, char** argv) {
 
             std::cout << "Web UI: http://0.0.0.0:" << web_port << std::endl;
             std::cout << "  /health         - Health check" << std::endl;
+            std::cout << "  /health/details - Every part and device (503 when not ok)" << std::endl;
             std::cout << "  /api/dashboard  - Dashboard data" << std::endl;
             std::cout << "  /api/sessions   - Session list" << std::endl;
             std::cout << std::endl;
