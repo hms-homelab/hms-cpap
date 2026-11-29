@@ -1,5 +1,7 @@
 #include "services/CardFileFeed.h"
 
+#include "health/Health.h"
+
 #include <iostream>
 #include <mutex>
 
@@ -48,6 +50,8 @@ void burstEnded(const std::string& root) {
 
 void fileWritten(const std::string& root, const std::string& rel_path, const std::string& machine,
                  const std::string& source) {
+    // SDD-084: a card file on disk is when the data folder's space is read.
+    if (!root.empty() && !rel_path.empty()) health::model().storageEvent();
     FileSink s;
     {
         std::lock_guard<std::mutex> lk(mu());
@@ -64,6 +68,7 @@ void fileWritten(const std::string& root, const std::string& rel_path, const std
 }
 
 void rootWritten(const std::string& root, const std::string& machine, const std::string& source) {
+    if (!root.empty()) health::model().storageEvent();   // SDD-084
     RootSink s;
     {
         std::lock_guard<std::mutex> lk(mu());

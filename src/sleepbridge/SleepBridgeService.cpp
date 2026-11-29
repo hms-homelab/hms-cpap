@@ -1,5 +1,7 @@
 #include "sleepbridge/SleepBridgeService.h"
 
+#include "health/Health.h"
+
 #include "sleepbridge/BridgeSource.h"   // holdsPhilipsCard (SDD-080 D1)
 #include "sleepbridge/LearnedFiles.h"
 
@@ -501,11 +503,13 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
         return;
     }
     if (fx.hello) startSession(sender, fx.conn);
+    std::string hello_fw;   // SDD-084: the firmware its hello says
     {
         std::lock_guard<std::mutex> lk(mu_);
         auto& b      = bridges_[sender];
         b.last_heard = std::time(nullptr);
         if (fx.state) b.state = *fx.state;
+        if (fx.hello) hello_fw = b.state.get("fw_version", "").asString();
         if (fx.card) b.card_stated_at = b.last_heard;   // SDD-073 D5: the machine's mount
         if (fx.banked) {
             b.last_batch      = b.last_heard;
@@ -596,6 +600,8 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
             }
         }
     }
+    // SDD-084: its session's hello, with the firmware it runs.
+    if (fx.hello) health::model().deviceHeard("sleepbridge", sender, hello_fw);
     if (fx.hello) flush(sender);
     if (fx.hello && feed_) feed_->refreshAsync();   // the release check: on a hello, no timer
     if (fx.banked && opt_.on_banked) opt_.on_banked(sender);
@@ -609,6 +615,7 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
 
 void SleepBridgeService::closed(const Conversation& conv) {
     const std::string& sender = conv.who().sender;
+    bool away = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
         auto c = conns_.find(conv.conn());
@@ -619,9 +626,12 @@ void SleepBridgeService::closed(const Conversation& conv) {
         if (it != bridges_.end()) {
             if (it->second.sessions > 0) --it->second.sessions;
             if (it->second.live == conv.conn()) it->second.live = 0;
+            away = it->second.sessions == 0;
         }
         std::cout << "[sleepbridge] " << sender << " disconnected" << std::endl;
     }
+    // SDD-084: its last session closed (the 90 s silence close included).
+    if (away) health::model().deviceAway("sleepbridge", sender);
     if (opt_.on_event) opt_.on_event("closed", sender);
 }
 
@@ -821,6 +831,7 @@ CommandAnswer SleepBridgeService::forget(const std::string& sender) {
     }
     std::cout << "[sleepbridge] " << sender << " forgotten (" << dropped
               << " queued command(s) dropped; its batches and files stay)" << std::endl;
+    health::model().deviceForgotten("sleepbridge", sender);   // SDD-084
     a.body["ok"]              = true;
     a.body["dropped_queued"]  = static_cast<Json::UInt64>(dropped);
     return a;
@@ -887,6 +898,8 @@ void SleepBridgeService::jobChanged(const std::string& sender, UpdateJob& u) {
     u.job.updated_at = std::time(nullptr);
     if (u.job.ended() && !u.job.ended_at) u.job.ended_at = u.job.updated_at;
     devices::otaSave(opt_.jobs_dir, sender, u.job);
+    // SDD-084: an update job's end.
+    if (u.job.ended()) health::model().deviceUpdateEnded("sleepbridge", sender, u.job.phase() == "done");
 }
 
 // The shape scripts read before the job object, kept one release beside it.

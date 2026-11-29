@@ -2,6 +2,7 @@
 #include "utils/TimeCompat.h"
 #include "database/DatabaseService.h"
 #include "database/NightWrite.h"
+#include "health/Health.h"
 #include "database/SqlDialect.h"
 #include "database/StrSettings.h"
 #include "utils/MachineClocks.h"
@@ -111,6 +112,7 @@ Json::Value DatabaseService::executeQuery(const std::string& sql,
     std::lock_guard<std::mutex> lock(query_mutex_);
     if (!ensureQueryConn()) {
         last_query_error_ = "no database connection";
+        health::model().databaseFailed();   // SDD-084: not answering
         return arr;
     }
 
@@ -127,6 +129,10 @@ Json::Value DatabaseService::executeQuery(const std::string& sql,
         last_query_error_ = PQerrorMessage(query_conn_) ? PQerrorMessage(query_conn_)
                                                         : "query failed";
         std::cerr << "executeQuery error: " << last_query_error_ << std::endl;
+        // SDD-084: a lost connection is the database not answering; a
+        // statement the server refused is the server answering.
+        if (PQstatus(query_conn_) != CONNECTION_OK) health::model().databaseFailed();
+        else health::model().databaseAnswered();
         if (res) PQclear(res);
         return arr;
     }
@@ -143,6 +149,7 @@ Json::Value DatabaseService::executeQuery(const std::string& sql,
         arr.append(obj);
     }
     PQclear(res);
+    health::model().databaseAnswered();
     return arr;
 }
 
@@ -959,12 +966,14 @@ bool DatabaseService::connect() {
                 std::cerr << "DB: SDD-004 equipment migration failed: " << e.what() << std::endl;
             }
 
+            health::model().databaseAnswered();   // SDD-084: a connect, or a reconnect
             return true;
         }
     } catch (const std::exception& e) {
         std::cerr << "❌ DB: Connection failed: " << e.what() << std::endl;
     }
 
+    health::model().databaseFailed();
     return false;
 }
 

@@ -1,5 +1,7 @@
 #include "services/UpdateService.h"
 
+#include "health/Health.h"
+
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
 #include <openssl/evp.h>
@@ -619,6 +621,8 @@ UpdateStatus UpdateService::checkNow() {
         if (status_.applying && next.error.empty()) next.error = status_.error;
         status_ = next;
     }
+    // SDD-084: the update check's answer is the newest release seen.
+    health::model().latestRelease(next.latest);
     return status();
 }
 

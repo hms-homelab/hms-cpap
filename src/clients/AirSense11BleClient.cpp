@@ -1,4 +1,5 @@
 #include "clients/AirSense11BleClient.h"
+#include "health/Health.h"
 #include "services/As11Settings.h"
 #include "services/As11StrWriter.h"
 #include "services/CardFileFeed.h"
@@ -172,6 +173,8 @@ void AirSense11BleClient::sessionOpened(const std::string& serial) {
                       others_.end());
     }
     pairing_lost_ = false;
+    // SDD-084: the paired machine connected (a session with this pairing's keys).
+    health::model().deviceHeard("as11_ble", saved_serial.empty() ? std::string("as11_ble") : saved_serial);
     if (!changed) return;
     std::cout << kTag << device_.name << " (serial " << saved_serial << ", " << address
               << ") opened a session with this pairing: it is the saved machine now, and other ResMed "
@@ -569,7 +572,16 @@ IAirSense11Pairing::BluetoothReset AirSense11BleClient::resetBluetooth() {
 }
 
 void AirSense11BleClient::dropLink() {
-    if (link_up_.exchange(false)) last_contact_ = static_cast<long long>(std::time(nullptr));
+    if (link_up_.exchange(false)) {
+        last_contact_ = static_cast<long long>(std::time(nullptr));
+        // SDD-084: its disconnect.
+        std::string serial;
+        {
+            std::lock_guard<std::mutex> lk(seen_mtx_);
+            serial = serial_;
+        }
+        health::model().deviceAway("as11_ble", serial.empty() ? std::string("as11_ble") : serial);
+    }
     session_.onDisconnect();
     if (link_) link_->close();
     link_.reset();

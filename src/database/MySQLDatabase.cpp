@@ -5,6 +5,7 @@
 #include "database/SqlDialect.h"
 #include "database/StrPercentile.h"
 #include "database/StrSettings.h"
+#include "health/Health.h"
 #include "utils/MachineClocks.h"
 #include "utils/Desaturation.h"
 #include "utils/OximetryDevice.h"
@@ -409,6 +410,7 @@ bool MySQLDatabase::connect() {
         std::cerr << "MySQL: Connection failed: " << mysql_error(conn_) << std::endl;
         mysql_close(conn_);
         conn_ = nullptr;
+        health::model().databaseFailed();   // SDD-084
         return false;
     }
 
@@ -430,6 +432,7 @@ bool MySQLDatabase::connect() {
 
     std::cout << "MySQL: Connected to " << host_ << ":" << port_
               << "/" << database_ << std::endl;
+    health::model().databaseAnswered();
     return true;
 }
 
@@ -5204,14 +5207,24 @@ Json::Value MySQLDatabase::executeQuery(const std::string& sql,
     Json::Value arr(Json::arrayValue);
     if (!conn_) {
         last_query_error_ = "no database connection";
+        health::model().databaseFailed();   // SDD-084: not answering
         return arr;
     }
 
     MYSQL_STMT* stmt = mysql_stmt_init(conn_);
     if (!stmt) {
         last_query_error_ = "mysql_stmt_init failed";
+        health::model().databaseFailed();
         return arr;
     }
+    // SDD-084: the client's own errors (2000 to 2999: the server gone, the
+    // connection lost or refused) are the database not answering; a server
+    // error (a statement it refused) is the server answering.
+    auto tellHealth = [stmt] {
+        const unsigned int e = mysql_stmt_errno(stmt);
+        if (e >= 2000 && e < 3000) health::model().databaseFailed();
+        else health::model().databaseAnswered();
+    };
 
     // RAII cleanup
     struct StmtClose { MYSQL_STMT* s; ~StmtClose() { mysql_stmt_close(s); } } guard{stmt};
@@ -5222,6 +5235,7 @@ Json::Value MySQLDatabase::executeQuery(const std::string& sql,
         // reads as "no data".
         last_query_error_ = mysql_stmt_error(stmt) ? mysql_stmt_error(stmt) : "prepare failed";
         std::cerr << "MySQL::executeQuery prepare error: " << last_query_error_ << std::endl;
+        tellHealth();
         return arr;
     }
 
@@ -5242,8 +5256,10 @@ Json::Value MySQLDatabase::executeQuery(const std::string& sql,
 
     if (mysql_stmt_execute(stmt) != 0) {
         std::cerr << "MySQL::executeQuery execute error: " << mysql_stmt_error(stmt) << std::endl;
+        tellHealth();
         return arr;
     }
+    health::model().databaseAnswered();
 
     // Get result metadata
     MYSQL_RES* meta = mysql_stmt_result_metadata(stmt);

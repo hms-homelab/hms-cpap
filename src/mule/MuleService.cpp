@@ -1,5 +1,7 @@
 #include "mule/MuleService.h"
 
+#include "health/Health.h"
+
 #include "mule/MuleFirmware.h"   // compareVersions
 #include "mule/PosixTz.h"
 #include "services/As11StrWriter.h"
@@ -261,6 +263,8 @@ void MuleService::closed(uint64_t conn) {
     if (it != units_.end()) {
         if (it->second.sessions > 0) --it->second.sessions;
         if (it->second.live == conn) it->second.live = 0;
+        // SDD-084: its last session closed (the 90 s silence close included).
+        if (it->second.sessions == 0) health::model().deviceAway("mule", gone.serial);
     }
     std::cout << "[mule] " << gone.serial << " disconnected" << std::endl;
 }
@@ -351,6 +355,8 @@ void MuleService::hello(uint64_t conn, const std::string& serial, const Json::Va
     std::cout << "[mule] " << serial << (first ? " connected for the first time" : " connected")
               << " (fw " << f.get("fw", "?").asString() << ", miner " << f.get("miner_fw", "?").asString()
               << ")" << std::endl;
+    // SDD-084: its session's hello, with the firmware the mule runs.
+    health::model().deviceHeard("mule", serial, f.get("fw", "").asString());
     if (f["state"].isObject()) stateOf(serial, f["state"]);
     flush(serial);
     std::function<void(const std::string&, bool)> observer;
@@ -527,6 +533,7 @@ CommandAnswer MuleService::forget(const std::string& serial) {
     }
     std::cout << "[mule] " << serial << " forgotten (" << dropped
               << " queued command(s) dropped; its blocks and nights stay)" << std::endl;
+    health::model().deviceForgotten("mule", serial);   // SDD-084
     a.body["ok"]             = true;
     a.body["dropped_queued"] = static_cast<Json::UInt64>(dropped);
     return a;
