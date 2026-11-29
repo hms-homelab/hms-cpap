@@ -1104,6 +1104,12 @@ jobs:
           }
           EOF
 
+      # The zip's hms_cpap carries its Homebrew libraries in lib/ beside it
+      # (until 7.4.0 it needed Homebrew's jsoncpp and the rest installed). The
+      # script fails the build if anything still loads from outside the folder.
+      - name: Bundle the zip's libraries
+        run: ./scripts/package-macos-zip.sh release
+
       # ---------------------------------------------------------------------
       # One HmsCpap.app holding the supervisor, the service, the dashboard and
       # every library either needs.
