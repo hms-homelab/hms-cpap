@@ -41,8 +41,9 @@ Restrict its permissions.
 
 ## Every way data can leave your machine
 
-All of these are **off by default**. Each requires you to enable it and provide
-credentials. This is the complete list.
+All of these are **off by default** (see the one exception in section 3, the
+Sleep Bridge setup). Each requires you to enable it and provide credentials.
+This is the complete list.
 
 ### 1. Your MQTT broker
 If MQTT is configured, therapy metrics, session state, and supply status are
@@ -57,13 +58,33 @@ This is a real transfer of your health data to a third party. Their handling of
 it is governed by their own privacy policy and terms, not this project's. Review
 them before enabling this.
 
-### 3. CpapDash cloud sync (`api.cpapdash.com`)
-If cloud sync is enabled with a token, **equipment profiles and supply
-information** are mirrored to the CpapDash API. This syncs your equipment
-catalog -- machine and accessory names, models, and replacement dates -- and not
-your therapy or session data. It is opt-in, off by default, and local remains the
-source of truth. CpapDash is a separate service with its own privacy policy and
-terms.
+### 3. CpapDash (`api.cpapdash.com`)
+CpapDash is a separate service with its own privacy policy and terms. Both of
+the following need a CpapDash token, and nothing goes to CpapDash without one.
+
+**Equipment sync.** If cloud sync is enabled with a token, **equipment profiles
+and supply information** are mirrored to the CpapDash API: machine and
+accessory names, models, and replacement dates. It is opt-in, off by default,
+and local remains the source of truth. This one sends no therapy data.
+
+**Send my nights to CpapDash.** If this switch is on, hms-cpap sends **your
+therapy data** to your CpapDash account, over one WebSocket
+(`wss://api.cpapdash.com/socket/v1/hms`) and nowhere else:
+
+- every card file it holds, from every source: an ez Share card, a local
+  folder or ZIP, a Sleep Bridge's rebuilt files, and nights read from an
+  AirSense 11 or AirCurve 11 over Bluetooth. That includes your past nights,
+  not only new ones, and it sends them all again each time the switch is
+  turned back on;
+- **oximetry**: a ring's own recordings, Garmin nights, CSV uploads, and live
+  readings as they are stored.
+
+In Settings the switch is off by default. **In the Sleep Bridge setup (the
+installer and the web wizard), the optional CpapDash step shows the box
+already checked**: if you paste a token there and save, your nights are sent
+unless you untick it first. Turning the switch off stops sending; what
+CpapDash already received stays in your CpapDash account until you delete it
+there.
 
 ### 4. LLM session summaries
 If LLM summaries are enabled, **session data is sent to whatever endpoint you
