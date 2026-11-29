@@ -1,5 +1,7 @@
 #include "clients/Ds2BleReader.h"
 
+#include "health/Health.h"
+
 #include <cpapdash/ds2ble/Protocol.h>
 #include <cpapdash/ds2ble/SyncSession.h>
 
@@ -328,6 +330,17 @@ Ds2BleReader::ReadResult Ds2BleReader::read() {
                 store_.save(now);
             }
         }
+        // SDD-084: the read's outcome. Not reached (the radio off, not
+        // advertising, no connection) is the machine away; one that went
+        // wrong after the machine answered still heard it; none paired is the
+        // source's not_paired.
+        const std::string c = code;
+        if (c != "not_paired") {
+            const auto paired = store_.load().paired;
+            const std::string id = paired && !paired->serial.empty() ? paired->serial : std::string("ds2_ble");
+            if (c == "radio_off" || c == "not_found" || c == "connect") health::model().deviceAway("ds2_ble", id);
+            else health::model().deviceHeard("ds2_ble", id);
+        }
         return res;
     };
 
@@ -504,6 +517,8 @@ Ds2BleReader::ReadResult Ds2BleReader::read() {
     if (!s.done()) return fail("protocol", s.error());
     res.ok = true;
     res.code = "ok";
+    health::model().deviceHeard("ds2_ble", serial.empty() ? std::string("ds2_ble") : serial,
+                                s.identity().firmware);   // SDD-084: a read that answered
     std::cout << kTag << "read " << s.identity().model << ": " << res.records << " new record(s), "
               << res.walked_past << " before the import date walked past, "
               << res.sessions.size() << " session(s), newest session " << s.identity().newest_session << std::endl;

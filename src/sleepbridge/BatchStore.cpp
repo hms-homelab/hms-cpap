@@ -1,5 +1,7 @@
 #include "sleepbridge/BatchStore.h"
 
+#include "health/Health.h"
+
 #include <atomic>
 #include <cerrno>
 #include <chrono>
@@ -77,6 +79,7 @@ bool appendLine(const fs::path& path, const std::string& line) {
 bool durableWrite(const std::string& path, const void* data, size_t len, std::string* error) {
     auto fail = [&](const std::string& what) {
         if (error) *error = what;
+        health::model().storageWrite(false);   // SDD-084: the data folder not writable
         return false;
     };
     const fs::path final_path(path);
@@ -136,6 +139,7 @@ bool durableWrite(const std::string& path, const void* data, size_t len, std::st
         return fail("rename to " + final_path.string() + ": " + ec.message());
     }
     syncDir(dir);
+    health::model().storageWrite(true);
     return true;
 }
 

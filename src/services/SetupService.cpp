@@ -61,6 +61,8 @@ const char* platformName() {
 #else
   #if defined(__aarch64__)
     return "linux-arm64";
+  #elif defined(__arm__)
+    return "linux-armhf";   // the 32-bit Pi build (SDD-084 1.1)
   #else
     return "linux-x64";
   #endif

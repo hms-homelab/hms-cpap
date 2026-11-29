@@ -200,7 +200,7 @@
       "tokenHint": "Créez-le sur cpapdash.com, Paramètres, hms-cpap. Il n'expire pas et vous pouvez le révoquer là-bas à tout moment. Stocké masqué : laissez la valeur masquée intacte pour conserver le jeton actuel.",
       "autoSync": "Synchroniser aussi lors du balayage de collecte après une modification locale",
       "stream": "Envoyer mes nuits à CpapDash",
-      "streamHint": "Utilise le même jeton hms-cpap que la synchronisation de l'équipement. Une fois activé, chaque nuit que conserve hms-cpap part vers votre compte CpapDash, puis chaque nouvelle nuit au fur et à mesure de sa collecte. La collecte ici continue de la même façon, que CpapDash soit joignable ou non. Le désactiver, ou le réactiver, remet à zéro le suivi de ce qui a été envoyé.",
+      "streamHint": "Utilise le même jeton hms-cpap que la synchronisation de l'équipement. Une fois activé, chaque nuit que conserve hms-cpap part vers votre compte CpapDash, puis chaque nouvelle nuit au fur et à mesure de sa collecte. La collecte ici continue de la même façon, que CpapDash soit joignable ou non. Le désactiver, ou le réactiver, remet à zéro le suivi de ce qui a été envoyé. Il indique aussi à CpapDash comment va ce hms-cpap et lesquels de vos appareils il lit : leurs versions et s'ils sont connectés. Jamais d'adresses, de noms ni de mots de passe.",
       "streamState": {
         "connected": "Connecté à CpapDash. {{files}} fichier(s) envoyé(s) depuis le démarrage de hms-cpap.",
         "lastAck": "Dernier reçu le {{at}}.",

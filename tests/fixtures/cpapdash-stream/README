@@ -22,3 +22,6 @@ agrees with every file here.
 
   The P-SERIES names (folder 1A2B3C4D, session 0000001E) are made up, and
   machine_serial is empty: for a P-SERIES file it is not read.
+
+  state-health.json                 a state frame carrying the install's health (hms-cpap
+                                    SDD-084 13.1): its Sleep Bridge away, the rest ok

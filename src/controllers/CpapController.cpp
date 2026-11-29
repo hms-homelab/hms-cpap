@@ -2,6 +2,8 @@
 
 #include "controllers/CpapController.h"
 #include "controllers/DevicesRoutes.h"
+#include "health/Health.h"
+#include "health/HealthFeed.h"
 #include "utils/AppConfig.h"
 #include "utils/MachineClocks.h"
 #include "utils/MachineIdentity.h"
@@ -62,9 +64,12 @@ std::function<Json::Value(const std::string&, const std::string&, const std::str
 
 void CpapController::setQueryService(std::shared_ptr<QueryService> qs) { qs_ = qs; }
 
+static bool uiServable(const AppConfig* cfg);
+
 void CpapController::setConfig(hms_cpap::AppConfig* cfg, const std::string& path) {
     config_ = cfg;
     config_path_ = path;
+    health::model().uiReady(uiServable(cfg));   // SDD-084: at start
 }
 
 void CpapController::setBurstService(BurstCollectorService* svc) { burst_service_ = svc; }
@@ -119,39 +124,51 @@ static drogon::HttpResponsePtr jsonResp(const Json::Value& val) {
 // gating "Open Dashboard" on health alone sends people to an error and teaches
 // them the app is broken.
 //
-// So the fields below are the ones a caller has to branch on. Each reports a
-// fact checked at the moment of the call, never a cached assumption.
+// So the fields below are the ones a caller has to branch on.
+//
+// SDD-084: `status` and the parts come from the health model (health/Health.h),
+// and nothing here asks a database, a disk or a network: both routes answer
+// from one copy of the model, so a probe never waits for the slowest query.
+// /health stays 200 whenever it answers (the add-on's checks restart, and the
+// updaters roll back, on anything else); /health/details is 503 when not ok.
+
+// Is the dashboard servable? The API exists whether or not the static bundle
+// was ever installed. Worked out at start and when Settings save (SDD-084
+// 4.1), not on every probe.
+static bool uiServable(const AppConfig* cfg) {
+    if (!cfg) return false;
+    const std::string static_dir = SetupService::resolveStaticDir(cfg->static_dir);
+    std::error_code ec;
+    return !static_dir.empty() &&
+           std::filesystem::exists(std::filesystem::path(static_dir) / "index.html", ec);
+}
+
+static drogon::HttpResponsePtr healthResp(const health::Answer& a) {
+    auto resp = drogon::HttpResponse::newHttpResponse();
+    resp->setContentTypeCode(drogon::CT_APPLICATION_JSON);
+    resp->setStatusCode(static_cast<drogon::HttpStatusCode>(a.code));
+    resp->setBody(a.body);
+    return resp;
+}
+
 void CpapController::health(const drogon::HttpRequestPtr&,
                              std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-    Json::Value j;
-    j["status"] = "ok";
-    j["version"] = HMS_CPAP_VERSION;
-    j["service"] = "hms-cpap";
-
-    // Is the dashboard actually servable? The API exists whether or not the
-    // static bundle was ever installed, so this is a separate question and the
-    // only way a client can tell without a second request.
-    bool ui_ready = false;
-    std::string static_dir;
-    if (config_) {
-        static_dir = SetupService::resolveStaticDir(config_->static_dir);
-        std::error_code ec;
-        ui_ready = !static_dir.empty() &&
-                   std::filesystem::exists(std::filesystem::path(static_dir) / "index.html", ec);
-    }
-    j["ui"] = ui_ready;
-
     // Has anyone finished setup? A caller that finds this false knows the
     // service is running but has nothing to collect, which is a different
     // state from broken and deserves different words.
-    j["setup_complete"] = config_ ? config_->setup_complete : false;
-
+    health::Liveness l;
+    l.has_config = config_ != nullptr;
     if (config_) {
-        j["source"] = config_->source;
-        j["database"] = config_->database.type;
+        l.setup_complete = config_->setup_complete;
+        l.source         = config_->source;
+        l.database       = config_->database.type;
     }
+    cb(healthResp(health::healthAnswer(health::model(), l)));
+}
 
-    cb(jsonResp(j));
+void CpapController::healthDetails(const drogon::HttpRequestPtr&,
+                                    std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    cb(healthResp(health::detailsAnswer(health::model())));
 }
 
 void CpapController::dashboard(const drogon::HttpRequestPtr&,
@@ -646,6 +663,12 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
     if (stream_) stream_->apply({config_->cpapdash.stream, config_->cpapdash.token});
     // SDD-078 D2: saved Garmin settings are an event: sign in, then fetch.
     if (garmin_ && garmin_changed) garmin_->onSettingsSaved();
+    // SDD-084: a Settings save is the health model's event too: the source,
+    // the devices the settings configure, MQTT on or off, the data folder's
+    // space, and whether the dashboard is servable.
+    health::feed::configure(health::model(), *config_, AppConfig::dataDir(),
+                            BurstCollectorService::airSense11BleCompiled());
+    health::model().uiReady(uiServable(config_));
 
     // Return redacted config
     auto resp_json = config_->toJson();

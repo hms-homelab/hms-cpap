@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "database/SQLiteDatabase.h"
+#include "health/Health.h"
 #include "services/As11NightWriter.h"
 #include "services/CardFileFeed.h"
 #include "services/CpapDashLink.h"
@@ -436,6 +437,9 @@ protected:
     std::string transport_ = "ezshare";
     std::string local_dir_;
     std::string format_ = "resmed";
+    // SDD-084: the health the hello and the state frames carry (set before
+    // startStreamer); empty: none, as before.
+    std::function<Json::Value()> health_;
 
     void SetUp() override {
         dir_ = fs::temp_directory_path() /
@@ -488,6 +492,7 @@ protected:
                 CpapDashStreamer::cardRootsFor(transport_, (fs::path(data_dir) / "cpap_data").string(), local_dir_),
                 format_);
         });
+        if (health_) streamer_->setHealthProvider(health_);
         streamer_->apply({on, kToken});
         card_feed::setSinks(
             [s = streamer_](const std::string& r, const std::string& rel, const std::string& m,
@@ -1421,6 +1426,166 @@ TEST(CpapDashStreamRules, EachRootIsFoundWithItsSourceAndTheOutboxLast) {
     EXPECT_EQ(roots[3].path, oximetry_outbox::rootFor(dir.string()));
     EXPECT_EQ(roots[3].source, "oximetry");
     fs::remove_all(dir);
+}
+
+// ── SDD-084: the install's health, in the hello and in state frames ─────────
+
+namespace {
+
+// A health model on a clock the test moves, fed to the streamer the way
+// main.cpp feeds it: the provider asked as each frame goes, the listener
+// telling the streamer of a change.
+struct StreamHealth {
+    std::atomic<long long> now{1795000000};   // 2026-11-18 (made up)
+    health::Health h{[this] { return now.load(); }};
+
+    StreamHealth() {
+        h.start({"7.4.0-test", "linux-arm64", "native"});
+        h.databaseEngine("sqlite");
+        h.databaseAnswered();
+        h.storageSpace(50LL << 30, 100LL << 30);
+        h.memoryUse(100LL << 20, -1);
+        h.mqttUse(true);
+        h.mqttConnected(true);
+        h.sourceIs({"ble", "ezshare", "resmed", health::Via{"as11_ble", kSerial}, true});
+        h.bluetoothPaired(true);
+    }
+    void tell(const std::shared_ptr<CpapDashStreamer>& s) {
+        h.listen([w = std::weak_ptr<CpapDashStreamer>(s)] {
+            if (auto x = w.lock()) x->healthChanged();
+        });
+    }
+};
+
+// The provider owns the model, so it lives as long as the streamer asks it.
+std::function<Json::Value()> providerOf(std::shared_ptr<StreamHealth> sh) {
+    return [sh] { return health::cloudJson(sh->h.snapshot()); };
+}
+
+// A state's top level carries source, machine_clock and health, nothing else:
+// ingest reads a Mule & Miner's keys (mode, as11, ezshare, uptime_s) from a state.
+void expectStateKeys(const Json::Value& state) {
+    ASSERT_TRUE(state.isObject());
+    for (const auto& k : state.getMemberNames())
+        EXPECT_TRUE(k == "source" || k == "machine_clock" || k == "health") << "state key " << k;
+    EXPECT_TRUE(state["source"].isString());
+    EXPECT_TRUE(state["health"].isObject());
+}
+
+}  // namespace
+
+TEST_F(StreamTest, TheHelloCarriesTheHealthInItsState) {
+    auto sh = std::make_shared<StreamHealth>();
+    health_ = providerOf(sh);
+    startStreamer();
+    sh->tell(streamer_);
+    ASSERT_TRUE(waitState("connected"));
+    const Json::Value hello = server_->lastHello();
+    expectStateKeys(hello["state"]);
+    EXPECT_EQ(hello["state"]["health"], health::cloudJson(sh->h.snapshot()));
+    EXPECT_EQ(hello["state"]["health"]["v"].asInt(), 1);
+    EXPECT_EQ(hello["state"]["health"]["components"]["database"]["engine"].asString(), "sqlite");
+    EXPECT_FALSE(hello["state"]["health"]["components"].isMember("cloud"));
+    // Nothing changed since: no state frame follows the hello.
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    EXPECT_TRUE(server_->states().empty());
+    streamer_->stop();   // before the model it reads goes
+}
+
+TEST_F(StreamTest, OneHealthChangeSendsOneStateFrameWithTheWholeState) {
+    auto sh = std::make_shared<StreamHealth>();
+    health_ = providerOf(sh);
+    startStreamer();
+    sh->tell(streamer_);
+    ASSERT_TRUE(waitState("connected"));
+    sh->now += 30;
+    sh->h.mqttConnected(false);
+    ASSERT_TRUE(server_->waitFor([&] { return server_->statesLocked() >= 1; }, 5000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    const auto states = server_->states();
+    ASSERT_EQ(states.size(), 1u) << "one change, one frame";
+    expectStateKeys(states[0]["state"]);
+    EXPECT_EQ(states[0]["state"]["source"].asString(), server_->lastHello()["state"]["source"].asString());
+    const Json::Value& h = states[0]["state"]["health"];
+    EXPECT_EQ(h, health::cloudJson(sh->h.snapshot())) << "the whole health, as it is";
+    EXPECT_EQ(h["components"]["mqtt"]["status"].asString(), "degraded");
+    EXPECT_EQ(h["components"]["mqtt"]["reason"].asString(), "not_connected");
+    EXPECT_EQ(h["changed_at"].asString(), health::isoUtc(sh->now.load()));
+    EXPECT_EQ(server_->hellos(), 1);
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, TwoHealthChangesWhileOneWaitsSendOneFrameWithTheNewest) {
+    // The worker is busy with a file whose ack takes its time: the frame for
+    // the first change waits behind it, and the second change adds nothing.
+    auto sh = std::make_shared<StreamHealth>();
+    health_ = providerOf(sh);
+    writeFile(root() / kEve, edf(40));
+    server_->ack_delay_ms = 1500;
+    startStreamer();
+    sh->tell(streamer_);
+    ASSERT_TRUE(waitState("connected"));
+    ASSERT_TRUE(server_->waitFor([&] { return server_->chunkBytesLocked() > 0; }, 10000)) << "the file is on its way";
+    sh->now += 10;
+    sh->h.mqttConnected(false);
+    sh->now += 10;
+    sh->h.databaseFailed();
+    ASSERT_TRUE(waitReadies(1));
+    ASSERT_TRUE(server_->waitFor([&] { return server_->statesLocked() >= 1; }, 5000));
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    const auto states = server_->states();
+    ASSERT_EQ(states.size(), 1u) << "at most one waits";
+    const Json::Value& h = states[0]["state"]["health"];
+    EXPECT_EQ(h["components"]["mqtt"]["status"].asString(), "degraded");
+    EXPECT_EQ(h["components"]["database"]["status"].asString(), "fail") << "the newest snapshot";
+    EXPECT_EQ(h["status"].asString(), "fail");
+    EXPECT_EQ(h["changed_at"].asString(), health::isoUtc(sh->now.load()));
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, AnHourOfFakeTimeWithNoHealthChangeSendsNoStateFrame) {
+    auto sh = std::make_shared<StreamHealth>();
+    health_ = providerOf(sh);
+    startStreamer();
+    sh->tell(streamer_);
+    ASSERT_TRUE(waitState("connected"));
+    // An hour, a minute at a time, with every reading that is not a change:
+    // a query answered, the space and the memory read again, the outputs read.
+    for (int minute = 1; minute <= 60; ++minute) {
+        sh->now += 60;
+        sh->h.databaseAnswered();
+        sh->h.storageSpace((50LL << 30) - minute * (1LL << 20), 100LL << 30);
+        sh->h.memoryUse((100LL + minute) << 20, -1);
+        (void)health::detailsJson(sh->h.snapshot());
+        (void)health::cloudJson(sh->h.snapshot());
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    EXPECT_TRUE(server_->states().empty()) << "no clock sends a state";
+    EXPECT_EQ(server_->hellos(), 1);
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, AHealthChangeWhileOffWaitsForTheNextHello) {
+    auto sh = std::make_shared<StreamHealth>();
+    health_ = providerOf(sh);
+    startStreamer();
+    sh->tell(streamer_);
+    ASSERT_TRUE(waitState("connected"));
+    streamer_->apply({false, kToken});
+    ASSERT_TRUE(waitState("off"));
+    sh->now += 60;
+    sh->h.mqttConnected(false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_TRUE(server_->states().empty()) << "nothing while disconnected";
+    streamer_->apply({true, kToken});
+    ASSERT_TRUE(server_->waitFor([&] { return server_->hellosLocked() >= 2; }, 10000));
+    ASSERT_TRUE(waitState("connected"));
+    EXPECT_EQ(server_->lastHello()["state"]["health"]["components"]["mqtt"]["status"].asString(), "degraded")
+        << "the next hello carries it";
+    std::this_thread::sleep_for(std::chrono::milliseconds(800));
+    EXPECT_TRUE(server_->states().empty()) << "and no frame is owed for it";
+    streamer_->stop();
 }
 
 #endif  // BUILD_WITH_WEB

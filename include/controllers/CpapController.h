@@ -23,6 +23,8 @@ class CpapController : public drogon::HttpController<CpapController> {
 public:
     METHOD_LIST_BEGIN
     ADD_METHOD_TO(CpapController::health,        "/health",                 drogon::Get);
+    // SDD-084 4.2: every part and every device; 503 when not ok.
+    ADD_METHOD_TO(CpapController::healthDetails, "/health/details",         drogon::Get);
     ADD_METHOD_TO(CpapController::dashboard,     "/api/dashboard",          drogon::Get);
     ADD_METHOD_TO(CpapController::sessions,      "/api/sessions",           drogon::Get);
     ADD_METHOD_TO(CpapController::sessionDetail, "/api/sessions/{date}",    drogon::Get);
@@ -105,6 +107,8 @@ public:
 
     void health(const drogon::HttpRequestPtr& req,
                 std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void healthDetails(const drogon::HttpRequestPtr& req,
+                       std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     void dashboard(const drogon::HttpRequestPtr& req,
                    std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     void sessions(const drogon::HttpRequestPtr& req,

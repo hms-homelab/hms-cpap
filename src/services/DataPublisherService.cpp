@@ -1,4 +1,5 @@
 #include "services/DataPublisherService.h"
+#include "health/Health.h"
 #include "mqtt/DisplayPrecision.h"
 #include "mqtt/OximetryFigures.h"
 #include "utils/OximetryDevice.h"
@@ -82,6 +83,8 @@ std::string DataPublisherService::createDeviceJson() const {
 void DataPublisherService::setIdentity(const MachineIdentity& identity) {
     if (identity.empty() || identity == identity_) return;
     identity_ = identity;
+    // SDD-084: the source's machine, as its card or its session names it.
+    health::model().sourceMachine({identity_.manufacturer, identity_.model, identity_.serial});
     std::cout << "MQTT: machine is " << (identity_.manufacturer.empty() ? "?" : identity_.manufacturer)
               << " " << (identity_.model.empty() ? "?" : identity_.model)
               << ", re-announcing the device" << std::endl;

@@ -3,6 +3,7 @@
 #include "database/SqlDialect.h"
 #include "database/StrPercentile.h"
 #include "database/StrSettings.h"
+#include "health/Health.h"
 #include "utils/MachineClocks.h"
 #include "utils/Desaturation.h"
 #include "utils/OximetryDevice.h"
@@ -173,6 +174,7 @@ bool SQLiteDatabase::connect() {
         std::cerr << "SQLite: Failed to open " << db_path_ << ": "
                   << sqlite3_errmsg(db_) << std::endl;
         db_ = nullptr;
+        health::model().databaseFailed();   // SDD-084
         return false;
     }
 
@@ -184,6 +186,7 @@ bool SQLiteDatabase::connect() {
     createSchema();
 
     std::cout << "SQLite: Connected to " << db_path_ << std::endl;
+    health::model().databaseAnswered();
     return true;
 }
 
@@ -3341,14 +3344,24 @@ IDatabase::QueryOutcome SQLiteDatabase::executeQueryChecked(
     if (!db_) {
         out.ok = false;
         out.error = "no database connection";
+        health::model().databaseFailed();   // SDD-084: not answering
         return out;
     }
 
     StmtGuard g;
-    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &g.stmt, nullptr) != SQLITE_OK) {
+    if (const int rc = sqlite3_prepare_v2(db_, sql.c_str(), -1, &g.stmt, nullptr); rc != SQLITE_OK) {
         out.ok = false;
         out.error = sqlite3_errmsg(db_) ? sqlite3_errmsg(db_) : "prepare failed";
         std::cerr << "SQLite::executeQuery prepare error: " << out.error << std::endl;
+        // SDD-084: a statement the engine refused (SQL, a missing table) is
+        // the database answering; the file gone, unreadable, locked or full
+        // is the database not answering.
+        const int primary = rc & 0xff;
+        if (primary == SQLITE_ERROR || primary == SQLITE_SCHEMA || primary == SQLITE_CONSTRAINT ||
+            primary == SQLITE_MISMATCH || primary == SQLITE_RANGE)
+            health::model().databaseAnswered();
+        else
+            health::model().databaseFailed();
         return out;
     }
 
@@ -3373,6 +3386,7 @@ IDatabase::QueryOutcome SQLiteDatabase::executeQueryChecked(
         arr.append(obj);
     }
 
+    health::model().databaseAnswered();
     return out;
 }
 

@@ -200,7 +200,7 @@
       "tokenHint": "Crie-o em cpapdash.com, Configurações, hms-cpap. Ele não expira e você pode revogá-lo lá a qualquer momento. Guardado censurado: deixe o valor mascarado intacto para manter o token atual.",
       "autoSync": "Sincronizar também na varredura de coleta após edições locais",
       "stream": "Enviar minhas noites para o CpapDash",
-      "streamHint": "Usa o mesmo token do hms-cpap da sincronização de equipamentos. Ao ativar, todas as noites que o hms-cpap guarda vão para a sua conta CpapDash, e depois cada noite nova à medida que é coletada. A coleta aqui continua igual, com ou sem acesso ao CpapDash. Ao desativar, ou ativar de novo, o registro do que foi enviado recomeça do zero.",
+      "streamHint": "Usa o mesmo token do hms-cpap da sincronização de equipamentos. Ao ativar, todas as noites que o hms-cpap guarda vão para a sua conta CpapDash, e depois cada noite nova à medida que é coletada. A coleta aqui continua igual, com ou sem acesso ao CpapDash. Ao desativar, ou ativar de novo, o registro do que foi enviado recomeça do zero. Também informa ao CpapDash como este hms-cpap está e quais dos seus dispositivos ele lê: as versões deles e se estão conectados. Nunca endereços, nomes ou senhas.",
       "streamState": {
         "connected": "Conectado ao CpapDash. {{files}} arquivo(s) enviados desde que o hms-cpap iniciou.",
         "lastAck": "Último recebido em {{at}}.",

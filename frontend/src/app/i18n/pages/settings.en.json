@@ -200,7 +200,7 @@
       "tokenHint": "Create it at cpapdash.com, Settings, hms-cpap. It does not expire, and you can revoke it there at any time. Stored redacted: leave the masked value untouched to keep the current token.",
       "autoSync": "Also sync on the collection sweep after local edits",
       "stream": "Send my nights to CpapDash",
-      "streamHint": "Uses the same hms-cpap token as equipment sync. When turned on, every night hms-cpap holds goes to your CpapDash account, then each new night as it is collected. Collection here carries on the same whether CpapDash can be reached or not. Turning this off, or on again, starts the record of what was sent over.",
+      "streamHint": "Uses the same hms-cpap token as equipment sync. When turned on, every night hms-cpap holds goes to your CpapDash account, then each new night as it is collected. Collection here carries on the same whether CpapDash can be reached or not. Turning this off, or on again, starts the record of what was sent over. It also tells CpapDash how this hms-cpap is doing and which of your devices it reads: their versions and whether they are connected. Never addresses, names or passwords.",
       "streamState": {
         "connected": "Connected to CpapDash. {{files}} file(s) sent since hms-cpap started.",
         "lastAck": "Last one taken {{at}}.",

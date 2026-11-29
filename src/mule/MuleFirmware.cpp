@@ -1,5 +1,7 @@
 #include "mule/MuleFirmware.h"
 
+#include "health/Health.h"
+
 #include "sleepbridge/SleepBridgeService.h"   // inspectImage: an ESP32 image's own version
 
 #include <curl/curl.h>
@@ -525,6 +527,8 @@ void FirmwareUpdater::changed(Job& j) {
     j.ota.updated_at = std::time(nullptr);
     if (j.ota.ended() && !j.ota.ended_at) j.ota.ended_at = j.ota.updated_at;
     devices::otaSave(opt_.jobs_dir, j.ota.serial, j.ota);
+    // SDD-084: an update job's end.
+    if (j.ota.ended()) health::model().deviceUpdateEnded("mule", j.ota.serial, j.ota.phase() == "done");
 }
 
 void FirmwareUpdater::fail(Job& j, const std::string& reason, const std::string& detail) {

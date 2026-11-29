@@ -291,6 +291,8 @@ set(TEST_SOURCES
     # The Devices page's one read, its names and forgotten devices, and the
     # update job object.
     devices/test_Devices.cpp
+    # SDD-084: the health model, its three outputs, and what tells it.
+    health/test_Health.cpp
 )
 
 # The supervisor's Qt-free core, compiled straight into run_tests. These files
@@ -455,6 +457,8 @@ if(BUILD_WITH_WEB AND NOT WIN32)
         ${CMAKE_SOURCE_DIR}/src/services/BmcIngestion.cpp
         # A Sefam card copied off a FlashAir is named by the card's own files.
         ${CMAKE_SOURCE_DIR}/src/services/SefamIngestion.cpp
+        # SDD-084: the receivers and the writers tell the health model.
+        ${CMAKE_SOURCE_DIR}/src/health/Health.cpp
         ${STR_LAYOUTS_SOURCE}
     )
     # CURL::libcurl: the Mule & Miner's firmware updater (src/mule/MuleFirmware.cpp)

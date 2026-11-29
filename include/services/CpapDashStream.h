@@ -159,9 +159,18 @@ std::string binaryHeader(uint32_t req_id, uint32_t seq, bool last, uint16_t kind
 /// fields it does not know). One constant, for the platform's stream SDD.
 inline constexpr const char* kMachineClockField = "machine_clock";
 
-/// {"t":"hello","mode":"hms","fw":<version>,"state":{"source":<source>[,"machine_clock":<setting>]}}
+/// {"t":"hello","mode":"hms","fw":<version>,"state":{"source":<source>[,"machine_clock":<setting>][,"health":{...}]}}
+/// SDD-084: `health` (null: left out) is the health model's cloud projection.
 std::string helloFrame(const std::string& version, const std::string& source,
-                       const std::string& machine_clock = "");
+                       const std::string& machine_clock = "",
+                       const Json::Value& health = Json::Value());
+
+/// SDD-084: {"t":"state","state":{"source":<source>[,"machine_clock":<setting>],"health":{...}}}.
+/// The whole state, as the hello's (the socket keeps the last state it was
+/// given, whole), and only these three keys at its top level: ingest reads a
+/// Mule & Miner's keys from a state (mode, as11, ezshare, uptime_s...).
+std::string stateFrame(const std::string& source, const std::string& machine_clock,
+                       const Json::Value& health);
 
 /// The one source behind this install, for the hello (ingest closes a night
 /// by it): "ble" when a Bluetooth reader is switched on (AirSense 11 or
@@ -319,6 +328,16 @@ public:
     /// SDD-073 D6: called, off the lock, each time the state changes.
     void setStateListener(std::function<void(const Status&)> l);
 
+    /// SDD-084: the health object of the hello's state and of a state frame,
+    /// asked as each one goes, never kept. Unset: neither carries health and
+    /// no state frame goes.
+    void setHealthProvider(std::function<Json::Value()> p);
+    /// SDD-084: the health changed. One state frame goes from the worker,
+    /// carrying the health as it is when it goes: while one waits, another
+    /// change adds nothing. While not connected nothing waits; the next
+    /// hello carries the health. Never blocks (the model's listener).
+    void healthChanged();
+
     /// The install id, made once and kept in <data_dir>/cpapdash_install_id.
     static std::string loadOrCreateInstallId(const std::string& data_dir);
 
@@ -411,6 +430,8 @@ private:
     RootsProvider              roots_provider_;
     std::function<std::string()> source_provider_;
     std::function<void()>        oximetry_backfill_;
+    std::function<Json::Value()> health_provider_;   // SDD-084
+    std::atomic<bool>            health_pending_{false};   // a state frame waits
 
     mutable std::mutex      mu_;
     std::condition_variable cv_;
