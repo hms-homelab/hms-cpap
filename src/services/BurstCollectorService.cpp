@@ -1013,6 +1013,10 @@ std::shared_ptr<mule::LivePublisher> BurstCollectorService::as11Live() const {
     return as11_live_;
 }
 
+bool BurstCollectorService::as11BleEnabled() const {
+    return app_config_ && app_config_->airsense11_ble.enabled;
+}
+
 bool BurstCollectorService::as11LiveStatsEnabled() const {
     return app_config_ && app_config_->airsense11_ble.live_stats;
 }

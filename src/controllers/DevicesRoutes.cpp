@@ -256,6 +256,27 @@ void rememberSourceProbe(const Json::Value& probe) {
 
 void installRoutes(const RouteDeps& deps) {
     g = deps;
+
+    // The AirSense 11's live figures while it streams therapy, for the
+    // Dashboard card. Not tied to airsense11_ble.live_stats (that sends them
+    // to Home Assistant). Always answers: {"enabled": false} when the
+    // AirSense 11 over Bluetooth is not set up, {"enabled": true,
+    // "streaming": false} when the machine is not in therapy, and the figures
+    // and their age when it is.
+    drogon::app().registerHandler(
+        "/api/as11/live",
+        [](const drogon::HttpRequestPtr&, Callback&& cb) {
+            Json::Value v(Json::objectValue);
+            if (g.burst && g.burst->as11LiveStats())
+                v = g.burst->as11LiveStats()->toJson(g.burst->as11BleEnabled());
+            else {
+                v["enabled"]   = false;
+                v["streaming"] = false;
+            }
+            cb(json(v));
+        },
+        {drogon::Get});
+
     if (!g.store) return;
 
     drogon::app().registerHandler(

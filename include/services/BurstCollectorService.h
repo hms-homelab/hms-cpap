@@ -620,6 +620,14 @@ public:
     /// After a burst: the live state's own tick (the card's off is in
     /// observeCardListing, SDD-068).
     void cardMaskTick(long long now_s);
+    /// The AirSense 11's live figures (leak, pressure...), fed from its
+    /// stream and always kept: the Dashboard card shows them whenever the
+    /// machine streams; airsense11_ble.live_stats decides only whether they
+    /// also go to Home Assistant.
+    std::shared_ptr<As11LiveStats> as11LiveStats() const { return as11_stats_; }
+    /// The AirSense 11 over this host's Bluetooth is set up (the only source
+    /// of the live figures).
+    bool as11BleEnabled() const;
 private:
     bool as11LiveStatsEnabled() const;
     std::shared_ptr<LiveState> liveState() const;
