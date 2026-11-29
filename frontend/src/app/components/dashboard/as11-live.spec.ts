@@ -54,6 +54,15 @@ test('a failed request is tried again later', () => {
   assert.equal(as11LiveNextPollMs(null), AS11_LIVE_IDLE_MS);
 });
 
+test('a request that fails while the machine streamed is tried again at the streaming rate', () => {
+  assert.equal(as11LiveNextPollMs(null, { enabled: true, streaming: true }), AS11_LIVE_STREAMING_MS);
+});
+
+test('a request that fails while the machine waited, or before any good reply, is tried again at the idle rate', () => {
+  assert.equal(as11LiveNextPollMs(null, { enabled: true, streaming: false }), AS11_LIVE_IDLE_MS);
+  assert.equal(as11LiveNextPollMs(null, null), AS11_LIVE_IDLE_MS);
+});
+
 test('fresh figures are live, figures older than 10 s are stalled', () => {
   const t = 1_000_000;
   assert.equal(as11LiveIsStale({ enabled: true, streaming: true, age_s: 1 }, t, t), false);
@@ -76,21 +85,23 @@ test('figures kept from the last good reply age while later requests fail', () =
 
   landed(good, t0);
   assert.equal(as11LiveIsStale(data, receivedAt, checkedAt), false);
+  let now = t0 + as11LiveNextPollMs(good, data)!;
 
-  // Polls fail for more than 10 s: same figures, no new reply.
-  for (const s of [2, 4, 6, 8]) {
-    landed(null, t0 + s * 1000);
-    assert.equal(as11LiveIsStale(data, receivedAt, checkedAt), false, `live after ${s} s of failures`);
+  // Polls fail, each one asking again when the card says: same figures, no new reply.
+  const live: number[] = [];
+  while (true) {
+    landed(null, now);
+    if (as11LiveIsStale(data, receivedAt, checkedAt)) break;
+    live.push((now - t0) / 1000);
+    now += as11LiveNextPollMs(null, data)!;
   }
-  landed(null, t0 + 10_000);
-  assert.equal(as11LiveIsStale(data, receivedAt, checkedAt), true, '1 s old + 10 s of failures');
+  assert.deepEqual(live, [2, 4, 6, 8], 'live while 1 s old + under 10 s of failures');
+  assert.equal(now - t0, 10_000, 'stalled at the first poll after 10 s');
   assert.equal(Math.round(as11LiveAgeS(data, receivedAt, checkedAt)), 11);
-  landed(null, t0 + 25_000);
-  assert.equal(as11LiveIsStale(data, receivedAt, checkedAt), true);
-  assert.equal(Math.round(as11LiveAgeS(data, receivedAt, checkedAt)), 26);
 
   // A good reply again: live again.
-  landed({ ...good, age_s: 0 }, t0 + 27_000);
+  now += as11LiveNextPollMs(null, data)!;
+  landed({ ...good, age_s: 0 }, now);
   assert.equal(as11LiveIsStale(data, receivedAt, checkedAt), false);
   assert.equal(as11LiveAgeS(data, receivedAt, checkedAt), 0);
 });

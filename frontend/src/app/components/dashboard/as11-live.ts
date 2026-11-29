@@ -74,9 +74,14 @@ export function as11LiveIsStale(d: As11Live | null, receivedAtMs: number, nowMs:
   return !!d && as11LiveAgeS(d, receivedAtMs, nowMs) > AS11_LIVE_STALE_S;
 }
 
-/** When to ask again: not at all without the AirSense 11 over Bluetooth, soon while it streams. */
-export function as11LiveNextPollMs(d: As11Live | null): number | null {
-  if (!d) return AS11_LIVE_IDLE_MS;             // the request failed: try again later
+/**
+ * When to ask again: not at all without the AirSense 11 over Bluetooth, soon
+ * while it streams. `last` is the last good reply: a request that fails while
+ * the machine was streaming is tried again soon, so the card goes stalled
+ * close to AS11_LIVE_STALE_S.
+ */
+export function as11LiveNextPollMs(d: As11Live | null, last: As11Live | null = null): number | null {
+  if (!d) return last?.streaming ? AS11_LIVE_STREAMING_MS : AS11_LIVE_IDLE_MS;  // the request failed
   if (!d.enabled) return null;                  // no AirSense 11 over Bluetooth: nothing will stream
   return d.streaming ? AS11_LIVE_STREAMING_MS : AS11_LIVE_IDLE_MS;
 }

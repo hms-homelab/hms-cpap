@@ -93,7 +93,7 @@ export class As11LiveComponent implements OnInit, OnDestroy {
       this.receivedAt = this.checkedAt;
       this.figures = as11LiveFigures(d);
     }
-    const next = as11LiveNextPollMs(d);
+    const next = as11LiveNextPollMs(d, this.data);
     if (next !== null) this.timer = setTimeout(() => this.poll(), next);
   }
 }
