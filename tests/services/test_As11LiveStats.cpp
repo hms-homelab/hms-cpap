@@ -134,18 +134,76 @@ protected:
 TEST_F(As11LiveStatsPublisherTest, DiscoveryNamesEachSensorOnTheDevice) {
     As11LiveStatsPublisher p(pub, "dev", "CPAP", 10);
     ASSERT_TRUE(p.announce());
-    ASSERT_EQ(out.size(), 11u);
+    EXPECT_TRUE(p.announced());
+    int configs = 0;
     bool leak = false;
     for (auto& m : out) {
         EXPECT_TRUE(m.retain);
-        if (m.topic == "homeassistant/sensor/dev_as11_live_leak/config") {
+        if (m.payload.empty()) continue;   // the old path, cleared (below)
+        ++configs;
+        // Under the device id, as every hms-cpap entity is, so a device id
+        // change (DeviceIdMigration: homeassistant/+/<old_id>/#) clears them.
+        EXPECT_EQ(m.topic.rfind("homeassistant/sensor/dev/as11_live_", 0), 0u) << m.topic;
+        if (m.topic == "homeassistant/sensor/dev/as11_live_leak/config") {
             leak = true;
+            EXPECT_NE(m.payload.find("\"unique_id\":\"dev_as11_live_leak\""), std::string::npos);
             EXPECT_NE(m.payload.find("\"unit_of_measurement\":\"L/min\""), std::string::npos);
             EXPECT_NE(m.payload.find("cpap/dev/realtime/as11/leak"), std::string::npos);
-            EXPECT_NE(m.payload.find("cpap/dev/realtime/as11/available"), std::string::npos);
         }
     }
+    EXPECT_EQ(configs, 11);
     EXPECT_TRUE(leak);
+}
+
+TEST_F(As11LiveStatsPublisherTest, TheOldDiscoveryPathIsClearedBeforeTheNewOneIsSaid) {
+    As11LiveStatsPublisher p(pub, "dev", "CPAP", 10);
+    ASSERT_TRUE(p.announce());
+    int cleared_first = 0;
+    for (size_t i = 0; i < out.size(); ++i) {
+        if (out[i].topic.rfind("homeassistant/sensor/dev_as11_live_", 0) != 0) continue;
+        EXPECT_TRUE(out[i].payload.empty());
+        EXPECT_TRUE(out[i].retain);
+        // The same sensor's new config comes after it: Home Assistant never
+        // holds two configs for one unique_id.
+        const std::string name = out[i].topic.substr(std::string("homeassistant/sensor/dev_as11_live_").size());
+        for (size_t j = i + 1; j < out.size(); ++j)
+            if (out[j].topic == "homeassistant/sensor/dev/as11_live_" + name) { ++cleared_first; break; }
+    }
+    EXPECT_EQ(cleared_first, 11);
+}
+
+TEST_F(As11LiveStatsPublisherTest, ASensorIsAvailableOnlyWhileTheServiceIsToo) {
+    As11LiveStatsPublisher p(pub, "dev", "CPAP", 10);
+    ASSERT_TRUE(p.announce());
+    EXPECT_EQ(As11LiveStatsPublisher::statusTopic("dev"), "cpap/dev/status");
+    for (auto& m : out) {
+        if (m.payload.empty()) continue;
+        EXPECT_NE(m.payload.find("{\"topic\":\"cpap/dev/realtime/as11/available\"}"), std::string::npos) << m.topic;
+        EXPECT_NE(m.payload.find("{\"topic\":\"cpap/dev/status\"}"), std::string::npos) << m.topic;
+        EXPECT_NE(m.payload.find("\"availability_mode\":\"all\""), std::string::npos) << m.topic;
+        EXPECT_EQ(m.payload.find("availability_topic"), std::string::npos) << m.topic;
+    }
+}
+
+TEST_F(As11LiveStatsPublisherTest, ABrokerThatIsAwayIsAskedOnceAMinuteNotEverySecond) {
+    bool up = false;
+    int tries = 0;
+    LiveState::Publish flaky = [&](const std::string&, const std::string&, int, bool) {
+        ++tries;
+        return up;
+    };
+    As11LiveStatsPublisher p(flaky, "dev", "CPAP", 10, 60);
+    EXPECT_FALSE(p.announceIfDue(1000));
+    const int one_try = tries;
+    EXPECT_GT(one_try, 0);
+    for (long long t = 1001; t < 1060; ++t) EXPECT_FALSE(p.announceIfDue(t));   // a block a second
+    EXPECT_EQ(tries, one_try) << "nothing asked again within the minute";
+    up = true;
+    EXPECT_TRUE(p.announceIfDue(1060));
+    EXPECT_TRUE(p.announced());
+    const int after = tries;
+    EXPECT_TRUE(p.announceIfDue(1061));
+    EXPECT_EQ(tries, after) << "said once, not again";
 }
 
 TEST_F(As11LiveStatsPublisherTest, FiguresGoOutRoundedAndTheSensorsComeOnline) {
@@ -154,6 +212,12 @@ TEST_F(As11LiveStatsPublisherTest, FiguresGoOutRoundedAndTheSensorsComeOnline) {
     EXPECT_TRUE(sent("available", "online"));
     EXPECT_TRUE(sent("leak", "3.0"));
     EXPECT_TRUE(sent("pressure", "9.1"));
+    // The figures are not retained: a retained value would replay into
+    // automations on every Home Assistant restart. Only availability is.
+    for (auto& m : out) {
+        if (m.topic == "cpap/dev/realtime/as11/available") EXPECT_TRUE(m.retain);
+        else EXPECT_FALSE(m.retain) << m.topic;
+    }
 }
 
 TEST_F(As11LiveStatsPublisherTest, NotMoreOftenThanTheInterval) {
@@ -199,10 +263,15 @@ TEST_F(As11LiveStatsPublisherTest, SwitchingOffRemovesTheEntities) {
     p.offer(snap(3.0, 9.0), 1000);
     out.clear();
     ASSERT_TRUE(p.retract());
-    int cleared = 0;
-    for (auto& m : out)
-        if (m.topic.rfind("homeassistant/sensor/dev_as11_live_", 0) == 0 && m.payload.empty() && m.retain) ++cleared;
+    EXPECT_FALSE(p.announced());
+    int cleared = 0, cleared_old = 0;
+    for (auto& m : out) {
+        if (!m.payload.empty() || !m.retain) continue;
+        if (m.topic.rfind("homeassistant/sensor/dev/as11_live_", 0) == 0) ++cleared;
+        if (m.topic.rfind("homeassistant/sensor/dev_as11_live_", 0) == 0) ++cleared_old;
+    }
     EXPECT_EQ(cleared, 11) << "an empty retained config deletes each entity";
+    EXPECT_EQ(cleared_old, 11) << "and the path an earlier build used";
     bool availability_cleared = false;
     for (auto& m : out)
         if (m.topic == "cpap/dev/realtime/as11/available" && m.payload.empty() && m.retain) availability_cleared = true;

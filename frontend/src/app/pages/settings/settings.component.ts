@@ -435,17 +435,18 @@ import { showLocalModelSection } from './local-model';
                 <input type="checkbox" [(ngModel)]="config.airsense11_ble.capture" name="as11_capture" />
               </label>
               <p class="hint">{{ 'settings.as11.captureHint' | translate }}</p>
-              <label class="toggle-row">
-                {{ 'settings.as11.liveStats' | translate }}
-                <input type="checkbox" [(ngModel)]="config.airsense11_ble.live_stats" name="as11_live_stats" />
-              </label>
-              <p class="hint">{{ 'settings.as11.liveStatsHint' | translate }}</p>
               <p class="hint" *ngIf="config.airsense11_ble.capture && captureFile?.path">
                 {{ 'settings.as11.captureFile' | translate: { path: captureFile!.path, size: captureSize(captureFile!.bytes) } }}
               </p>
               <p class="hint" *ngIf="config.airsense11_ble.capture && !captureFile?.path">
                 {{ 'settings.as11.captureNone' | translate }}
               </p>
+              <!-- Below the recording's own line, so that line is not read as this one's. -->
+              <label class="toggle-row">
+                {{ 'settings.as11.liveStats' | translate }}
+                <input type="checkbox" [(ngModel)]="config.airsense11_ble.live_stats" name="as11_live_stats" />
+              </label>
+              <p class="hint">{{ 'settings.as11.liveStatsHint' | translate }}</p>
             </ng-container>
             <!-- PR #106: how gaps in the stream are written. Shown with the
                  switch off too: a bridge's AirSense 11 stream goes through

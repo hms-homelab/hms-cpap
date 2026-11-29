@@ -1151,6 +1151,11 @@ int main(int argc, char** argv) {
             live_cfg.username  = config.mqtt.username;
             live_cfg.password  = config.mqtt.password;
             live_cfg.client_id = config.mqtt.client_id + "_live";
+            // A retained cpap/<device_id>/status: online on every connect,
+            // offline from the broker (the client's will) when the service
+            // stops without saying so. The AirSense 11's live sensors are
+            // available only while it says online.
+            live_cfg.topic_prefix = "cpap/" + config.device_id;
             auto live_mqtt = std::make_shared<hms::MqttClient>(live_cfg);
             live_mqtt->connect();
             live_state = std::make_shared<hms_cpap::LiveState>(

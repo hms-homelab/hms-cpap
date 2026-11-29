@@ -116,36 +116,77 @@ const Sensor kSensors[] = {
 }  // namespace
 
 As11LiveStatsPublisher::As11LiveStatsPublisher(LiveState::Publish publish, std::string device_id,
-                                               std::string device_name, int every_s)
+                                               std::string device_name, int every_s, int retry_s)
     : publish_(std::move(publish)), device_id_(std::move(device_id)),
-      device_name_(std::move(device_name)), every_s_(every_s) {}
+      device_name_(std::move(device_name)), every_s_(every_s), retry_s_(retry_s) {}
 
 std::string As11LiveStatsPublisher::topic(const std::string& device_id, const std::string& name) {
     return "cpap/" + device_id + "/realtime/as11/" + name;
 }
+
+std::string As11LiveStatsPublisher::configTopic(const std::string& device_id, const std::string& name) {
+    return "homeassistant/sensor/" + device_id + "/as11_live_" + name + "/config";
+}
+
+std::string As11LiveStatsPublisher::statusTopic(const std::string& device_id) {
+    return "cpap/" + device_id + "/status";
+}
+
+namespace {
+// Where an earlier build announced them: outside the device id's subtree, so
+// a device id change (DeviceIdMigration) did not clear them.
+std::string legacyConfigTopic(const std::string& device_id, const std::string& name) {
+    return "homeassistant/sensor/" + device_id + "_as11_live_" + name + "/config";
+}
+}  // namespace
 
 bool As11LiveStatsPublisher::announce() {
     if (!publish_) return false;
     Json::Value device(Json::objectValue);
     device["identifiers"].append(device_id_);
     device["name"] = device_name_;
+    Json::Value availability(Json::arrayValue);
+    for (const auto& t : {topic(device_id_, "available"), statusTopic(device_id_)}) {
+        Json::Value a(Json::objectValue);
+        a["topic"] = t;
+        availability.append(a);
+    }
     Json::StreamWriterBuilder w;
     w["indentation"] = "";
     bool ok = true;
     for (const auto& s : kSensors) {
+        // The old config first, so Home Assistant never holds two for one unique_id.
+        ok &= publish_(legacyConfigTopic(device_id_, s.name), "", 1, true);
         Json::Value c(Json::objectValue);
-        c["name"]               = s.label;
-        c["unique_id"]          = device_id_ + "_as11_live_" + s.name;
-        c["state_topic"]        = topic(device_id_, s.name);
-        c["availability_topic"] = topic(device_id_, "available");
-        c["state_class"]        = "measurement";
-        c["icon"]               = s.icon;
+        c["name"]              = s.label;
+        c["unique_id"]         = device_id_ + "_as11_live_" + s.name;
+        c["state_topic"]       = topic(device_id_, s.name);
+        c["availability"]      = availability;
+        c["availability_mode"] = "all";
+        c["state_class"]       = "measurement";
+        c["icon"]              = s.icon;
         if (*s.unit) c["unit_of_measurement"] = s.unit;
         c["device"] = device;
-        ok &= publish_("homeassistant/sensor/" + device_id_ + "_as11_live_" + s.name + "/config",
-                       Json::writeString(w, c), 1, true);
+        ok &= publish_(configTopic(device_id_, s.name), Json::writeString(w, c), 1, true);
     }
+    std::lock_guard<std::mutex> lk(mu_);
+    announced_ = ok;
     return ok;
+}
+
+bool As11LiveStatsPublisher::announceIfDue(long long now_s) {
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (announced_) return true;
+        if (last_try_ != 0 && now_s - last_try_ < retry_s_) return false;
+        last_try_ = now_s;
+    }
+    return announce();
+}
+
+bool As11LiveStatsPublisher::announced() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return announced_;
 }
 
 int As11LiveStatsPublisher::offer(const As11LiveStats::Snapshot& snap, long long now_s) {
@@ -173,9 +214,13 @@ bool As11LiveStatsPublisher::retract() {
     std::lock_guard<std::mutex> lk(mu_);
     last_.clear();
     last_sent_ = 0;
+    announced_ = false;
+    last_try_ = 0;
     bool ok = true;
-    for (const auto& s : kSensors)
-        ok &= publish_("homeassistant/sensor/" + device_id_ + "_as11_live_" + s.name + "/config", "", 1, true);
+    for (const auto& s : kSensors) {
+        ok &= publish_(configTopic(device_id_, s.name), "", 1, true);
+        ok &= publish_(legacyConfigTopic(device_id_, s.name), "", 1, true);
+    }
     ok &= publish_(topic(device_id_, "available"), "", 1, true);
     return ok;
 }

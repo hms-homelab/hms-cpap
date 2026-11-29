@@ -985,11 +985,10 @@ void BurstCollectorService::setLiveState(std::shared_ptr<LiveState> live) {
     // The AirSense 11's live figures go out on the same broker and device.
     as11_stats_pub_ = std::make_shared<As11LiveStatsPublisher>(live_->publisher(), live_->deviceId(),
                                                                live_->deviceName());
-    as11_stats_announced_ = false;
     if (as11LiveStatsEnabled()) {
         // The sensors exist in Home Assistant before a night streams. A
-        // broker that is away now is tried again with the first block.
-        as11_stats_announced_ = as11_stats_pub_->announce();
+        // broker that is away now is tried again, once a minute at most.
+        as11_stats_pub_->announceIfDue(static_cast<long long>(std::time(nullptr)));
     }
     // SDD-064 D5: the device's mask going off is a night's end, whichever
     // source saw it; it is what starts a DreamStation 2 read.
@@ -1016,33 +1015,22 @@ bool BurstCollectorService::as11LiveStatsEnabled() const {
     return app_config_ && app_config_->airsense11_ble.live_stats;
 }
 
+std::shared_ptr<As11LiveStatsPublisher> BurstCollectorService::as11StatsPublisher() const {
+    std::lock_guard<std::mutex> lk(live_mtx_);
+    return as11_stats_pub_;
+}
+
 bool BurstCollectorService::announceAs11LiveStats() {
-    std::shared_ptr<As11LiveStatsPublisher> pub;
-    {
-        std::lock_guard<std::mutex> lk(live_mtx_);
-        if (as11_stats_announced_) return true;
-        pub = as11_stats_pub_;
-    }
-    if (!pub) return false;
-    const bool ok = pub->announce();   // false while the broker is away: tried again
-    if (ok) {
-        std::lock_guard<std::mutex> lk(live_mtx_);
-        as11_stats_announced_ = true;
-    }
-    return ok;
+    const auto pub = as11StatsPublisher();
+    // Once it has succeeded, nothing; while the broker is away, a try at
+    // most once a minute (not with every one-second block).
+    return pub && pub->announceIfDue(static_cast<long long>(std::time(nullptr)));
 }
 
 void BurstCollectorService::applyAs11LiveStats(bool on) {
-    if (on) {
-        announceAs11LiveStats();
-    } else {
-        std::shared_ptr<As11LiveStatsPublisher> pub;
-        {
-            std::lock_guard<std::mutex> lk(live_mtx_);
-            pub = as11_stats_pub_;
-            as11_stats_announced_ = false;
-        }
-        if (pub) pub->retract();
+    if (const auto pub = as11StatsPublisher()) {
+        if (on) pub->announce();   // switched on: said now, not when due
+        else    pub->retract();
     }
     std::cout << "Config reload: AirSense11 live figures -> "
               << (on ? "on, announced to Home Assistant" : "off, removed from Home Assistant") << std::endl;
@@ -1057,14 +1045,9 @@ void BurstCollectorService::as11LiveBlock(const as11::StreamBlock& b) {
     as11_stats_->block(b);
     if (!as11LiveStatsEnabled()) return;
     // Announced at start and when the option is switched on; a broker that was
-    // away then is tried again here, with the first block that lands.
+    // away then is tried again here, once a minute at most.
     if (!announceAs11LiveStats()) return;
-    std::shared_ptr<As11LiveStatsPublisher> pub;
-    {
-        std::lock_guard<std::mutex> lk(live_mtx_);
-        pub = as11_stats_pub_;
-    }
-    if (pub) pub->offer(as11_stats_->snapshot(), static_cast<long long>(std::time(nullptr)));
+    if (const auto pub = as11StatsPublisher()) pub->offer(as11_stats_->snapshot(), static_cast<long long>(std::time(nullptr)));
 }
 
 std::string BurstCollectorService::cardMaskSource() const {
@@ -1236,13 +1219,9 @@ void BurstCollectorService::initAirSense11() {
                 }
                 as11_stats_->therapy(on);
                 if (!on) {
-                    std::shared_ptr<As11LiveStatsPublisher> pub;
-                    {
-                        // Only when the sensors were ever announced.
-                        std::lock_guard<std::mutex> lk(live_mtx_);
-                        if (as11_stats_announced_) pub = as11_stats_pub_;
-                    }
-                    if (pub) pub->ended();
+                    // Only when the sensors were ever announced.
+                    const auto pub = as11StatsPublisher();
+                    if (pub && pub->announced()) pub->ended();
                 }
                 // Issue #50: no burst reads this night while it streams (it
                 // is imported when the stream ends), so the session's own

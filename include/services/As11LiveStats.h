@@ -65,14 +65,31 @@ private:
 /// The same figures as Home Assistant sensors of the device every hms-cpap
 /// sensor belongs to, on cpap/<device_id>/realtime/as11/<name>. A block lands
 /// every second; a message goes out at most every `every_s` seconds (10), and
-/// only for a figure that moved, so a broker is not fed 1 Hz of nothing.
+/// only for a figure that moved, so a broker is not fed 1 Hz of nothing. The
+/// figures are never retained: a retained value would replay into
+/// automations on every Home Assistant restart.
+///
+/// Each sensor is available only while both its own topic and the live MQTT
+/// client's status (cpap/<device_id>/status, which the broker sets offline
+/// through the client's will) say online, so a service that stops mid-night
+/// does not leave the last figures reading as live.
 class As11LiveStatsPublisher {
 public:
     As11LiveStatsPublisher(LiveState::Publish publish, std::string device_id, std::string device_name,
-                           int every_s = 10);
+                           int every_s = 10, int retry_s = 60);
 
-    /// The discovery configs, retained. Said again after a reconnect.
+    /// The discovery configs, retained, at
+    /// homeassistant/sensor/<device_id>/as11_live_<name>/config: under the
+    /// device id as every hms-cpap entity is, so a device id change clears
+    /// them. The configs an earlier build put at
+    /// homeassistant/sensor/<device_id>_as11_live_<name>/config are cleared
+    /// first (same unique_ids, so the entities are the same ones).
     bool announce();
+    /// announce(), unless it already succeeded, or was tried less than
+    /// `retry_s` seconds ago: a broker that is away is not asked eleven times
+    /// a second.
+    bool announceIfDue(long long now_s);
+    bool announced() const;
     /// Offers a snapshot; sends what is due. Returns how many messages went out.
     int offer(const As11LiveStats::Snapshot& s, long long now_s);
     /// The option was switched off: the discovery configs are cleared (an
@@ -85,14 +102,20 @@ public:
     void ended();
 
     static std::string topic(const std::string& device_id, const std::string& name);
+    static std::string configTopic(const std::string& device_id, const std::string& name);
+    /// The live MQTT client's own status topic (its topic_prefix + "/status").
+    static std::string statusTopic(const std::string& device_id);
 
 private:
     LiveState::Publish publish_;
     std::string        device_id_, device_name_;
     int                every_s_;
+    int                retry_s_;
     long long          last_sent_ = 0;
+    bool               announced_ = false;
+    long long          last_try_ = 0;
     std::map<std::string, std::string> last_;
-    std::mutex         mu_;
+    mutable std::mutex mu_;
 };
 
 }  // namespace hms_cpap

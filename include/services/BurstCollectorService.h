@@ -628,7 +628,7 @@ private:
     void as11LiveBlock(const as11::StreamBlock& b);
     std::shared_ptr<As11LiveStats> as11_stats_ = std::make_shared<As11LiveStats>();
     std::shared_ptr<As11LiveStatsPublisher> as11_stats_pub_;   // under live_mtx_
-    bool as11_stats_announced_ = false;                        // under live_mtx_
+    std::shared_ptr<As11LiveStatsPublisher> as11StatsPublisher() const;
     mutable std::mutex live_mtx_;
     std::shared_ptr<LiveState> live_;
     std::shared_ptr<mule::LivePublisher> as11_live_;   // the Bluetooth night, on live_
@@ -1430,7 +1430,8 @@ private:
     /// The live-figures option switched: the sensors are announced to Home
     /// Assistant (so they exist before a night streams), or taken away.
     void applyAs11LiveStats(bool on);
-    /// Announces the sensors once; true when they are announced.
+    /// Announces the sensors once (a broker that is away: tried again at
+    /// most once a minute); true when they are announced.
     bool announceAs11LiveStats();
 
     /// SDD-050: hand the publisher what the card's identification file says
