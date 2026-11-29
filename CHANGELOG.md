@@ -5,6 +5,45 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.4.0] - 2026-11-29
+
+### Added
+- **`/health/details` says how every part of the install is, and each device
+  it reads.** It lists the database (and its engine), the data folder's
+  storage (free space), memory (resident size, and the limit when a container
+  sets one), MQTT, the CpapDash stream, the source (what feeds it: kind,
+  transport, format, the Sleep Bridge, Mule & Miner or Bluetooth reader behind
+  it, and the machine's model and serial), the newest night here, and each
+  device (Sleep Bridge, Mule & Miner, ez Share or FlashAir card, O2 Ring,
+  AirSense 11 or DreamStation 2 over Bluetooth, Garmin) with whether it is
+  present, since when, and its firmware. Each part is `ok`, `degraded`,
+  `fail`, `off` or `unknown`, with a reason from a fixed list when it is not
+  ok. Only what stops a night being stored can fail: the database not
+  answering, the data folder not writable, or under 200 MB free. Under 2 GB or
+  5% free, memory over 85% of a known limit, MQTT not connected, a card not
+  answering or an always-on device away are degraded. It answers 200 when all
+  is ok and 503 otherwise, so a monitor such as Uptime Kuma can raise on it.
+  Tokens, passwords, file paths, addresses, host names and names you typed
+  never appear in it.
+- **CpapDash sees the install's health.** With "Send my nights to CpapDash"
+  on, the stream carries the same health (by status only, no free space or
+  memory figures) when it connects and once on each change, never on a
+  timer. With the switch off, nothing of it goes. The switch's hint says so,
+  in all five languages.
+
+### Changed
+- **`/health` keeps its shape and is still 200 whenever hms-cpap answers.**
+  Its `status` now comes from the same health (`ok`, `degraded` or `fail`),
+  and it gains `components` (each part's status), `started_at` and
+  `uptime_s`. The updaters, the tray, the Home Assistant add-on's watchdog and
+  the Docker health check read it as before. Neither route asks the database:
+  both answer from memory, so a slow or stopped database no longer holds them
+  up.
+
+### Fixed
+- **The 32-bit Raspberry Pi build says it is `linux-armhf`**, where it said
+  `linux-x64`.
+
 ## [7.3.5] - 2026-11-29
 
 ### Added
