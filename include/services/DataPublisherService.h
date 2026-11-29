@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace hms_cpap {
 
@@ -209,8 +210,29 @@ public:
      */
     void publishOximetrySummary(const std::string& sleep_date_yyyymmdd);
 
+    /// The live figures a session publishes while it is recorded, on
+    /// cpap/<device_id>/realtime/<leaf>. Never retained: a retained figure
+    /// is replayed to Home Assistant at its next start as if it were current.
+    static const std::vector<std::string>& realtimeFigureLeaves();
+
+    /// One MQTT publish: topic, payload, qos, retain; false when not sent.
+    using PublishFn = std::function<bool(const std::string&, const std::string&, int, bool)>;
+    /// Test seam: the realtime publishes go to [fn] instead of the client.
+    void setPublishForTest(PublishFn fn) { publish_for_test_ = std::move(fn); }
+    void publishRealtimeStateForTest(const CPAPSession& s) { publishRealtimeState(s); }
+    void clearRetainedRealtimeFiguresForTest() { clearRetainedRealtimeFigures(); }
+
 private:
     std::function<void()> on_ha_online_;
+    PublishFn publish_for_test_;
+    /// The client, or the test seam. False when nothing was sent.
+    bool publishTo(const std::string& topic, const std::string& payload, int qos, bool retain);
+    /// Versions before 7.4.0 published the figures retained, so a broker can
+    /// still hold one. Cleared (an empty retained payload deletes it) once a
+    /// run, with the first discovery.
+    void clearRetainedRealtimeFigures();
+    bool realtime_retained_cleared_ = false;
+
     /// The card-health entities are declared once per run.
     bool card_health_declared_ = false;
     std::shared_ptr<hms::MqttClient> mqtt_client_;

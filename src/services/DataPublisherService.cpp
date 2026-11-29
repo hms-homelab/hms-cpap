@@ -97,6 +97,7 @@ bool DataPublisherService::publishDiscovery() {
     std::cout << "📡 MQTT: Publishing discovery messages..." << std::endl;
 
     bool rt_success = publishRealtimeDiscovery();
+    clearRetainedRealtimeFigures();
     bool hist_success = publishHistoricalDiscovery();
     bool str_success = publishSTRDiscovery();
     bool insights_success = publishInsightsDiscovery();
@@ -421,17 +422,52 @@ void DataPublisherService::publishMqttState(const CPAPSession& session) {
     publishRealtimeState(session);
 }
 
+const std::vector<std::string>& DataPublisherService::realtimeFigureLeaves() {
+    static const std::vector<std::string> leaves = {
+        "current_pressure",      "current_flow_rate",          "current_leak_rate",
+        "current_respiratory_rate", "current_tidal_volume",    "current_minute_ventilation",
+        "current_flow_limitation", "current_spo2",             "current_heart_rate",
+        "current_mask_pressure", "current_snore",              "current_target_ventilation",
+    };
+    return leaves;
+}
+
+bool DataPublisherService::publishTo(const std::string& topic, const std::string& payload, int qos,
+                                     bool retain) {
+    if (publish_for_test_) return publish_for_test_(topic, payload, qos, retain);
+    if (!mqtt_client_) return false;
+    return mqtt_client_->publish(topic, payload, qos, retain);
+}
+
+void DataPublisherService::clearRetainedRealtimeFigures() {
+    if (realtime_retained_cleared_) return;
+    bool ok = true;
+    for (const auto& leaf : realtimeFigureLeaves())
+        ok = publishTo("cpap/" + device_id_ + "/realtime/" + leaf, "", 1, true) && ok;
+    realtime_retained_cleared_ = ok;   // a broker that was away: tried again next discovery
+}
+
 void DataPublisherService::publishRealtimeState(const CPAPSession& session) {
+    // The session's state (in progress, ON, when it started, how long so far,
+    // its range) is retained: Home Assistant reads it at its own start. The
+    // live figures are not (realtimeFigureLeaves): a retained figure is
+    // replayed at Home Assistant's next start as if it were current.
+    const auto state = [this](const std::string& leaf, const std::string& value) {
+        publishTo("cpap/" + device_id_ + "/realtime/" + leaf, value, 0, true);
+    };
+    const auto figure = [this](const std::string& leaf, const std::string& value) {
+        publishTo("cpap/" + device_id_ + "/realtime/" + leaf, value, 0, false);
+    };
+
     // During parsing, session is always IN_PROGRESS (files still growing).
     // publishSessionCompleted() handles the transition to "completed" / OFF.
-    mqtt_client_->publish("cpap/" + device_id_ + "/realtime/session_status", "in_progress", 0, true);
-    mqtt_client_->publish("cpap/" + device_id_ + "/realtime/session_active", "ON", 0, true);
+    state("session_status", "in_progress");
+    state("session_active", "ON");
 
     // Session duration
     if (session.duration_seconds.has_value()) {
         double hours = session.duration_seconds.value() / 3600.0;
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/session_duration",
-                             std::to_string(hours), 0, true);
+        state("session_duration", std::to_string(hours));
     }
 
     // Last session time (ISO 8601 with timezone)
@@ -443,8 +479,7 @@ void DataPublisherService::publishRealtimeState(const CPAPSession& session) {
         const long long label = wall::seconds(session.session_start.value());
         const std::string timestamp_str =
             machine_clocks::zoneFor(dev).isoText(machine_clocks::instantOf(dev, label));
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/last_session_time",
-                             timestamp_str, 0, true);
+        state("last_session_time", timestamp_str);
     }
 
     // Current/live metrics (from latest breathing summary)
@@ -453,86 +488,49 @@ void DataPublisherService::publishRealtimeState(const CPAPSession& session) {
 
         // Pressure and flow, each only when the minute has a reading: an
         // unmeasured minute's 0 is a placeholder, not a value to publish.
-        if (latest.pressure_measured) {
-            mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_pressure",
-                                 std::to_string(latest.avg_pressure), 0, true);
-        }
-        if (latest.flow_measured) {
-            mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_flow_rate",
-                                 std::to_string(latest.avg_flow_rate), 0, true);
-        }
+        if (latest.pressure_measured) figure("current_pressure", std::to_string(latest.avg_pressure));
+        if (latest.flow_measured) figure("current_flow_rate", std::to_string(latest.avg_flow_rate));
 
-        // Leak
-        if (latest.leak_rate.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_leak_rate",
-                             std::to_string(latest.leak_rate.value()), 0, true);
-    }
+        if (latest.leak_rate.has_value())
+            figure("current_leak_rate", std::to_string(latest.leak_rate.value()));
+        if (latest.respiratory_rate.has_value())
+            figure("current_respiratory_rate", std::to_string(latest.respiratory_rate.value()));
+        if (latest.tidal_volume.has_value())
+            figure("current_tidal_volume", std::to_string(latest.tidal_volume.value()));
+        if (latest.minute_ventilation.has_value())
+            figure("current_minute_ventilation", std::to_string(latest.minute_ventilation.value()));
+        if (latest.flow_limitation.has_value())
+            figure("current_flow_limitation", std::to_string(latest.flow_limitation.value()));
 
-        // Respiratory
-        if (latest.respiratory_rate.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_respiratory_rate",
-                             std::to_string(latest.respiratory_rate.value()), 0, true);
-    }
-        if (latest.tidal_volume.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_tidal_volume",
-                             std::to_string(latest.tidal_volume.value()), 0, true);
-    }
-        if (latest.minute_ventilation.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_minute_ventilation",
-                             std::to_string(latest.minute_ventilation.value()), 0, true);
-    }
-        if (latest.flow_limitation.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_flow_limitation",
-                             std::to_string(latest.flow_limitation.value()), 0, true);
-    }
-
-        // Min/max pressure/flow (from session so far)
+        // Min/max pressure/flow (from session so far): the session's range.
         if (session.metrics.has_value()) {
-            if (session.metrics->min_pressure.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/min_pressure",
-                             std::to_string(session.metrics->min_pressure.value()), 0, true);
-    }
-            if (session.metrics->max_pressure.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/max_pressure",
-                             std::to_string(session.metrics->max_pressure.value()), 0, true);
-    }
-            if (session.metrics->max_flow_rate.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/max_flow_rate",
-                             std::to_string(session.metrics->max_flow_rate.value()), 0, true);
-    }
+            if (session.metrics->min_pressure.has_value())
+                state("min_pressure", std::to_string(session.metrics->min_pressure.value()));
+            if (session.metrics->max_pressure.has_value())
+                state("max_pressure", std::to_string(session.metrics->max_pressure.value()));
+            if (session.metrics->max_flow_rate.has_value())
+                state("max_flow_rate", std::to_string(session.metrics->max_flow_rate.value()));
         }
     }
 
     // Current vitals (from latest vitals)
     if (!session.vitals.empty()) {
         const auto& latest_vital = session.vitals.back();
-        if (latest_vital.spo2.has_value()) {
-        mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_spo2",
-                             std::to_string(latest_vital.spo2.value()), 0, true);
-    }
-
-        if (latest_vital.heart_rate.has_value()) {
-            mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_heart_rate",
-                                 std::to_string(latest_vital.heart_rate.value()), 0, true);
-        }
+        if (latest_vital.spo2.has_value())
+            figure("current_spo2", std::to_string(latest_vital.spo2.value()));
+        if (latest_vital.heart_rate.has_value())
+            figure("current_heart_rate", std::to_string(latest_vital.heart_rate.value()));
     }
 
     // PLD-derived realtime metrics
     if (!session.breathing_summary.empty()) {
         const auto& latest = session.breathing_summary.back();
-
-        if (latest.mask_pressure.has_value()) {
-            mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_mask_pressure",
-                                 std::to_string(latest.mask_pressure.value()), 0, true);
-        }
-        if (latest.snore_index.has_value()) {
-            mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_snore",
-                                 std::to_string(latest.snore_index.value()), 0, true);
-        }
-        if (latest.target_ventilation.has_value()) {
-            mqtt_client_->publish("cpap/" + device_id_ + "/realtime/current_target_ventilation",
-                                 std::to_string(latest.target_ventilation.value()), 0, true);
-        }
+        if (latest.mask_pressure.has_value())
+            figure("current_mask_pressure", std::to_string(latest.mask_pressure.value()));
+        if (latest.snore_index.has_value())
+            figure("current_snore", std::to_string(latest.snore_index.value()));
+        if (latest.target_ventilation.has_value())
+            figure("current_target_ventilation", std::to_string(latest.target_ventilation.value()));
     }
 
     std::cout << "  ✓ Real-time state published" << std::endl;

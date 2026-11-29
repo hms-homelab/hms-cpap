@@ -249,6 +249,8 @@ set(TEST_SOURCES
     database/test_DatabaseService_pg.cpp
     database/test_PostgresEdges.cpp
     services/test_DataPublisherDeeper.cpp
+    # 7.4.0: the live figures are not retained, the session's state is.
+    services/test_RealtimeRetain.cpp
     services/test_LiveSleepStageRunner.cpp
     services/test_MyAirClient.cpp
     # SDD-078: Garmin SpO2 as an oximetry source.
