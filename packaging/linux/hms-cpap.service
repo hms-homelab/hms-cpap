@@ -1,0 +1,23 @@
+# CpapDash (hms-cpap) from the Linux x86_64 release tarball, unpacked to
+# /opt/hms-cpap. A sample: replace __USER__ and __HOME__ with the account the
+# service runs as (README.txt has the one line that does it). Its config,
+# database and card archive live in that account's ~/.hms-cpap.
+[Unit]
+Description=CpapDash (hms-cpap) data collection service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+Environment=HOME=__HOME__
+# systemd restarts it: a settings change that needs a restart exits and comes
+# back here, and the app leaves starting at boot to this unit.
+Environment=HMS_CPAP_SUPERVISED=1
+WorkingDirectory=__HOME__
+ExecStart=/opt/hms-cpap/hms_cpap
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

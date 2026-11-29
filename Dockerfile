@@ -98,6 +98,18 @@ RUN mkdir build && cd build && \
     test -f models/narrator-v1/model.gguf
 
 # =============================================================================
+# The Linux x86_64 release tarball's files (not an image): the binary and the
+# narrator model this builder made, beside the web UI, the layout hms_cpap
+# looks in (<exe>/static/browser, <exe>/models). Built only on request, with
+# --target linux-dist and a local output (the release workflow's linux-x86_64
+# job); a plain build still ends at the runtime stage below.
+# =============================================================================
+FROM scratch AS linux-dist
+COPY --from=builder /build/build/hms_cpap /hms_cpap
+COPY --from=builder /build/build/models/ /models/
+COPY --from=ui-builder /ui/dist/frontend/browser/ /static/browser/
+
+# =============================================================================
 # Stage 3: Runtime
 # =============================================================================
 FROM debian:trixie-slim

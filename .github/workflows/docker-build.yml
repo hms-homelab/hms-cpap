@@ -1291,6 +1291,77 @@ jobs:
           name: hms-cpap-linux-armhf
           path: release/
 
+  # ── Linux x86_64 tarball ──────────────────────────────────────────
+  #
+  # A native install on a 64-bit PC or server running Debian 13, without
+  # Docker. The binary is the one the image is built from: the Dockerfile's
+  # builder stage (Debian trixie, Drogon v1.9.0 with third_party/drogon's
+  # patches), the same build args, through its linux-dist stage. Linked
+  # against trixie's libraries, so the tarball carries the image's runtime
+  # package list for apt. Runs on pull requests too: the smoke test is the
+  # gate that the tarball installs and runs on a clean Debian 13.
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build the binary, the model and the UI as the image does
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: linux-dist
+          platforms: linux/amd64
+          push: false
+          outputs: type=local,dest=linux-out
+          build-args: |
+            SLEEPBRIDGE=ON
+          cache-from: |
+            type=gha
+            type=gha,scope=linux-x86_64
+          cache-to: type=gha,mode=max,scope=linux-x86_64
+
+      - name: Stage the tarball
+        run: |
+          set -euo pipefail
+          D=stage/hms-cpap
+          mkdir -p "$D"
+          cp linux-out/hms_cpap "$D/"
+          cp -R linux-out/static "$D/static"
+          cp -R linux-out/models "$D/models"
+          cp packaging/linux/hms-cpap.service packaging/linux/README.txt \
+             LICENSE LICENSE-sleepbridge "$D/"
+          # The runtime packages: the list a test in the suite holds equal to
+          # the Dockerfile's runtime stage (install.sh's marked block).
+          sed -n '/^# runtime-packages-begin/,/^# runtime-packages-end/p' packaging/pi/install.sh \
+            | grep -Ev '^#|^RUNTIME_PACKAGES=|^"$' > "$D/runtime-packages.txt"
+          grep -qx 'libpqxx-7.10' "$D/runtime-packages.txt" \
+            || { echo "runtime-packages.txt was not taken from install.sh"; exit 1; }
+          chmod 755 "$D/hms_cpap"
+          file "$D/hms_cpap"
+          file "$D/hms_cpap" | grep -q 'ELF 64-bit LSB.*x86-64' \
+            || { echo "hms_cpap is not an x86-64 executable"; exit 1; }
+          test -f "$D/static/browser/index.html"
+          test -f "$D/models/narrator-v1/model.gguf"
+          tar -C stage -czf hms-cpap-linux-x86_64.tar.gz hms-cpap
+          ls -l hms-cpap-linux-x86_64.tar.gz
+
+      - name: Smoke test on a clean Debian 13
+        run: |
+          docker run --rm --platform linux/amd64 --pull always \
+            -v "$PWD/hms-cpap-linux-x86_64.tar.gz:/tmp/hms-cpap-linux-x86_64.tar.gz:ro" \
+            -v "$PWD/packaging/linux/smoke-test.sh:/tmp/smoke-test.sh:ro" \
+            debian:trixie-slim bash /tmp/smoke-test.sh /tmp/hms-cpap-linux-x86_64.tar.gz "$(cat VERSION)"
+
+      - name: Upload Linux x86_64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hms-cpap-linux-x86_64
+          path: hms-cpap-linux-x86_64.tar.gz
+
   # ── The Home Assistant add-on's own image (SDD-035) ────────────────
   #
   # The add-on is a thin layer over the service image: jq, run.sh, and the
@@ -1407,12 +1478,22 @@ jobs:
       always() &&
       needs.build-and-test.result == 'success' &&
       startsWith(github.ref, 'refs/tags/v')
-    needs: [build-and-test, windows-build, macos-build, linux-armhf]
+    needs: [build-and-test, windows-build, macos-build, linux-armhf, linux-x86_64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
+      # The Linux x86_64 tarball, already packed and smoke-tested by its job.
+      # Optional like the other native builds.
+      - name: Download Linux x86_64 artifact
+        id: download-x86_64
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: hms-cpap-linux-x86_64
+          path: ./
+
       # SDD-025: the Pi zip. Optional like the other native builds: if the
       # emulated build fails, the release still goes out without it.
       - name: Download Linux armhf artifact
@@ -1495,6 +1576,10 @@ jobs:
               ("macos-arm64", "dmg",       "HmsCpap.dmg"),
               ("macos-arm64", "zip",       "hms-cpap-macos-arm64.zip"),
               ("linux-armhf", "zip",       "hms-cpap-linux-armhf.zip"),
+              # Listed for its checksum. No build updates itself to it: the
+              # updater asks only for its own platform, and an x86_64 Linux
+              # build has none (UpdateService platformKey).
+              ("linux-x86_64", "tar",      "hms-cpap-linux-x86_64.tar.gz"),
           ]
           assets = []
           for platform, kind, name in candidates:
@@ -1522,6 +1607,7 @@ jobs:
             hms-cpap-windows-x64.zip
             hms-cpap-macos-arm64.zip
             hms-cpap-linux-armhf.zip
+            hms-cpap-linux-x86_64.tar.gz
             HmsCpapInstaller-Setup.exe
             HmsCpap.dmg
             manifest.json
