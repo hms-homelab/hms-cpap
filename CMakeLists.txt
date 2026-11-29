@@ -349,6 +349,11 @@ if(BUILD_WITH_POSTGRESQL)
     else()
         target_link_libraries(hms_db PUBLIC ${PQXX_LIB} ${PQ_LIB})
     endif()
+    # db_pool.cpp logs through spdlog. Without spdlog's target it compiles
+    # spdlog header-only, and its object then defines spdlog's functions a
+    # second time beside spdlog.lib: MSVC refuses the link (LNK2005) once the
+    # service references a symbol both define (SDD-084's MQTT watch sink).
+    target_link_libraries(hms_db PUBLIC spdlog::spdlog)
 endif()
 
 # Source files — exclude platform-specific code and duplicates now in cpapdash-parser
