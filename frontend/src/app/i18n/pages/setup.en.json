@@ -5,7 +5,7 @@
     "back": "Back",
     "welcome": {
       "title": "Welcome to HMS-CPAP",
-      "body": "This wizard will help you configure your CPAP data source. HMS-CPAP collects sleep therapy data from your ResMed device and presents it in a clear, actionable dashboard.",
+      "body": "This wizard will help you configure your CPAP data source. HMS-CPAP collects sleep therapy data from your CPAP machine and presents it in a clear, actionable dashboard.",
       "later": "You can change these settings later from the configuration page."
     },
     "db": {

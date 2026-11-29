@@ -5,7 +5,7 @@
     "back": "Atrás",
     "welcome": {
       "title": "Bienvenido a HMS-CPAP",
-      "body": "Este asistente te ayudará a configurar tu fuente de datos CPAP. HMS-CPAP recoge los datos de terapia del sueño de tu equipo ResMed y los presenta en un panel claro y accionable.",
+      "body": "Este asistente te ayudará a configurar tu fuente de datos CPAP. HMS-CPAP recoge los datos de terapia del sueño de tu equipo CPAP y los presenta en un panel claro y accionable.",
       "later": "Puedes cambiar estos ajustes más adelante desde la página de configuración."
     },
     "db": {

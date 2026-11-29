@@ -5,7 +5,7 @@
     "back": "Vissza",
     "welcome": {
       "title": "Üdvözli a HMS-CPAP",
-      "body": "Ez a varázsló végigvezeti a CPAP-adatforrás beállításán. A HMS-CPAP összegyűjti a ResMed készülékéből az alvásterápiás adatokat, és áttekinthető, cselekvésre alkalmas irányítópulton mutatja meg őket.",
+      "body": "Ez a varázsló végigvezeti a CPAP-adatforrás beállításán. A HMS-CPAP összegyűjti a CPAP-készülékéből az alvásterápiás adatokat, és áttekinthető, cselekvésre alkalmas irányítópulton mutatja meg őket.",
       "later": "Ezeket a beállításokat később a konfigurációs oldalon módosíthatja."
     },
     "db": {

@@ -5,7 +5,7 @@
     "back": "Retour",
     "welcome": {
       "title": "Bienvenue dans HMS-CPAP",
-      "body": "Cet assistant vous aide à configurer votre source de données CPAP. HMS-CPAP collecte les données de traitement du sommeil de votre appareil ResMed et les présente dans un tableau de bord clair et exploitable.",
+      "body": "Cet assistant vous aide à configurer votre source de données CPAP. HMS-CPAP collecte les données de traitement du sommeil de votre appareil de PPC et les présente dans un tableau de bord clair et exploitable.",
       "later": "Vous pourrez modifier ces réglages plus tard depuis la page de configuration."
     },
     "db": {
