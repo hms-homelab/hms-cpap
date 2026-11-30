@@ -15,6 +15,8 @@ export interface DashboardData {
     duration_minutes_str?: string | null;
     /** SDD-026: 'computed' when our sessions filled the row, 'str' when only the STR did. */
     index_source?: string | null;
+    /** SDD-085: a prisma night's leak, the machine's own figure (unit not confirmed). */
+    leak_raw_95?: string | null;
     compliance_pct: string;
     therapy_mode: string;  // 0=CPAP, 1=APAP, 7=ASV, 8=ASVAuto
     sleep_index: number | null;
