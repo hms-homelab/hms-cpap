@@ -160,13 +160,43 @@ add-on above.
 
 ### Linux (build from source)
 
+On Ubuntu 24.04, first the build tools and libraries:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential cmake git pkg-config ca-certificates curl \
+  libcurl4-openssl-dev libpq-dev libpqxx-dev libssl-dev \
+  libjsoncpp-dev libpaho-mqtt-dev libpaho-mqttpp-dev \
+  nlohmann-json3-dev libspdlog-dev libsqlite3-dev \
+  libdrogon-dev libgtest-dev libgmock-dev \
+  uuid-dev libmariadb-dev libhiredis-dev libbrotli-dev \
+  libyaml-cpp-dev zlib1g-dev libhpdf-dev gnuplot
+```
+
+Then Node.js 22 for the web UI. Ubuntu 24.04's own `nodejs` package is
+version 18, which is too old (the web UI needs 20.19, 22.12 or later), so take
+it from NodeSource (or nodejs.org, or nvm) instead:
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node --version   # v22.x
+```
+
+Then build:
+
 ```bash
 git clone https://github.com/hms-homelab/hms-cpap.git
 cd hms-cpap
-./build_and_deploy.sh --deploy   # builds frontend + backend, runs tests, installs the systemd unit
+./build_and_deploy.sh            # builds frontend + backend, runs tests
+./build_and_deploy.sh --deploy   # the same, then installs the binary
 ```
 
-Or without the script: `mkdir build && cd build && cmake .. && make -j$(nproc) && ./hms_cpap`.
+The script checks the tools first and says what is missing. When a step
+fails it prints the end of that step's log; the full logs are in
+`build/logs/`.
+
+Or without the script, backend only: `mkdir build && cd build && cmake .. && make -j$(nproc) && ./hms_cpap`.
 
 ### Getting the data off the machine
 
