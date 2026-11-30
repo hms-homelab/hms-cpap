@@ -194,6 +194,8 @@ set(TEST_SOURCES
     clients/test_PrismaCaptureReplay.cpp
     services/test_PrismaNight.cpp
     web/test_PrismaBleApi.cpp
+    # SDD-085 section 8: the summary-only night in the night list, per engine.
+    database/test_PrismaNightBackends.cpp
     utils/test_KeepAwake.cpp
     clients/test_OxyIIProtocol.cpp
     clients/test_As11Protocol.cpp
