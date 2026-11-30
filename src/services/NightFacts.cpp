@@ -409,6 +409,8 @@ nlohmann::json toJson(const NightFacts& n) {
     putOpt(j, "leak_max_l_min", n.leak_max);
     putOpt(j, "leak_p95_l_min", n.leak_p95);
     putOpt(j, "leak_median_l_min", n.leak_p50);
+    putOpt(j, "leak_p95_unit_not_confirmed", n.leak_raw_p95);   // SDD-085
+    putOpt(j, "leak_median_unit_not_confirmed", n.leak_raw_p50);
     putOpt(j, "mask_pressure_cmh2o", n.mask_pressure);
     putOpt(j, "epr_pressure_cmh2o", n.epr_pressure);
     putOpt(j, "snore_index", n.snore);
@@ -613,7 +615,7 @@ std::optional<NightFacts> loadDailyOnlyNight(IDatabase& db, const std::string& d
     const auto str = db.executeQuery(
         "SELECT duration_minutes, ahi, hi, oai, cai, uai, rin, leak_50, leak_95,"
         " mask_press_50, mask_press_95, therapy_press_50, therapy_press_95, mode, family,"
-        " COALESCE(index_kind, 'ahi') AS index_kind, mask_events, index_source"
+        " COALESCE(index_kind, 'ahi') AS index_kind, mask_events, index_source, leak_raw_50, leak_raw_95"
         " FROM cpap_daily_summary WHERE device_id = " + sql::param(1, t) +
             " AND record_date = " + sql::castDate(2, t),
         {device_id, sleep_day});
@@ -636,6 +638,10 @@ std::optional<NightFacts> loadDailyOnlyNight(IDatabase& db, const std::string& d
         }
         f.leak_p95 = present(numberOf(r, "leak_95"), true);
         f.leak_p50 = present(numberOf(r, "leak_50"), true);
+        if (prisma) {   // SDD-085: its own figure, never in the L/min fields
+            f.leak_raw_p95 = present(numberOf(r, "leak_raw_95"), true);
+            f.leak_raw_p50 = present(numberOf(r, "leak_raw_50"), true);
+        }
         // Issue #56: the delivered pressure where the night has it.
         f.pressure_p95 = present(numberOf(r, "therapy_press_95"), false);
         if (!f.pressure_p95) f.pressure_p95 = present(numberOf(r, "mask_press_95"), false);
@@ -730,10 +736,16 @@ std::string renderDailyOnly(const NightFacts& n) {
     }
     if (n.leak_p95 || n.leak_p50) {
         oss << "Leak:";
-        // SDD-085: the prisma's leak figure has no confirmed unit.
-        const char* unit = prisma ? " (the machine's figure, unit not confirmed)" : " L/min";
-        if (n.leak_p95) oss << " 95th=" << *n.leak_p95 << unit;
-        if (n.leak_p50) oss << (n.leak_p95 ? ", " : " ") << "median=" << *n.leak_p50 << unit;
+        if (n.leak_p95) oss << " 95th=" << *n.leak_p95 << " L/min";
+        if (n.leak_p50) oss << (n.leak_p95 ? ", " : " ") << "median=" << *n.leak_p50 << " L/min";
+        oss << "\n";
+    }
+    // SDD-085: the prisma's own leak figure: no unit is claimed and it is not
+    // to be rated against L/min thresholds.
+    if (n.leak_raw_p95 || n.leak_raw_p50) {
+        oss << "Leak, the machine's own figure (unit not confirmed: give no unit and do not rate it):";
+        if (n.leak_raw_p95) oss << " 95th=" << *n.leak_raw_p95;
+        if (n.leak_raw_p50) oss << (n.leak_raw_p95 ? ", " : " ") << "median=" << *n.leak_raw_p50;
         oss << "\n";
     }
     if (n.pressure_p95 || n.pressure_avg) {

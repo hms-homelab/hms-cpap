@@ -19,6 +19,7 @@
 #include "database/SQLiteDatabase.h"
 #include "database/SqlDialect.h"
 #include "services/As11NightImport.h"
+#include "services/NightFacts.h"
 #include "services/PrismaNightImport.h"
 #include "services/PrismaStore.h"
 #include "web/QueryService.h"
@@ -164,6 +165,8 @@ protected:
             for (const auto& s : saved_) As11NightImport::deleteSessionAt(*db_, device_, s);
             db_->executeQuery("DELETE FROM cpap_daily_summary WHERE device_id=" + sql::param(1, db_->dbType()),
                               {device_});
+            db_->executeQuery("DELETE FROM oximetry_sessions WHERE filename=" + sql::param(1, db_->dbType()),
+                              {ringFile()});
         }
         db_.reset();
         std::error_code ec;
@@ -174,7 +177,8 @@ protected:
         const auto t = db_->dbType();
         const auto rows = db_->executeQuery(
             "SELECT index_source, index_kind, ahi, hi, ai, oai, cai, uai, rin, duration_minutes,"
-            " mask_press_50, mask_press_max, leak_50, leak_95, resp_rate_50, mask_events, mask_pairs"
+            " mask_press_50, mask_press_max, leak_50, leak_95, leak_max, leak_raw_50, leak_raw_95,"
+            " leak_raw_max, resp_rate_50, mask_events, mask_pairs"
             " FROM cpap_daily_summary WHERE device_id = " + sql::param(1, t) +
                 " AND record_date = " + sql::castDate(2, t),
             {device_, day_});
@@ -187,6 +191,20 @@ protected:
                                                       sql::param(1, t),
                                                   {device_})
                                     .size());
+    }
+
+    std::string ringFile() const { return device_ + "-ring.vld"; }
+
+    /// The ring's recording of the same night (made-up figures).
+    void saveRingNight() {
+        const auto t = db_->dbType();
+        ASSERT_TRUE(db_->executeQueryChecked(
+                           "INSERT INTO oximetry_sessions (device_id, filename, start_time, end_time,"
+                           " duration_seconds, avg_spo2, avg_hr) VALUES (" + sql::param(1, t) + ", " +
+                               sql::param(2, t) + ", '" + day_ + " 23:30:00', '" + day_ +
+                               " 23:59:00', 1740, 94.5, 58)",
+                           {"o2ring", ringFile()})
+                        .ok);
     }
 
     void saveSession(long long start, long long seconds) {
@@ -214,7 +232,11 @@ TEST_P(PrismaNightBackend, ASummaryOnlyNightIsOneRowWithNoIndex) {
     EXPECT_NEAR(num(r, "duration_minutes"), 420.0, 0.01);
     EXPECT_NEAR(num(r, "mask_press_50"), 6.0 * prisma_import::kHpaToCmH2O, 0.01);
     EXPECT_NEAR(num(r, "mask_press_max"), 12.1 * prisma_import::kHpaToCmH2O, 0.01);
-    EXPECT_NEAR(num(r, "leak_95"), 24.0, 0.01);
+    // The leak has no confirmed unit: its own columns, the L/min ones empty.
+    EXPECT_NEAR(num(r, "leak_raw_50"), 8.0, 0.01);
+    EXPECT_NEAR(num(r, "leak_raw_95"), 24.0, 0.01);
+    EXPECT_NEAR(num(r, "leak_raw_max"), 41.0, 0.01);
+    for (const char* lpm : {"leak_50", "leak_95", "leak_max"}) EXPECT_TRUE(isNull(r, lpm)) << lpm;
     EXPECT_NEAR(num(r, "resp_rate_50"), 14.0, 0.01);
     EXPECT_EQ(static_cast<int>(num(r, "mask_events")), 2);
     EXPECT_NE(r["mask_pairs"].asString().find("\"on\""), std::string::npos);
@@ -244,6 +266,51 @@ TEST_P(PrismaNightBackend, TheNightListShowsItAsSummaryOnly) {
     EXPECT_EQ(detail[0]["events"].size(), 0u);
 }
 
+TEST_P(PrismaNightBackend, TheRingsFiguresAreMergedIntoTheNightNotHidden) {
+    saveRingNight();
+    ASSERT_EQ(prisma_import::writeNight(*db_, device_, night(day_, t23_, 6 * 3600)), Outcome::Imported);
+    QueryService q(db_, device_);
+    int rows_for_day = 0;
+    for (const auto& s : q.getSessions(50, 0)) {
+        if (s["sleep_day"].asString().substr(0, 10) != day_) continue;
+        ++rows_for_day;
+        // One row: the summary-only night, carrying the ring's figures.
+        EXPECT_EQ(s["night_source"].asString(), "prisma_ble");
+        EXPECT_NEAR(num(s, "avg_spo2"), 94.5, 0.05);
+        EXPECT_NEAR(num(s, "avg_heart_rate"), 58.0, 0.5);
+        EXPECT_FALSE(s["oximetry_only"].asString() == "1");
+    }
+    EXPECT_EQ(rows_for_day, 1);
+}
+
+TEST_P(PrismaNightBackend, NoLMinSurfaceReadsItsLeak) {
+    ASSERT_EQ(prisma_import::writeNight(*db_, device_, night(day_, t23_, 6 * 3600)), Outcome::Imported);
+    QueryService q(db_, device_);
+    // The leak trend (charted in L/min) has nothing for this night.
+    for (const auto& r : q.getTrend("leak", 100000)) {
+        if (r["record_date"].asString().substr(0, 10) != day_) continue;
+        EXPECT_TRUE(isNull(r, "leak_50"));
+        EXPECT_TRUE(isNull(r, "leak_95"));
+        EXPECT_TRUE(isNull(r, "leak_max"));
+    }
+    // The Dashboard carries the machine's own figure separately.
+    const auto d = q.getDashboard();
+    ASSERT_TRUE(d["latest_night"].isObject());
+    ASSERT_EQ(d["latest_night"]["date"].asString().substr(0, 10), day_);
+    EXPECT_EQ(d["latest_night"]["index_source"].asString(), "prisma_ble");
+    EXPECT_NEAR(num(d["latest_night"], "leak_raw_95"), 24.0, 0.01);
+    // The AI's facts never call it L/min.
+    const auto facts = night_facts::loadDailyOnlyNight(*db_, device_, day_);
+    ASSERT_TRUE(facts.has_value());
+    EXPECT_FALSE(facts->leak_p95.has_value());
+    ASSERT_TRUE(facts->leak_raw_p95.has_value());
+    EXPECT_NEAR(*facts->leak_raw_p95, 24.0, 0.01);
+    const std::string text = night_facts::renderDailyOnly(*facts);
+    EXPECT_EQ(text.find("L/min"), std::string::npos);
+    EXPECT_NE(text.find("unit not confirmed"), std::string::npos);
+    EXPECT_NE(text.find("AHI: not available"), std::string::npos);
+}
+
 TEST_P(PrismaNightBackend, ASecondWriteUpdatesItsOwnRow) {
     ASSERT_EQ(prisma_import::writeNight(*db_, device_, night(day_, t23_, 3600)), Outcome::Imported);
     auto n = night(day_, t23_, 5 * 3600);
@@ -252,7 +319,7 @@ TEST_P(PrismaNightBackend, ASecondWriteUpdatesItsOwnRow) {
     EXPECT_EQ(rows(), 1);
     const auto r = row();
     EXPECT_NEAR(num(r, "duration_minutes"), 300.0, 0.01);
-    EXPECT_TRUE(isNull(r, "leak_50"));
+    EXPECT_TRUE(isNull(r, "leak_raw_50"));
     EXPECT_TRUE(isNull(r, "ahi"));
 }
 

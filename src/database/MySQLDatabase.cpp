@@ -1212,6 +1212,11 @@ void MySQLDatabase::migrateSchema() {
         {"cpap_daily_summary", "therapy_press_50",     "DOUBLE"},
         {"cpap_daily_summary", "therapy_press_95",     "DOUBLE"},
         {"cpap_daily_summary", "therapy_press_max",    "DOUBLE"},
+        // SDD-085: a machine's own leak figure whose unit is not confirmed (a
+        // prisma over Bluetooth), never in the L/min leak columns.
+        {"cpap_daily_summary", "leak_raw_50",          "DOUBLE"},
+        {"cpap_daily_summary", "leak_raw_95",          "DOUBLE"},
+        {"cpap_daily_summary", "leak_raw_max",         "DOUBLE"},
         // SDD-082 B10: the STR's settings the clinician report reads.
         {"cpap_daily_summary", "family",               "INT DEFAULT 0"},
         {"cpap_daily_summary", "apap_min_pressure",    "DOUBLE"},

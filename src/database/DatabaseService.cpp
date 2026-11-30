@@ -485,6 +485,10 @@ bool DatabaseService::connect() {
                                         // Issue #56: the night's therapy pressure (PLD Press).
                                         "therapy_press_50 FLOAT", "therapy_press_95 FLOAT",
                                         "therapy_press_max FLOAT",
+                                        // SDD-085: a machine's own leak figure whose unit is
+                                        // not confirmed (a prisma over Bluetooth), never in
+                                        // the L/min leak columns.
+                                        "leak_raw_50 FLOAT", "leak_raw_95 FLOAT", "leak_raw_max FLOAT",
                                         // SDD-082 B10: the STR's settings.
                                         "family INT DEFAULT 0", "apap_min_pressure FLOAT",
                                         "apap_max_pressure FLOAT", "bl_min_epap FLOAT",
