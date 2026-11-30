@@ -15,6 +15,7 @@ constexpr long long kMiB = 1024LL * 1024LL;
 int kindRank(const std::string& kind) {
     if (kind == "as11_ble") return 0;
     if (kind == "ds2_ble") return 1;
+    if (kind == "prisma_ble") return 1;   // SDD-085
     if (kind == "mule") return 2;
     if (kind == "sleepbridge") return 3;
     if (kind == "ezshare") return 4;
@@ -33,7 +34,7 @@ bool before(const Device& a, const Device& b) {
 // One device of the kind at most: its id may change (a serial becomes known).
 bool singleInstance(const std::string& kind) {
     return kind == "ezshare" || kind == "flashair" || kind == "o2ring" || kind == "as11_ble" ||
-           kind == "ds2_ble" || kind == "garmin";
+           kind == "ds2_ble" || kind == "prisma_ble" || kind == "garmin";
 }
 
 // Is [id] this device's? The bare kind as an id says "its serial is not known

@@ -18,6 +18,8 @@
 #include "services/Ds2NightImport.h"
 #include "services/Ds2ReadTime.h"
 #include "web/Ds2BleApi.h"
+#include "clients/PrismaBleReader.h"
+#include "web/PrismaBleApi.h"
 #include "services/OximetryImport.h"
 #include "services/OximetryService.h"
 #include "services/PrismaIngestion.h"
@@ -740,6 +742,17 @@ public:
     /// SDD-065: records were stored by another reader: import them on the worker.
     void ds2ImportDue() { ds2_import_due_ = true; }
 
+    // ── SDD-085: a Löwenstein prisma read over this host's Bluetooth ───
+
+    /// The reader, for the Devices page; null unless prisma_ble is on in a
+    /// Bluetooth build.
+    std::shared_ptr<PrismaBleReader> getPrismaReader() const {
+        std::lock_guard<std::mutex> lk(prisma_mtx_);
+        return prisma_reader_;
+    }
+    /// D2: what starts the after-night read (the DreamStation 2's rule).
+    prismaapi::Trigger prismaTrigger() const;
+
     // ── SDD-080: a DreamStation 2 card read through the user's OSCAR ──
     /// A Sleep Bridge's rebuild wrote these card-relative files under
     /// [card_root]: a .B01 among them is a session closing (D2).
@@ -807,6 +820,20 @@ private:
     void joinDs2Thread();
     /// Saves the nights the reads stored and publishes the newest. Worker only.
     Ds2NightImport::Result importDs2Nights();
+
+    // SDD-085: the prisma reader holds its own link on its own thread; the
+    // worker only asks it for the after-night read (D2).
+    mutable std::mutex prisma_mtx_;
+    std::shared_ptr<PrismaBleReader> prisma_reader_;
+    std::atomic<bool> prisma_night_ended_{false};
+    std::string prisma_ended_by_;   // under ds2_src_mtx_
+    long long prisma_daily_checked_ = 0;
+    std::atomic<long long> prisma_next_read_at_{0};
+    void initPrismaBle();
+    /// On the worker: another source said a night ended; read unless a mask is on.
+    void prismaOnNightEnded();
+    /// On the worker, every 30 s: the owner's daily read (ds2time::decide).
+    void prismaDailyCheck(long long now);
 
     // Worker thread
     std::thread worker_thread_;
@@ -1417,6 +1444,8 @@ private:
         bool airsense11_ble_live_stats = false;   // applied live
         bool ds2_ble_enabled = false;
         std::string ds2_ble_address;
+        bool prisma_ble_enabled = false;   // SDD-085
+        std::string prisma_ble_address;
     };
     ConfigSnapshot last_config_;
 

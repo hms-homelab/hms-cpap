@@ -18,6 +18,7 @@
 #include "web/As11PairingApi.h"
 #include "web/ClockApi.h"
 #include "web/Ds2BleApi.h"
+#include "web/PrismaBleApi.h"
 #include "web/QueryService.h"
 
 #include <drogon/HttpAppFramework.h>
@@ -173,6 +174,13 @@ Json::Value ds2Status() {
     return ds2api::status(r.get(), bleCompiled(), enabled, trigger).body;
 }
 
+Json::Value prismaStatus() {   // SDD-085
+    auto r = g.burst ? g.burst->getPrismaReader() : nullptr;
+    const bool enabled = g.config && g.config->prisma_ble.enabled;
+    const auto trigger = g.burst ? g.burst->prismaTrigger() : prismaapi::Trigger{};
+    return prismaapi::status(r.get(), bleCompiled(), enabled, trigger).body;
+}
+
 Json::Value currentDevices(bool fresh) {
     DeviceInputs in;
     in.now         = std::time(nullptr);
@@ -209,6 +217,8 @@ Json::Value currentDevices(bool fresh) {
         in.as11_pull_hours = g.config->airsense11.pull_hours > 0 ? g.config->airsense11.pull_hours : 6;
         in.ds2_enabled   = g.config->ds2_ble.enabled;   // SDD-064
         in.ds2_address   = g.config->ds2_ble.address;
+        in.prisma_enabled = g.config->prisma_ble.enabled;   // SDD-085
+        in.prisma_address = g.config->prisma_ble.address;
     }
     in.ble_compiled = bleCompiled();
     if (in.transport == "ezshare" || in.transport == "flashair") {
@@ -218,6 +228,7 @@ Json::Value currentDevices(bool fresh) {
     if (in.o2_enabled) in.o2 = oximetryStatus();
     if (in.as11_enabled) in.as11 = as11Status();
     if (in.ds2_enabled) in.ds2 = ds2Status();
+    if (in.prisma_enabled) in.prisma = prismaStatus();
     // SDD-078: read for the card only. The page refreshes /api/devices every
     // few seconds, so this is never a Garmin event (D2).
     in.garmin_enabled = g.config && g.config->garmin.enabled;
