@@ -14,6 +14,7 @@
 #include "services/OscarCard.h"
 #include "services/OscarCardReader.h"
 #include "services/RemovedNights.h"
+#include "services/SetupService.h"
 #include "OscarFakes.h"
 
 #include <gtest/gtest.h>
@@ -263,6 +264,9 @@ TEST_F(OscarUploadTest, WithNoOscarPairedNothingIsReadAndTheRefusalSaysHowToPair
 
 TEST_F(OscarUploadTest, OscarOnThisComputerReadsTheUploadedCardAndItsNightsLand) {
     if (!fs::exists(fixtures() / "ds2_encrypted")) GTEST_SKIP() << "fixture not found";
+    // SDD-080: OSCAR on this computer is never used inside a container, so
+    // the test binary run in one (a Docker build check) has nothing to pair.
+    if (SetupService::isContainerised()) GTEST_SKIP() << "running in a container: no local OSCAR";
     encryptedZip();
     const auto card = encryptedPhilipsCardIn(staging_.string());
     ASSERT_TRUE(card);
