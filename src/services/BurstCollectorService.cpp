@@ -1510,6 +1510,7 @@ bool BurstCollectorService::downloadSessionFiles(
     int range_downloads = 0;
     int full_downloads = 0;
     int held_checkpoints = 0;   // SDD-054: current on disk, not requested
+    int fetched_checkpoints = 0;   // each one handed to the caller as it landed
 
     // Helper lambda for smart download (Range if supported, full otherwise).
     //
@@ -1700,6 +1701,7 @@ bool BurstCollectorService::downloadSessionFiles(
                 file_failures_.erase(file_key);
                 file_parked_until_.erase(file_key);
                 downloaded++;
+                fetched_checkpoints++;
                 if (on_checkpoint_stored) on_checkpoint_stored();
             } else {
                 std::cerr << "⚠️  CPAP: Failed to download " << label << ": " << filename << std::endl;
@@ -1728,7 +1730,12 @@ bool BurstCollectorService::downloadSessionFiles(
     // just the same. Parsed from there when nothing new landed, so a night
     // whose files are all current (a database rebuilt over a staged card) is
     // still stored.
-    if (downloaded == 0 && held_checkpoints > 0 && on_checkpoint_stored) on_checkpoint_stored();
+    // Issue #158: when no CHECKPOINT landed, not when no file did. A CSL or
+    // EVE fetched beside checkpoints we already hold counts as a download,
+    // and then the night was never parsed at all: a split folder that an
+    // earlier run downloaded but could not store stayed unstored.
+    if (fetched_checkpoints == 0 && held_checkpoints > 0 && on_checkpoint_stored)
+        on_checkpoint_stored();
 
     // Accept ANY downloaded files (even partial/in-progress sessions)
     bool success = downloaded > 0 || held_checkpoints > 0;

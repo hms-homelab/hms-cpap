@@ -4953,6 +4953,127 @@ TEST_F(BurstOrchestrationTest, ADoneFoldersLedgerRowIsComplete) {
     EXPECT_TRUE(db_raw->sync_folders["20250301"].complete);
 }
 
+// ── Issue #158, beyond the first fetch ──────────────────────────────────────
+//
+// ASplitFolderFetchedFromTheCardStoresEachOfItsBlocks (above) is the defect as
+// reported: a split folder staged before its files were downloaded. These two
+// cover the other place a group is staged (a stored session whose files grew)
+// and the run after an upgrade, which must store what the defect left unstored.
+
+namespace {
+
+// Two blocks in one folder: 22:00 for 30 minutes, then 23:30. An hour past the
+// first block's end, so discovery splits the folder in two.
+struct SplitFolder {
+    static constexpr const char* kFolder = "20200101";
+    std::vector<std::string> stamps{"20200101_220000", "20200101_233000"};
+    std::map<std::string, std::string> bytes;
+
+    SplitFolder() {
+        const std::string tal = std::string("+0\x14\x14", 4) + '\0' + '\0';
+        for (const auto& s : stamps) {
+            bytes[s + "_BRP.edf"] = edfBytes(s, "Flow.40ms", false, 30 * 60, 25);
+            bytes[s + "_EVE.edf"] = edfBytes(s, "EDF Annotations", true, 1, 3, tal);
+            bytes[s + "_CSL.edf"] = edfBytes(s, "EDF Annotations", true, 1, 3, tal);
+        }
+    }
+
+    void seed(FakeDataSource& ds) const {
+        ds.date_folders = {kFolder};
+        auto& files = ds.folder_files[kFolder];
+        files.clear();
+        for (const auto& s : stamps) {
+            files.push_back(mkEntry(s + "_BRP.edf", static_cast<int>(bytes.at(s + "_BRP.edf").size() / 1024)));
+            files.push_back(mkEntry(s + "_EVE.edf", 0));
+            files.push_back(mkEntry(s + "_CSL.edf", 0));
+        }
+        for (const auto& [name, b] : bytes) ds.bytes[name] = b;
+    }
+
+    static std::filesystem::path stagedDir(const std::string& stamp) {
+        return std::filesystem::temp_directory_path() / "cpap_group" /
+               (std::string(kFolder) + "_" + stamp);
+    }
+};
+
+/// The BRP each saved session names, which says which block it was parsed from.
+std::set<std::string> blocksSaved(const std::vector<CPAPSession>& saved) {
+    std::set<std::string> out;
+    for (const auto& s : saved)
+        if (s.brp_file_path) out.insert(*s.brp_file_path);
+    return out;
+}
+
+}  // namespace
+
+TEST_F(BurstOrchestrationTest, ASplitFolderWhoseFilesChangedStoresEachOfItsBlocks) {
+    // The other place a group is staged: a stored session whose files grew on
+    // the card. Its new bytes are fetched first, then staged and parsed.
+    const SplitFolder card;
+    auto svc = makeService([&](FakeDataSource& ds) { card.seed(ds); });
+    EXPECT_CALL(*db_raw, getLastSessionStart(_)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, isForceCompleted(_, _)).WillRepeatedly(Return(false));
+    EXPECT_CALL(*db_raw, sessionExists(_, _)).WillRepeatedly(Return(true));
+    // Stored when each BRP was 1 KB: both blocks have grown since.
+    EXPECT_CALL(*db_raw, getCheckpointFileSizes(_, _))
+        .WillRepeatedly(::testing::Invoke([](const std::string&, const auto&) {
+            return std::map<std::string, int>{{"20200101_220000_BRP.edf", 1024},
+                                              {"20200101_233000_BRP.edf", 1024}};
+        }));
+    std::vector<CPAPSession> saved;
+    EXPECT_CALL(*db_raw, saveSession(_)).WillRepeatedly(::testing::Invoke([&](const CPAPSession& s) {
+        saved.push_back(s);
+        return true;
+    }));
+
+    svc->runBurstCycleForTest();
+
+    const auto blocks = blocksSaved(saved);
+    EXPECT_EQ(blocks.count("DATALOG/20200101/20200101_220000_BRP.edf"), 1u)
+        << "the first block was not stored again";
+    EXPECT_EQ(blocks.count("DATALOG/20200101/20200101_233000_BRP.edf"), 1u)
+        << "the second block was not stored again";
+}
+
+TEST_F(BurstOrchestrationTest, ASplitFolderAnEarlierRunLeftUnstoredIsStoredOnTheNext) {
+    // What a card that met the defect holds after an upgrade: the folder's
+    // files already in the working copy, from the runs that downloaded them
+    // and stored nothing, and the staged folders those runs left behind (the
+    // first empty, the second with only the CSL/EVE the first block's
+    // download left). The next run stores both blocks, no reparse asked for.
+    // The BRPs are held, not fetched again, while the CSL/EVE are fetched:
+    // that used to count as "something downloaded", so the night held on
+    // disk was never handed to the parser at all.
+    namespace fs = std::filesystem;
+    const SplitFolder card;
+    const fs::path work = temp_dir / SplitFolder::kFolder;
+    fs::create_directories(work);
+    for (const auto& [name, b] : card.bytes) std::ofstream(work / name, std::ios::binary) << b;
+    fs::remove_all(SplitFolder::stagedDir(card.stamps[0]));
+    fs::remove_all(SplitFolder::stagedDir(card.stamps[1]));
+    fs::create_directories(SplitFolder::stagedDir(card.stamps[0]));
+    fs::create_directories(SplitFolder::stagedDir(card.stamps[1]));
+    for (const auto* n : {"20200101_220000_CSL.edf", "20200101_220000_EVE.edf"})
+        std::ofstream(SplitFolder::stagedDir(card.stamps[1]) / n) << "0       stale";
+
+    auto svc = makeService([&](FakeDataSource& ds) { card.seed(ds); });
+    expectFreshDownload(*db_raw);
+    std::vector<CPAPSession> saved;
+    EXPECT_CALL(*db_raw, saveSession(_)).WillRepeatedly(::testing::Invoke([&](const CPAPSession& s) {
+        saved.push_back(s);
+        return true;
+    }));
+
+    svc->runBurstCycleForTest();
+
+    const auto blocks = blocksSaved(saved);
+    EXPECT_EQ(blocks.count("DATALOG/20200101/20200101_220000_BRP.edf"), 1u)
+        << "the first block was not stored";
+    EXPECT_EQ(blocks.count("DATALOG/20200101/20200101_233000_BRP.edf"), 1u)
+        << "the second block was not stored";
+    EXPECT_EQ(blocks.size(), 2u);
+}
+
 // ── One way to survive an ez Share ──────────────────────────────────────────
 
 TEST_F(BurstOrchestrationTest, EzShare_ARefusedFolderDoesNotStopTheOthersAndIsParkedAfterThree) {
