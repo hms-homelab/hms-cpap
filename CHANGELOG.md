@@ -5,6 +5,29 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.5.0] - 2026-11-30
+
+### Added
+- **An AirCurve read over Bluetooth knows its mode and settings.** The
+  settings the machine sends (and a card's CurrentSettings.json) now give an
+  AirCurve 11's Mode (S 4, VAuto 8) and its S and VAuto pressures, times,
+  trigger and cycle, and an ASV's or ASVAuto's EPAP and pressure support,
+  under the STR's own labels. Before, an AirCurve read over Bluetooth had Mode
+  -1 and none of its bi-level settings. Only values matched against a real
+  card are written; ASV's and ASVAuto's Mode stays unset until a card shows
+  its code.
+- **A Mule & Miner's settings history is read.** The settings file a Mule
+  sends was kept but never parsed; each day built from Bluetooth now carries
+  the settings in force when it ended, whichever source the machine applied
+  last.
+
+### Changed
+- **An AirCurve day's pressures are its active therapy's** (parser 12.5.0).
+  An AirCurve writes every therapy's profile on every day, so an S night
+  showed VAuto's limits and a VAuto night S's fixed IPAP/EPAP. A day whose
+  Mode a card has shown (AirCurve 11: 4 S, 8 VAuto; AirCurve 10: 6 VAuto)
+  now carries its own therapy's pressures only.
+
 ## [7.4.2] - 2026-11-30
 
 ### Fixed
