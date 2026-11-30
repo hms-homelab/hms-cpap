@@ -244,12 +244,14 @@ else()
         # pin is something ONLY CI can catch. That is exactly how the v4.9.9
         # release build failed: the pin was left on v2026.1.3 while the code
         # had moved on to a field that tag did not have.
-        # v12.4.1 (an AirCurve 11's settings history names its Mode: the STR
-        # writer reads a mule's history through it).
+        # v12.5.0 (AirCurve parity: an AirCurve day's bi-level / ASV pressures
+        # are its active therapy's, TherapyProfile.h; and v12.4.1's settings
+        # history naming an AirCurve 11's Mode, which the STR writer reads a
+        # mule's history through).
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        e017aef7fc6d53bdd1821886521931e2fecc2787
+        GIT_TAG        24e77d48e7249d166f360af6f5e91ff9a74d1396
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)
