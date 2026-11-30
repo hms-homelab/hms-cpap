@@ -5,6 +5,23 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.5.1] - 2026-11-30
+
+### Fixed
+- **A split folder read from an ez Share or a FlashAir stores each of its
+  nights** (#158, found and fixed by [nathanzm](https://github.com/nathanzm)).
+  When a date folder holds more than one block (an afternoon nap and the night,
+  for example), each block is parsed from its own staged copy. That copy was
+  made before the block's files were downloaded, so it was empty, every parse
+  failed ("No BRP.edf files found") and the night was never stored; every
+  restart downloaded it again. The copy is now made when the block is parsed,
+  after the download. A local folder was not affected.
+- **A night whose files are already on disk is stored when only its CSL or EVE
+  is fetched again.** Fetching a sidecar beside checkpoints already held used
+  to count as a download, so the night was never handed to the parser. With
+  this, the nights a card lost to the defect above are stored on the next run
+  after the upgrade, with no reparse asked for.
+
 ## [7.5.0] - 2026-11-30
 
 ### Added
