@@ -20,6 +20,7 @@
 #include "services/CpapDashLink.h"
 #include "services/CpapDashStream.h"
 #include "services/OximetryOutbox.h"
+#include "PosixCompat.h"
 
 #include <algorithm>
 
@@ -442,8 +443,12 @@ protected:
     std::function<Json::Value()> health_;
 
     void SetUp() override {
+        // The process id too: steady_clock is the machine's, so two test
+        // processes at once (a parallel run) could pick the same folder and
+        // one's TearDown remove the other's files.
         dir_ = fs::temp_directory_path() /
-               ("cdstream_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+               ("cdstream_" + std::to_string(::getpid()) + "_" +
+                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(dir_);
         db_ = std::make_shared<SQLiteDatabase>((dir_ / "hms.db").string());
         ASSERT_TRUE(db_->connect());
@@ -1030,7 +1035,25 @@ TEST_F(StreamTest, CpapDashUnreachableLeavesCollectionUnchanged) {
     std::vector<std::string> names;
     for (const auto& e : fs::directory_iterator(b)) names.push_back(e.path().filename().string());
     ASSERT_FALSE(names.empty());
-    for (const auto& n : names) EXPECT_EQ(readFile(a / n), readFile(b / n)) << n;
+    bool differ = false;
+    for (const auto& n : names) {
+        EXPECT_EQ(readFile(a / n), readFile(b / n)) << n;
+        if (readFile(a / n) != readFile(b / n)) differ = true;
+    }
+    if (differ) {
+        // A rare CI failure (1 of 3 runs on 2026-11-29) left the uploader's
+        // night with only its first two seconds. What each tree holds, so the
+        // next one says why.
+        std::string trees;
+        for (const auto& root : {with / "as11", without / "as11"}) {
+            std::error_code ec;
+            for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator();
+                 it.increment(ec))
+                if (it->is_regular_file())
+                    trees += it->path().string() + " " + std::to_string(it->file_size()) + "\n";
+        }
+        ADD_FAILURE() << "the two trees:\n" << trees;
+    }
     // The writer never waited on the uploader's connection attempts.
     EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(spent).count(), 2000);
     EXPECT_TRUE(waitState("unreachable"));
