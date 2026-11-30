@@ -135,7 +135,7 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
         <app-metric-card *ngIf="summaryOnly && summaryValue('mask_press_50') as v"
           [label]="'sessionDetail.summaryPressure' | translate" [value]="v" unit="cmH2O"
           icon="fa-solid fa-gauge" iconColor="#60a5fa" />
-        <app-metric-card *ngIf="summaryOnly && summaryValue('leak_50', 0) as v"
+        <app-metric-card *ngIf="summaryOnly && summaryValue('leak_raw_50', 0) as v"
           [label]="'sessionDetail.summaryLeak' | translate" [value]="v" unit=""
           icon="fa-solid fa-wind" iconColor="#60a5fa" />
         <app-metric-card *ngIf="summaryOnly && summaryValue('resp_rate_50', 0) as v"

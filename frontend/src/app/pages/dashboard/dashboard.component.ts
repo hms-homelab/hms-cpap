@@ -441,7 +441,9 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
         ahi: parseFloat(d.latest_night.ahi) || 0,
         indexKind: d.latest_night.index_kind,   // SDD-024
         usageHours: parseFloat(d.latest_night.usage_hours) || 0,
-        leakP95: parseFloat(d.latest_night.leak_avg) || 0,
+        // SDD-085: a prisma night's leak is its own figure, unit not confirmed.
+        leakP95: parseFloat((d.latest_night.index_source === 'prisma_ble'
+                               ? d.latest_night.leak_raw_95 : d.latest_night.leak_avg) ?? '') || 0,
         totalEvents: 0,
         compliancePct: parseFloat(d.latest_night.compliance_pct) || 0,
         sessionActive: !!this.liveSession,
