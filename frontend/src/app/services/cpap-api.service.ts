@@ -295,6 +295,36 @@ export class CpapApiService {
     return this.http.delete('/api/ds2/ble/pairing');
   }
 
+  // ── SDD-085: a Löwenstein prisma over this host's Bluetooth ──
+
+  /** Pairing, the link, the machine, the last read and the summary-only nights. */
+  getPrismaBleStatus(): Observable<any> {
+    return this.http.get<any>('/api/prisma/ble/status');
+  }
+
+  /** D3: refused unless the person ticked that the prisma app stops connecting. */
+  prismaPairStart(understood: boolean): Observable<any> {
+    return this.http.post('/api/prisma/ble/pair/start', { understood });
+  }
+
+  /** The four digits on the machine's screen. */
+  prismaPairCode(code: string): Observable<any> {
+    return this.http.post('/api/prisma/ble/pair/code', { code });
+  }
+
+  prismaPairCancel(): Observable<any> {
+    return this.http.post('/api/prisma/ble/pair/cancel', {});
+  }
+
+  /** The after-night read, on the next link with therapy off. */
+  prismaRead(): Observable<any> {
+    return this.http.post('/api/prisma/ble/read', {});
+  }
+
+  prismaForgetPairing(): Observable<any> {
+    return this.http.delete('/api/prisma/ble/pairing');
+  }
+
   /** The card at its saved address, probed now: an ez Share's listing, or a FlashAir's own. */
   testSource(transport: 'ezshare' | 'flashair'): Observable<{ status: string; url: string; error?: string;
                                                               bridge_serial?: string; bridge_fw?: string }> {
@@ -438,6 +468,11 @@ export class CpapApiService {
   /** The AirSense 11's live figures (Settings: airsense11_ble.live_stats). */
   getAs11Live(): Observable<any> {
     return this.http.get<any>('/api/as11/live');
+  }
+
+  /** SDD-085: the prisma's live figures over this host's Bluetooth. */
+  getPrismaLive(): Observable<any> {
+    return this.http.get<any>('/api/prisma/live');
   }
 
   getMlStatus(): Observable<any> {

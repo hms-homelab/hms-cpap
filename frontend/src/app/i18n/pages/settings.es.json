@@ -138,6 +138,15 @@
       "pairDifferentDone": "Eliminado. Empareje el nuevo equipo en la página Dispositivos.",
       "pairDifferentFailed": "No se pudo eliminar: {{error}}"
     },
+    "prisma": {
+      "heading": "Löwenstein prisma por Bluetooth",
+      "desc": "Lee un Löwenstein prisma por el Bluetooth de este ordenador: valores en vivo mientras funciona el motor, y el resumen propio del equipo después de la noche. Sin eventos ni curvas. Emparéjalo desde la página Dispositivos.",
+      "enabled": "Leer un prisma por el Bluetooth de este ordenador",
+      "address": "Dirección del equipo (opcional)",
+      "addressHint": "Vacío: el primer prisma al alcance. El emparejamiento recuerda el equipo.",
+      "modeNote": "También se lee cuando otra fuente de aquí dice que la noche terminó. Nunca durante la terapia.",
+      "summaryOnly": "Una noche leída por Bluetooth es una noche de solo resumen (uso, presión, fuga, frecuencia respiratoria). La tarjeta SD sigue siendo la noche completa, y solo las noches de la tarjeta van a OSCAR."
+    },
     "ds2": {
       "heading": "DreamStation 2 por Bluetooth",
       "desc": "Lee una Philips DreamStation 2 por el Bluetooth de este ordenador, después de la noche: el resumen y los eventos de cada sesión, sin la curva de flujo. Empareja desde la página Dispositivos.",

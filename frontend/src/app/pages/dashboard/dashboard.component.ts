@@ -19,6 +19,7 @@ import { nightPressure, pressureTrendPlan } from '../../components/dashboard/pre
 import { RespiratoryMetricsComponent, RespiratoryMetricsData } from '../../components/dashboard/respiratory-metrics.component';
 import { RealtimeStatusComponent, RealtimeStatusData } from '../../components/dashboard/realtime-status.component';
 import { As11LiveComponent } from '../../components/dashboard/as11-live.component';
+import { PrismaLiveComponent } from '../../components/dashboard/prisma-live.component';
 import { MlIntelligenceComponent } from '../../components/dashboard/ml-intelligence.component';
 import { DashboardData, TrendPoint, OximetryData, SessionListItem, SleepIndexBand, MyAirComparisonRow } from '../../models/session.model';
 import { MyAirCompareComponent } from '../../components/dashboard/myair-compare.component';
@@ -41,7 +42,7 @@ const MODE_LABELS: Record<string, string> = {
   imports: [CommonModule, KeyMetricsComponent, OximetryRowComponent, AiSummaryComponent,
             TherapyInsightsComponent, StrMetricsComponent, EventsBreakdownComponent, ApneaTimeGaugeComponent,
             PressureSectionComponent, RespiratoryMetricsComponent, RealtimeStatusComponent,
-            As11LiveComponent, MlIntelligenceComponent, MyAirCompareComponent, UpdateBannerComponent, TranslatePipe,
+            As11LiveComponent, PrismaLiveComponent, MlIntelligenceComponent, MyAirCompareComponent, UpdateBannerComponent, TranslatePipe,
             RouterLink],
   template: `
     <div class="dashboard">
@@ -164,6 +165,9 @@ const MODE_LABELS: Record<string, string> = {
 
       <!-- The AirSense 11's live figures (Settings option; draws nothing when off) -->
       <app-as11-live />
+
+      <!-- SDD-085: the prisma's live figures over Bluetooth (draws nothing when off) -->
+      <app-prisma-live />
 
       <!-- 9. Real-Time Status -->
       <app-realtime-status [data]="realtimeData" *ngIf="showRealtime" />

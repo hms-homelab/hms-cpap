@@ -505,6 +505,47 @@ import { showLocalModelSection } from './local-model';
           </div>
         </div>
 
+        <!-- Section: Löwenstein prisma over Bluetooth (SDD-085). Config only;
+             pairing, status and the read are the Devices page's card. -->
+        <div class="section" *ngIf="config.prisma_ble">
+          <div class="section-header" (click)="toggle('prisma')">
+            <span class="chevron" [class.open]="open['prisma']">&#9654;</span>
+            {{ 'settings.prisma.heading' | translate }}
+            <span class="badge" *ngIf="!config.prisma_ble.enabled">{{ 'settings.tag.optional' | translate }}</span>
+          </div>
+          <div class="section-body" *ngIf="open['prisma']">
+            <p class="section-desc">{{ 'settings.prisma.desc' | translate }}</p>
+            <label class="toggle-row">
+              {{ 'settings.prisma.enabled' | translate }}
+              <input type="checkbox" [(ngModel)]="config.prisma_ble.enabled" name="prisma_enabled" />
+            </label>
+            <ng-container *ngIf="config.prisma_ble.enabled">
+              <label>{{ 'settings.prisma.address' | translate }}
+                <input type="text" [(ngModel)]="config.prisma_ble.address" name="prisma_address" placeholder="aa:bb:cc:dd:ee:ff" />
+                <span class="hint">{{ 'settings.prisma.addressHint' | translate }}</span>
+              </label>
+              <!-- D2: the DreamStation 2's rule: once a day at a time, or only when asked. -->
+              <div class="ds2-mode">
+                <label class="radio-row">
+                  <input type="radio" name="prisma_read_mode" value="daily" [(ngModel)]="config.prisma_ble.read_mode" />
+                  {{ 'settings.ds2.modeDaily' | translate }}
+                  <input type="time" name="prisma_read_at" [(ngModel)]="config.prisma_ble.read_at"
+                         [disabled]="config.prisma_ble.read_mode !== 'daily'" />
+                </label>
+                <label class="radio-row">
+                  <input type="radio" name="prisma_read_mode" value="manual" [(ngModel)]="config.prisma_ble.read_mode" />
+                  {{ 'settings.ds2.modeManual' | translate }}
+                </label>
+                <span class="hint">{{ 'settings.prisma.modeNote' | translate }}</span>
+              </div>
+              <p class="hint">{{ 'settings.prisma.summaryOnly' | translate }}</p>
+              <p class="devices-link">
+                <a routerLink="/devices">{{ 'settings.devicesLink' | translate }}</a>
+              </p>
+            </ng-container>
+          </div>
+        </div>
+
         <!-- The Mule & Miner and Sleep Bridge sections moved to the Devices
              page (SDD-062 D1): they held no config, only presence and
              actions. -->
@@ -2000,6 +2041,11 @@ export class SettingsComponent implements OnInit, OnDestroy {
         }
         if (cfg.ds2_ble.read_mode !== 'manual') cfg.ds2_ble.read_mode = 'daily';
         if (!cfg.ds2_ble.read_at) cfg.ds2_ble.read_at = '11:00';
+        if (!cfg.prisma_ble) {
+          cfg.prisma_ble = { enabled: false, address: '' };
+        }
+        if (cfg.prisma_ble.read_mode !== 'manual') cfg.prisma_ble.read_mode = 'daily';
+        if (!cfg.prisma_ble.read_at) cfg.prisma_ble.read_at = '11:00';
         if (!cfg.sleephq) {
           cfg.sleephq = { enabled: false, client_id: '', client_secret: '',
                           auto_on_session: true, auto_on_backfill: true,

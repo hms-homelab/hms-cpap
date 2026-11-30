@@ -133,6 +133,16 @@
       "currentPressure": "Jelenlegi nyomás",
       "maxPressure": "Max. nyomás"
     },
+    "prismaLive": {
+      "title": "prisma, élő",
+      "subtitle": "Nagyjából másodpercenként frissül, amíg a motor jár",
+      "pressure": "Nyomás",
+      "leak": "Szivárgás",
+      "breathRate": "Légzésszám",
+      "maskFit": "Maszk illeszkedése",
+      "stale": "{{seconds}} másodperce nincs frissítés",
+      "note": "A készülék saját értékei Bluetooth-on. A szivárgás és a maszk illeszkedése (1-4) úgy, ahogy a készülék adja."
+    },
     "as11Live": {
       "title": "AirSense 11, élő",
       "subtitle": "Néhány másodpercenként frissül, amíg a készülék terápiában van",

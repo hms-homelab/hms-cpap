@@ -4,7 +4,7 @@
 
 /** One device as GET /api/devices lists it. */
 export interface DeviceEntry {
-  kind: 'mule' | 'sleepbridge' | 'o2ring' | 'ezshare' | 'flashair' | 'as11_ble' | 'ds2_ble' | 'garmin';
+  kind: 'mule' | 'sleepbridge' | 'o2ring' | 'ezshare' | 'flashair' | 'as11_ble' | 'ds2_ble' | 'prisma_ble' | 'garmin';
   id: string;
   key: string;
   name: string;
@@ -535,7 +535,8 @@ export function learnedOffer(clock: ClockView | null | undefined): {
  */
 export function hasDangerActions(d: { kind: string; detail?: any }): boolean {
   if (d.kind === 'mule' || d.kind === 'sleepbridge') return true;
-  if (d.kind === 'as11_ble' || d.kind === 'ds2_ble') return !d.detail?.not_compiled && !!d.detail?.paired;
+  if (d.kind === 'as11_ble' || d.kind === 'ds2_ble' || d.kind === 'prisma_ble')
+    return !d.detail?.not_compiled && !!d.detail?.paired;
   return false;
 }
 

@@ -138,6 +138,15 @@
       "pairDifferentDone": "Removed. Pair the new machine on the Devices page.",
       "pairDifferentFailed": "Could not remove it: {{error}}"
     },
+    "prisma": {
+      "heading": "Löwenstein prisma over Bluetooth",
+      "desc": "Reads a Löwenstein prisma over this computer's Bluetooth: live values while the blower runs, and the machine's own summary after the night. No events and no waveforms. Pair it from the Devices page.",
+      "enabled": "Read a prisma over this computer's Bluetooth",
+      "address": "Machine address (optional)",
+      "addressHint": "Empty: the first prisma in range. Pairing remembers the machine.",
+      "modeNote": "Also read when another source here says the night ended. Never while the machine is in therapy.",
+      "summaryOnly": "A night read over Bluetooth is a summary-only night (usage, pressure, leak, breath rate). The SD card stays the full night, and only the card's nights go to OSCAR."
+    },
     "ds2": {
       "heading": "DreamStation 2 over Bluetooth",
       "desc": "Reads a Philips DreamStation 2 over this computer's Bluetooth, after the night: each session's summary and events, no waveform. Pair it from the Devices page.",
