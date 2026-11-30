@@ -116,9 +116,14 @@ Outcome writeNight(IDatabase& db, const std::string& device_id, const Json::Valu
     add("mask_press_50", figure(night, "pressure_hpa", "median", kHpaToCmH2O));
     add("mask_press_95", figure(night, "pressure_hpa", "p95", kHpaToCmH2O));
     add("mask_press_max", figure(night, "pressure_hpa", "max", kHpaToCmH2O));
-    add("leak_50", figure(night, "leak", "median"));
-    add("leak_95", figure(night, "leak", "p95"));
-    add("leak_max", figure(night, "leak", "max"));
+    // The machine's leak figure has no confirmed unit: its own columns, and
+    // the L/min ones stay NULL so no chart, report or rating reads it as L/min.
+    add("leak_raw_50", figure(night, "leak", "median"));
+    add("leak_raw_95", figure(night, "leak", "p95"));
+    add("leak_raw_max", figure(night, "leak", "max"));
+    add("leak_50", std::nullopt);
+    add("leak_95", std::nullopt);
+    add("leak_max", std::nullopt);
     add("resp_rate_50", figure(night, "breath_rate", "median"));
 
     // Never an index it does not have: NULL, not 0, on every engine.

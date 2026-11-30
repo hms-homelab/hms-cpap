@@ -547,7 +547,11 @@ void SQLiteDatabase::createSchema() {
     // Issue #56: the night's therapy pressure (PLD Press), which mask pressure
     // is not. Filled by the next re-derive, which runs at every start.
     for (const char* col : {"therapy_press_50 REAL", "therapy_press_95 REAL",
-                            "therapy_press_max REAL"}) {
+                            "therapy_press_max REAL",
+                            // SDD-085: a machine's own leak figure whose unit is not
+                            // confirmed (a prisma over Bluetooth), never in the L/min
+                            // leak columns.
+                            "leak_raw_50 REAL", "leak_raw_95 REAL", "leak_raw_max REAL"}) {
         sqlite3_exec(db_, (std::string("ALTER TABLE cpap_daily_summary ADD COLUMN ") + col).c_str(),
                      nullptr, nullptr, nullptr);
     }

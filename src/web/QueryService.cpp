@@ -178,7 +178,9 @@ Json::Value QueryService::getDashboard() {
         // the official number beside ours, and say which one filled the row.
         " ahi_str,"
         " duration_minutes_str,"
-        " index_source"
+        " index_source,"
+        // SDD-085: a prisma night's leak, its own figure (unit not confirmed).
+        " leak_raw_95"
         " FROM cpap_daily_summary"
         " WHERE device_id = " + sql::param(1, dt_) +
         " ORDER BY record_date DESC LIMIT 1";
@@ -243,6 +245,7 @@ Json::Value QueryService::getDashboard() {
         ln["ahi_str"]              = latest[0].get("ahi_str", Json::nullValue);
         ln["duration_minutes_str"] = latest[0].get("duration_minutes_str", Json::nullValue);
         ln["index_source"]         = latest[0].get("index_source", Json::nullValue);
+        ln["leak_raw_95"]          = latest[0].get("leak_raw_95", Json::nullValue);   // SDD-085
 
         // SDD-019. Read off the raw columns in latest[0], written onto ln.
         if (const auto index = rowIndex(latest[0])) {
@@ -306,6 +309,43 @@ Json::Value QueryService::getSessions(int limit, int offset) {
     // oximetry_samples.valid: 1 on SQLite, a boolean on the others.
     const std::string valid = std::string("x.valid = ") + (dt_ == DbType::SQLITE ? "1" : "true");
 
+    // The ring's night, one row per sleep day (ox_day, spo2, hr): its
+    // sessions' averages weighted by their length, a live stand-in left out
+    // beside the ring's own file. A session with no stored average (the
+    // bridge's live stand-in, until the ring's own file lands) is read from
+    // its samples. [p] is the placeholder that takes the ring's device id.
+    // Shared by the CPAP arm and the prisma arm (SDD-085: a summary-only night
+    // keeps the ring's figures for that night, merged, never replaced).
+    const auto ringByDay = [&](int p) {
+        return std::string(
+            "(SELECT " + sql::sleepDay("t.start_time", dt_) + " as ox_day,"
+            " SUM(CASE WHEN t.sp > 0 THEN t.sp * t.dur END)"
+            " / NULLIF(SUM(CASE WHEN t.sp > 0 THEN t.dur END), 0) as spo2,"
+            " SUM(CASE WHEN t.hr > 0 THEN t.hr * t.dur END)"
+            " / NULLIF(SUM(CASE WHEN t.hr > 0 THEN t.dur END), 0) as hr"
+            " FROM (SELECT o.start_time as start_time, o.duration_seconds as dur,"
+            " COALESCE(NULLIF(o.avg_spo2, 0), smp.sp) as sp,"
+            " COALESCE(NULLIF(o.avg_hr, 0), smp.hr) as hr"
+            " FROM oximetry_sessions o"
+            // The samples are read once, for the live stand-ins that have no
+            // stored average, and not by a subquery per session: a correlated
+            // subquery over this table (a million rows) makes PostgreSQL cost
+            // the whole statement at millions, and it spends two seconds
+            // compiling it (JIT) for a query that runs in milliseconds.
+            " LEFT JOIN (SELECT x.oximetry_session_id as sid,"
+            " AVG(CASE WHEN x.spo2 > 0 AND x.spo2 < 255 THEN x.spo2 END) as sp,"
+            " AVG(CASE WHEN x.heart_rate > 20 AND x.heart_rate < 250 THEN x.heart_rate END) as hr"
+            " FROM oximetry_samples x"
+            " WHERE " + valid + " AND x.oximetry_session_id IN ("
+            "SELECT l.id FROM oximetry_sessions l WHERE " + sql::isLiveOxiFilename("l.filename") +
+            " AND (l.avg_spo2 IS NULL OR l.avg_spo2 = 0))"
+            " GROUP BY x.oximetry_session_id) smp ON smp.sid = o.id"
+            // The ring's rows only, as every other oximetry reader takes them.
+            " WHERE o.device_id = " + sql::param(p, dt_) +
+            " AND " + sql::oxiNotSuperseded("o", dt_) + ") t"
+            " GROUP BY " + sql::sleepDay("t.start_time", dt_) + ")");
+    };
+
     std::string cpap_arm =
         "SELECT " + sql::sleepDay("MIN(s.session_start)", dt_) + " as sleep_day,"
         " MIN(s.session_start) as session_start,"
@@ -351,39 +391,10 @@ Json::Value QueryService::getSessions(int limit, int offset) {
         " NULL as night_source"
         " FROM cpap_sessions s"
         " LEFT JOIN cpap_session_metrics m ON m.session_id = s.id"
-        // The ring's night, one row per sleep day: its sessions' averages
-        // weighted by their length (as the machine's are above), a live
-        // stand-in left out beside the ring's own file. A session with no
-        // stored average (the bridge's live stand-in, until the ring's own
-        // file lands) is read from its samples. One row per day, so the join
-        // repeats it for each of the night's sessions and the MAX above reads
-        // it back unchanged.
-        " LEFT JOIN (SELECT " + sql::sleepDay("t.start_time", dt_) + " as ox_day,"
-        " SUM(CASE WHEN t.sp > 0 THEN t.sp * t.dur END)"
-        " / NULLIF(SUM(CASE WHEN t.sp > 0 THEN t.dur END), 0) as spo2,"
-        " SUM(CASE WHEN t.hr > 0 THEN t.hr * t.dur END)"
-        " / NULLIF(SUM(CASE WHEN t.hr > 0 THEN t.dur END), 0) as hr"
-        " FROM (SELECT o.start_time as start_time, o.duration_seconds as dur,"
-        " COALESCE(NULLIF(o.avg_spo2, 0), smp.sp) as sp,"
-        " COALESCE(NULLIF(o.avg_hr, 0), smp.hr) as hr"
-        " FROM oximetry_sessions o"
-        // The samples are read once, for the live stand-ins that have no stored
-        // average, and not by a subquery per session: a correlated subquery over
-        // this table (a million rows) makes PostgreSQL cost the whole statement
-        // at millions, and it spends two seconds compiling it (JIT) for a query
-        // that runs in milliseconds.
-        " LEFT JOIN (SELECT x.oximetry_session_id as sid,"
-        " AVG(CASE WHEN x.spo2 > 0 AND x.spo2 < 255 THEN x.spo2 END) as sp,"
-        " AVG(CASE WHEN x.heart_rate > 20 AND x.heart_rate < 250 THEN x.heart_rate END) as hr"
-        " FROM oximetry_samples x"
-        " WHERE " + valid + " AND x.oximetry_session_id IN ("
-        "SELECT l.id FROM oximetry_sessions l WHERE " + sql::isLiveOxiFilename("l.filename") +
-        " AND (l.avg_spo2 IS NULL OR l.avg_spo2 = 0))"
-        " GROUP BY x.oximetry_session_id) smp ON smp.sid = o.id"
-        // The ring's rows only, as every other oximetry reader takes them.
-        " WHERE o.device_id = " + sql::param(1, dt_) +
-        " AND " + sql::oxiNotSuperseded("o", dt_) + ") t"
-        " GROUP BY " + sql::sleepDay("t.start_time", dt_) + ") ox"
+        // The ring's night (ringByDay), one row per day, so the join repeats
+        // it for each of the night's sessions and the MAX above reads it back
+        // unchanged.
+        " LEFT JOIN " + ringByDay(1) + " ox"
         " ON ox.ox_day = " + sql::sleepDay("s.session_start", dt_) +
         " WHERE s.device_id = " + sql::param(2, dt_) +
         " GROUP BY " + sql::sleepDay("s.session_start", dt_);
@@ -445,17 +456,20 @@ Json::Value QueryService::getSessions(int limit, int offset) {
         " NULL as central_apneas,"
         " NULL as hypopneas,"
         " NULL as reras,"
-        " NULL as avg_spo2,"
-        " NULL as avg_heart_rate,"
+        // The ring's figures for the same night, merged in: the oximetry arm
+        // leaves this night to this row, so they must not be lost here.
+        " " + sql::round("ox.spo2", 1, dt_) + " as avg_spo2,"
+        " " + sql::round("ox.hr", 0, dt_) + " as avg_heart_rate,"
         " 0 as has_live,"
         " 0 as oximetry_only,"
         " 'prisma_ble' as night_source"
         " FROM cpap_daily_summary d"
-        " WHERE d.device_id = " + sql::param(5, dt_) +
+        " LEFT JOIN " + ringByDay(5) + " ox ON ox.ox_day = d.record_date"
+        " WHERE d.device_id = " + sql::param(6, dt_) +
         " AND d.index_source = 'prisma_ble'"
         " AND d.record_date NOT IN ("
         "SELECT DISTINCT " + sql::sleepDay("s3.session_start", dt_) +
-        " FROM cpap_sessions s3 WHERE s3.device_id = " + sql::param(6, dt_) + ")";
+        " FROM cpap_sessions s3 WHERE s3.device_id = " + sql::param(7, dt_) + ")";
 
     // UNION ALL rather than a join: the arms are disjoint by construction, and
     // pagination has to apply to the combined set or the frontend's
@@ -468,7 +482,8 @@ Json::Value QueryService::getSessions(int limit, int offset) {
         " OFFSET " + std::to_string(archive_enabled ? 0 : offset);
 
     // In the order the placeholders appear: MySQL and SQLite bind "?" by position.
-    Json::Value rows = query(q, {kOximetryDeviceId, device_id_, device_id_, device_id_, device_id_, device_id_});
+    Json::Value rows = query(q, {kOximetryDeviceId, device_id_, device_id_, device_id_,
+                                 kOximetryDeviceId, device_id_, device_id_});
     // SDD-074 decision 2: what the page adds to show a night on this
     // computer's clock (0 on the machine's).
     for (auto& row : rows)
@@ -582,7 +597,8 @@ Json::Value QueryService::getSessionDetail(const std::string& date) {
             "SELECT record_date as sleep_day,"
             " " + sql::round("duration_minutes * 60.0", 0, dt_) + " as duration_seconds,"
             " " + sql::round("duration_minutes / 60.0", 2, dt_) + " as duration_hours,"
-            " mask_press_50, mask_press_95, mask_press_max, leak_50, leak_95, leak_max, resp_rate_50,"
+            // The leak is the machine's own figure (leak_raw_*), unit not confirmed.
+            " mask_press_50, mask_press_95, mask_press_max, leak_raw_50, leak_raw_95, leak_raw_max, resp_rate_50,"
             " mask_events"
             " FROM cpap_daily_summary WHERE device_id = " + sql::param(1, dt_) +
             " AND record_date = " + sql::castDate(2, dt_) + " AND index_source = 'prisma_ble'",

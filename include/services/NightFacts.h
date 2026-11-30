@@ -94,6 +94,9 @@ struct NightFacts {
     std::optional<double> therapy_pressure;   ///< delivered by the machine (issue #56)
     std::optional<double> pressure_avg, pressure_min, pressure_max, pressure_p95;
     std::optional<double> leak_avg, leak_max, leak_p95, leak_p50;
+    /// SDD-085: a machine's own leak figure whose unit is not confirmed (a
+    /// prisma over Bluetooth). Never L/min, never rated.
+    std::optional<double> leak_raw_p95, leak_raw_p50;
     std::optional<double> mask_pressure, epr_pressure, snore, target_ventilation;
     std::optional<double> respiratory_rate, tidal_volume, minute_ventilation, flow_limitation;
     std::optional<std::string> therapy_mode;   ///< named through the family (SDD-030)

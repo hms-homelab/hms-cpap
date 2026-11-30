@@ -18,8 +18,10 @@ namespace hms_cpap::prisma_import {
  * 'str', never 'computed': it is not card data), index_kind 'ungraded', and
  * the AHI and every event index empty (NULL, never 0: no events come over
  * Bluetooth). It holds usage, the therapy runs as mask on/off pairs, pressure
- * (converted from hPa to cmH2O as the card parser does), the machine's leak
- * figure and the breath rate. There are no cpap_sessions and no session
+ * (converted from hPa to cmH2O as the card parser does), the breath rate, and
+ * the machine's leak figure in leak_raw_50/95/max: its unit is not
+ * confirmed, so the L/min columns (leak_50/95/max) stay NULL and nothing that
+ * labels or rates leak in L/min ever reads it. There are no cpap_sessions and no session
  * files, so nothing about it reaches the OSCAR or SleepHQ export, which read
  * session files only.
  *
