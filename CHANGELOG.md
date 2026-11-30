@@ -5,6 +5,32 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.5.2] - 2026-11-30
+
+### Fixed
+- **Large uploads work in the macOS app opened from Finder** (#144). Drogon
+  kept any request body over 64 KB (a card zip, an oximetry CSV) under
+  `./uploads/tmp/` in the working directory, which is `/` for an app opened
+  from Finder and is read-only: the app logged "Error 30 creating path
+  ./uploads/tmp/00/" 256 times at start, and a body over 64 KB arrived empty.
+  The folder is now `uploads/` in the data folder (`~/.hms-cpap/uploads`) on
+  every platform, or the OS temp folder when that cannot be written. The Linux
+  unit no longer leaves an `uploads/` folder in the home folder, nor Windows
+  in the install folder.
+- **An AirSense 11 pairing refused because the code came too late says so**
+  (#144). The machine stops waiting about 45 seconds after it shows its code
+  and then refuses even the right code with the same VerificationFailure
+  (-11005) as a wrong one. A refusal after that window now says "the code came
+  too late" instead of "refused the code", and every refusal logs how many
+  seconds after the code appeared it was typed. The hint under the code field
+  says 45 seconds.
+- **build_and_deploy.sh says why the web UI did not build** (#161). It checks
+  the tools first, and that Node.js is 20.19, 22.12 or later (Ubuntu 24.04's
+  own nodejs is 18, which the web UI's Angular refuses), and prints the end of
+  the failing step's log instead of only "no index.html". A failed step stops
+  the script; before, a failed cmake or make went on. The README lists the
+  Ubuntu 24.04 packages and how to get Node.js 22.
+
 ## [7.5.1] - 2026-11-30
 
 ### Fixed
