@@ -373,6 +373,20 @@ struct AppConfig {
         std::string card = "both";
     } ds2_ble;
 
+    // A Löwenstein prisma read over its own Bluetooth by this host
+    // (SDD-085). Needs a Bluetooth build. Pairing is on the Devices page (the
+    // four-digit code on the machine's screen); the reader's own key and the
+    // bond's identity live in <data_dir>/prisma/prisma.json, never here.
+    // Live values while the blower runs; the after-night read follows the
+    // DreamStation 2's rule (SDD-064 D5a): daily at read_at or only when
+    // asked, plus another source's night end, never while therapy runs.
+    struct PrismaBle {
+        bool enabled = false;
+        std::string address;               // empty: the first prisma the scan finds
+        std::string read_mode = "daily";   // "daily" | "manual"
+        std::string read_at = "11:00";     // HH:MM, local, with "daily"
+    } prisma_ble;
+
     // The Sleep Bridge local stream (docs/SLEEP_BRIDGE_LOCAL_STREAM.md): a
     // bridge on the local network streams its card's sector writes to
     // ws://<this host>:<port>/sleepbridge/v1/device, and the card files are
@@ -929,6 +943,14 @@ struct AppConfig {
                 if (b.contains("card"))                 config.ds2_ble.card = b["card"];
             }
 
+            if (j.contains("prisma_ble")) {   // SDD-085
+                auto& b = j["prisma_ble"];
+                if (b.contains("enabled"))              config.prisma_ble.enabled = b["enabled"];
+                if (b.contains("address"))              config.prisma_ble.address = b["address"];
+                if (b.contains("read_mode"))            config.prisma_ble.read_mode = b["read_mode"];
+                if (b.contains("read_at"))              config.prisma_ble.read_at = b["read_at"];
+            }
+
             if (j.contains("sleep_bridge")) {
                 auto& sb = j["sleep_bridge"];
                 if (sb.contains("enabled")) config.sleep_bridge.enabled = sb["enabled"];
@@ -1114,6 +1136,11 @@ struct AppConfig {
             j["ds2_ble"]["read_at"] = ds2_ble.read_at;
             j["ds2_ble"]["card"] = ds2_ble.card;
 
+            j["prisma_ble"]["enabled"] = prisma_ble.enabled;
+            j["prisma_ble"]["address"] = prisma_ble.address;
+            j["prisma_ble"]["read_mode"] = prisma_ble.read_mode;
+            j["prisma_ble"]["read_at"] = prisma_ble.read_at;
+
             j["sleep_bridge"]["enabled"] = sleep_bridge.enabled;
             j["sleep_bridge"]["port"] = sleep_bridge.port;
             j["sleep_bridge"]["release_feed"] = sleep_bridge.release_feed;
@@ -1288,6 +1315,11 @@ struct AppConfig {
         j["ds2_ble"]["read_mode"] = ds2_ble.read_mode;
         j["ds2_ble"]["read_at"] = ds2_ble.read_at;
         j["ds2_ble"]["card"] = ds2_ble.card;
+
+        j["prisma_ble"]["enabled"] = prisma_ble.enabled;
+        j["prisma_ble"]["address"] = prisma_ble.address;
+        j["prisma_ble"]["read_mode"] = prisma_ble.read_mode;
+        j["prisma_ble"]["read_at"] = prisma_ble.read_at;
 
         // sleep_bridge was missing here although save() persists it.
         j["sleep_bridge"]["enabled"] = sleep_bridge.enabled;

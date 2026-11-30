@@ -174,6 +174,7 @@ void BurstCollectorService::initialize(AppConfig* cfg) {
     initO2Ring();
     initAirSense11();
     initDs2Ble();
+    initPrismaBle();
     setupMqttSubscriptions();
 
     if (cfg) snapshotConfig(last_config_);
@@ -681,8 +682,10 @@ void BurstCollectorService::ds2NightEnded(const std::string& source) {
     {
         std::lock_guard<std::mutex> lk(ds2_src_mtx_);
         ds2_ended_by_ = source;
+        prisma_ended_by_ = source;   // SDD-085 D2: the same event reads a prisma
     }
     ds2_night_ended_ = true;
+    prisma_night_ended_ = true;
 }
 
 std::vector<std::string> BurstCollectorService::ds2NightSources() const {
@@ -807,6 +810,99 @@ Ds2NightImport::Result BurstCollectorService::importDs2Nights() {
         data_publisher_->publishSessionCompleted();
     }
     return r;
+}
+
+// ── SDD-085: a Löwenstein prisma over this host's Bluetooth ─────────────────
+
+void BurstCollectorService::initPrismaBle() {
+    std::shared_ptr<PrismaBleReader> old;
+    {
+        std::lock_guard<std::mutex> lk(prisma_mtx_);
+        old.swap(prisma_reader_);
+        prisma_night_ended_ = false;
+        prisma_daily_checked_ = 0;
+        prisma_next_read_at_ = 0;
+    }
+    if (old) old->stop();   // lets go of its link before another reader takes it
+    old.reset();
+    if (!app_config_ || !app_config_->prisma_ble.enabled) return;
+#ifdef WITH_BLE
+    auto reader = std::make_shared<PrismaBleReader>(AppConfig::dataDir(), app_config_->prisma_ble.address);
+    reader->setNightListener([](const Json::Value& night) {
+        std::cout << "prisma Bluetooth: summary-only night " << night["sleep_day"].asString() << " ("
+                  << night["usage_hours"].asDouble() << " h of therapy)" << std::endl;
+    });
+    reader->start();
+    std::cout << "prisma Bluetooth: Enabled (live values while the blower runs; after the night "
+              << (ds2time::normaliseMode(app_config_->prisma_ble.read_mode) == "manual"
+                      ? std::string("read only when asked")
+                      : "read once a day at " + app_config_->prisma_ble.read_at)
+              << ", and when another source says a night ended; never while therapy runs"
+              << (reader->paired() ? "" : "; not paired yet: pair it from the Devices page") << ")" << std::endl;
+    std::lock_guard<std::mutex> lk(prisma_mtx_);
+    prisma_reader_ = std::move(reader);
+#else
+    std::cout << "prisma Bluetooth: prisma_ble is on, but this build has BLE disabled (BUILD_WITH_BLE=OFF)"
+              << std::endl;
+#endif
+}
+
+prismaapi::Trigger BurstCollectorService::prismaTrigger() const {
+    prismaapi::Trigger t;
+    t.sources = ds2NightSources();
+    if (app_config_) {
+        t.read_mode = ds2time::normaliseMode(app_config_->prisma_ble.read_mode);
+        t.read_at = ds2time::parseTimeOfDay(app_config_->prisma_ble.read_at) ? app_config_->prisma_ble.read_at
+                                                                              : ds2time::kDefaultReadAt;
+    }
+    t.next_read_at = t.read_mode == "daily" ? prisma_next_read_at_.load() : 0;
+    return t;
+}
+
+void BurstCollectorService::prismaDailyCheck(long long now) {
+    if (now - prisma_daily_checked_ < 30) return;
+    prisma_daily_checked_ = now;
+    auto reader = getPrismaReader();
+    if (!app_config_ || !reader) {
+        prisma_next_read_at_ = 0;
+        return;
+    }
+    const auto st = reader->store().load();
+    if (!st.paired || !reader->paired()) {
+        prisma_next_read_at_ = 0;
+        return;
+    }
+    ds2time::Input in;
+    in.now = now;
+    in.read_mode = app_config_->prisma_ble.read_mode;
+    in.read_at = app_config_->prisma_ble.read_at;
+    const auto live = liveState();
+    // Never while a mask is on: another source's, or the prisma's own therapy.
+    in.mask_on = (live && live->maskOn()) || reader->linkStatus().therapy == "therapy";
+    in.paired_at = st.paired->paired_at;
+    if (auto it = st.machines.find(st.paired->serial); it != st.machines.end())
+        in.last_attempt_at = it->second.last_attempt_at;
+    const auto d = ds2time::decide(in);
+    prisma_next_read_at_ = d.next_at;
+    if (d.due && !reader->readPending()) reader->requestRead("the owner's daily read at " + in.read_at);
+}
+
+void BurstCollectorService::prismaOnNightEnded() {
+    if (!prisma_night_ended_.exchange(false)) return;
+    std::string by;
+    {
+        std::lock_guard<std::mutex> lk(ds2_src_mtx_);
+        by = prisma_ended_by_;
+    }
+    auto reader = getPrismaReader();
+    if (!reader || !reader->paired()) return;
+    const auto live = liveState();
+    if (live && live->maskOn()) {
+        std::cout << "prisma Bluetooth: " << by << " said a night ended, but a mask is on: not reading" << std::endl;
+        return;
+    }
+    // The reader itself waits for the prisma's own therapy to be off.
+    if (!reader->readPending()) reader->requestRead("the night ended (" + by + ")");
 }
 
 // ── SDD-080: a DreamStation 2 card read through the user's OSCAR ───────────
@@ -1329,6 +1425,7 @@ void BurstCollectorService::stop() {
         worker_thread_.join();
     }
     joinDs2Thread();
+    if (auto p = getPrismaReader()) p->stop();   // SDD-085: its link goes with the service
 
     std::cout << "✅ BurstCollectorService stopped" << std::endl;
 }
@@ -5085,6 +5182,8 @@ void BurstCollectorService::runLoop() {
                 if (auto p = getAirSense11Pairing()) health::model().bluetoothPaired(p->paired());
             } else if (app_config_ && app_config_->ds2_ble.enabled) {
                 if (auto d = getDs2Reader()) health::model().bluetoothPaired(d->paired());
+            } else if (app_config_ && app_config_->prisma_ble.enabled) {   // SDD-085
+                if (auto p = getPrismaReader()) health::model().bluetoothPaired(p->paired());
             }
         } catch (...) {}
 
@@ -5240,6 +5339,10 @@ void BurstCollectorService::runLoop() {
             ds2DailyCheck(std::chrono::duration_cast<std::chrono::seconds>(
                               std::chrono::system_clock::now().time_since_epoch()).count());
             if (ds2_import_due_.exchange(false)) importDs2Nights();
+            // SDD-085 D2: the same rule asks the prisma reader for its read.
+            prismaOnNightEnded();
+            prismaDailyCheck(std::chrono::duration_cast<std::chrono::seconds>(
+                                 std::chrono::system_clock::now().time_since_epoch()).count());
             // SDD-080: OSCAR's read stored sessions; the newest is published.
             if (oscar_publish_due_.exchange(false)) publishOscarNight();
 
@@ -5554,6 +5657,8 @@ void BurstCollectorService::snapshotConfig(ConfigSnapshot& snap) {
     snap.airsense11_ble_live_stats = app_config_->airsense11_ble.live_stats;
     snap.ds2_ble_enabled = app_config_->ds2_ble.enabled;
     snap.ds2_ble_address = app_config_->ds2_ble.address;
+    snap.prisma_ble_enabled = app_config_->prisma_ble.enabled;
+    snap.prisma_ble_address = app_config_->prisma_ble.address;
 }
 
 void BurstCollectorService::saveAs11Machine() {
@@ -5912,6 +6017,12 @@ void BurstCollectorService::reloadConfig() {
     if (nc.ds2_ble_enabled != last_config_.ds2_ble_enabled ||
         nc.ds2_ble_address != last_config_.ds2_ble_address) {
         initDs2Ble();
+    }
+
+    // SDD-085: the same for the prisma reader (its link is let go first).
+    if (nc.prisma_ble_enabled != last_config_.prisma_ble_enabled ||
+        nc.prisma_ble_address != last_config_.prisma_ble_address) {
+        initPrismaBle();
     }
 
     last_config_ = nc;

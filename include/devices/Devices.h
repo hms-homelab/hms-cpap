@@ -3,7 +3,7 @@
 // GET /api/devices: every device this hms-cpap reads or talks to, in one
 // answer, so the Devices page makes one call per refresh (SDD-062 D8).
 //
-//   {"devices": [{"kind": "mule"|"sleepbridge"|"o2ring"|"garmin"|"ezshare"|"flashair"|"as11_ble"|"ds2_ble",
+//   {"devices": [{"kind": "mule"|"sleepbridge"|"o2ring"|"garmin"|"ezshare"|"flashair"|"as11_ble"|"ds2_ble"|"prisma_ble",
 //                 "id", "key", "name", "default_name", "own_name",
 //                 "present": "yes"|"no"|"unknown", "last_heard",
 //                 "recording": "yes"|"no"|"unknown", "recording_reason",
@@ -73,6 +73,13 @@ struct DeviceInputs {
     bool        ds2_enabled{false};
     std::string ds2_address;
     Json::Value ds2{Json::nullValue};
+
+    // SDD-085: a Löwenstein prisma over this host's Bluetooth (Settings) and
+    // its status (GET /api/prisma/ble/status). Its link is held while the
+    // machine is in reach, so "connected" is "here".
+    bool        prisma_enabled{false};
+    std::string prisma_address;
+    Json::Value prisma{Json::nullValue};
 
     // SDD-078: Garmin Connect as an oximetry source (Settings), and
     // GarminService::status(). An accessory, after the ring.

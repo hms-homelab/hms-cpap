@@ -65,6 +65,14 @@ public:
     ADD_METHOD_TO(CpapController::ds2Read,         "/api/ds2/ble/read",                drogon::Post);
     ADD_METHOD_TO(CpapController::ds2Forget,       "/api/ds2/ble/pairing",             drogon::Delete);
     ADD_METHOD_TO(CpapController::ds2ImportFrom,   "/api/ds2/ble/import-from",         drogon::Post);
+    // SDD-085: a Löwenstein prisma over this host's Bluetooth.
+    ADD_METHOD_TO(CpapController::prismaBleStatus,  "/api/prisma/ble/status",          drogon::Get);
+    ADD_METHOD_TO(CpapController::prismaPairStart,  "/api/prisma/ble/pair/start",      drogon::Post);
+    ADD_METHOD_TO(CpapController::prismaPairCode,   "/api/prisma/ble/pair/code",       drogon::Post);
+    ADD_METHOD_TO(CpapController::prismaPairCancel, "/api/prisma/ble/pair/cancel",     drogon::Post);
+    ADD_METHOD_TO(CpapController::prismaRead,       "/api/prisma/ble/read",            drogon::Post);
+    ADD_METHOD_TO(CpapController::prismaForget,     "/api/prisma/ble/pairing",         drogon::Delete);
+    ADD_METHOD_TO(CpapController::prismaLive,       "/api/prisma/live",                drogon::Get);
     ADD_METHOD_TO(CpapController::logs,          "/api/logs",                drogon::Get);
     // SDD-006 phase 2. All three refuse once setup_complete is true, so a
     // finished install does not expose database provisioning on the LAN forever.
@@ -232,6 +240,22 @@ public:
                    std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     void ds2ImportFrom(const drogon::HttpRequestPtr& req,
                        std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+
+    // SDD-085: a Löwenstein prisma read over this host's Bluetooth.
+    void prismaBleStatus(const drogon::HttpRequestPtr& req,
+                         std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void prismaPairStart(const drogon::HttpRequestPtr& req,
+                         std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void prismaPairCode(const drogon::HttpRequestPtr& req,
+                        std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void prismaPairCancel(const drogon::HttpRequestPtr& req,
+                          std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void prismaRead(const drogon::HttpRequestPtr& req,
+                    std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void prismaForget(const drogon::HttpRequestPtr& req,
+                      std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void prismaLive(const drogon::HttpRequestPtr& req,
+                    std::function<void(const drogon::HttpResponsePtr&)>&& cb);
 
     /// The live service, so the settings page acts on the running instance
     /// rather than only on the file (SDD-006 section 5).

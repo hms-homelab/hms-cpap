@@ -24,6 +24,7 @@
 #endif
 #include "web/As11PairingApi.h"
 #include "web/Ds2BleApi.h"
+#include "web/PrismaBleApi.h"
 #include "services/Ds2ReadTime.h"
 #include <drogon/MultiPart.h>
 #include <atomic>
@@ -563,6 +564,17 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
             config_->ds2_ble.read_mode = hms_cpap::ds2time::normaliseMode(b["read_mode"].asString());
         if (b.isMember("read_at") && hms_cpap::ds2time::parseTimeOfDay(b["read_at"].asString()))
             config_->ds2_ble.read_at = b["read_at"].asString();
+    }
+
+    if (j.isMember("prisma_ble")) {   // SDD-085
+        auto& b = j["prisma_ble"];
+        if (b.isMember("enabled")) config_->prisma_ble.enabled = b["enabled"].asBool();
+        if (b.isMember("address")) config_->prisma_ble.address = b["address"].asString();
+        // D2: the DreamStation 2's rule and its two settings.
+        if (b.isMember("read_mode"))
+            config_->prisma_ble.read_mode = hms_cpap::ds2time::normaliseMode(b["read_mode"].asString());
+        if (b.isMember("read_at") && hms_cpap::ds2time::parseTimeOfDay(b["read_at"].asString()))
+            config_->prisma_ble.read_at = b["read_at"].asString();
     }
 
     if (j.isMember("agent")) {
@@ -1464,6 +1476,68 @@ void CpapController::ds2Forget(const drogon::HttpRequestPtr&,
                                std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
     auto r = burst_service_ ? burst_service_->getDs2Reader() : nullptr;
     cb(ds2Resp(hms_cpap::ds2api::forget(r.get())));
+}
+
+// ── SDD-085: a Löwenstein prisma over this host's Bluetooth ──
+
+namespace {
+
+drogon::HttpResponsePtr prismaResp(const hms_cpap::prismaapi::Reply& r) {
+    auto resp = jsonResp(r.body);
+    resp->setStatusCode(static_cast<drogon::HttpStatusCode>(r.status));
+    return resp;
+}
+
+} // namespace
+
+void CpapController::prismaBleStatus(const drogon::HttpRequestPtr&,
+                                     std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    auto r = burst_service_ ? burst_service_->getPrismaReader() : nullptr;
+    const bool enabled = config_ && config_->prisma_ble.enabled;
+    const auto trigger = burst_service_ ? burst_service_->prismaTrigger() : hms_cpap::prismaapi::Trigger{};
+    cb(prismaResp(hms_cpap::prismaapi::status(r.get(), BurstCollectorService::ds2BleCompiled(), enabled, trigger)));
+}
+
+void CpapController::prismaPairStart(const drogon::HttpRequestPtr& req,
+                                     std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    auto r = burst_service_ ? burst_service_->getPrismaReader() : nullptr;
+    const bool enabled = config_ && config_->prisma_ble.enabled;
+    auto body = req->getJsonObject();
+    cb(prismaResp(hms_cpap::prismaapi::pairStart(r.get(), BurstCollectorService::ds2BleCompiled(), enabled,
+                                                 body ? *body : Json::Value())));
+}
+
+void CpapController::prismaPairCode(const drogon::HttpRequestPtr& req,
+                                    std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    auto r = burst_service_ ? burst_service_->getPrismaReader() : nullptr;
+    auto body = req->getJsonObject();
+    cb(prismaResp(hms_cpap::prismaapi::pairCode(r.get(), body ? *body : Json::Value())));
+}
+
+void CpapController::prismaPairCancel(const drogon::HttpRequestPtr&,
+                                      std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    auto r = burst_service_ ? burst_service_->getPrismaReader() : nullptr;
+    cb(prismaResp(hms_cpap::prismaapi::pairCancel(r.get())));
+}
+
+void CpapController::prismaRead(const drogon::HttpRequestPtr&,
+                                std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    auto r = burst_service_ ? burst_service_->getPrismaReader() : nullptr;
+    const bool enabled = config_ && config_->prisma_ble.enabled;
+    cb(prismaResp(hms_cpap::prismaapi::read(r.get(), BurstCollectorService::ds2BleCompiled(), enabled)));
+}
+
+void CpapController::prismaForget(const drogon::HttpRequestPtr&,
+                                  std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    auto r = burst_service_ ? burst_service_->getPrismaReader() : nullptr;
+    cb(prismaResp(hms_cpap::prismaapi::forget(r.get())));
+}
+
+void CpapController::prismaLive(const drogon::HttpRequestPtr&,
+                                std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    auto r = burst_service_ ? burst_service_->getPrismaReader() : nullptr;
+    const bool enabled = config_ && config_->prisma_ble.enabled;
+    cb(jsonResp(hms_cpap::prismaapi::live(r.get(), enabled)));
 }
 
 void CpapController::myairCompare(const drogon::HttpRequestPtr& req,

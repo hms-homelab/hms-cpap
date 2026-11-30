@@ -15,6 +15,7 @@ constexpr size_t kCommandsShown = 10;
 int kindRank(const std::string& kind) {
     if (kind == "as11_ble")  return 0;
     if (kind == "ds2_ble")   return 1;
+    if (kind == "prisma_ble") return 1;   // SDD-085
     if (kind == "mule")      return 2;
     if (kind == "sleepbridge") return 3;
     if (kind == "ezshare")   return 4;
@@ -90,7 +91,7 @@ void trimCommands(Json::Value& detail) {
 
 bool knownKind(const std::string& kind) {
     return kind == "mule" || kind == "sleepbridge" || kind == "o2ring" || kind == "ezshare" || kind == "flashair" ||
-           kind == "as11_ble" || kind == "ds2_ble" || kind == "garmin";
+           kind == "as11_ble" || kind == "ds2_ble" || kind == "prisma_ble" || kind == "garmin";
 }
 
 bool forgettableKind(const std::string& kind) { return kind == "mule" || kind == "sleepbridge"; }
@@ -300,6 +301,36 @@ Json::Value buildDevices(const DeviceInputs& in, DevicesStore& store) {
             // Read after the night only: the machine's recording is never seen from here.
             d["recording"] = "unknown";
             d["recording_reason"] = "read after the night, never during it";
+        }
+        d["detail"] = detail;
+        list.push_back(d);
+    }
+
+    // ── SDD-085: a Löwenstein prisma over this host's own Bluetooth ──
+    if (in.prisma_enabled) {
+        Json::Value d = entry("prisma_ble", in.prisma_address.empty() ? "prisma" : in.prisma_address, "prisma");
+        Json::Value detail = in.prisma.isObject() ? in.prisma : Json::Value(Json::objectValue);
+        detail["address"] = in.prisma_address;
+        if (!in.ble_compiled) {
+            detail["not_compiled"] = true;
+        } else {
+            const Json::Value& link = detail["link"];
+            const std::string state = link.isObject() ? link["state"].asString() : "";
+            const long long heard = link.isObject() ? link.get("last_heard", 0).asInt64() : 0;
+            // The link is held while the machine is in reach: connected is here.
+            if (state == "connected") d["present"] = "yes";
+            else if (state == "away" || state == "pair_again") d["present"] = "no";
+            d["last_heard"] = static_cast<Json::Int64>(heard);
+            const Json::Value& m = detail["machine"];
+            if (m.isObject() && !m["firmware"].asString().empty()) d["version"] = m["firmware"].asString();
+            if (state == "connected") {
+                const std::string therapy = link["therapy"].asString();
+                d["recording"] = therapy == "therapy" ? "yes" : therapy == "idle" ? "no" : "unknown";
+                d["recording_reason"] = therapy == "therapy" ? "the machine is in therapy" : "";
+            } else {
+                d["recording"] = "unknown";
+                d["recording_reason"] = "";
+            }
         }
         d["detail"] = detail;
         list.push_back(d);

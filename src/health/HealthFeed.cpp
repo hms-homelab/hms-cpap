@@ -223,6 +223,7 @@ std::vector<DeviceSpec> configuredDevices(const AppConfig& c, bool bluetooth_com
                        c.airsense11_ble.paired_serial.empty() ? std::string("as11_ble") : c.airsense11_ble.paired_serial,
                        !bluetooth_compiled});
     if (c.ds2_ble.enabled) out.push_back({"ds2_ble", "ds2_ble", !bluetooth_compiled});
+    if (c.prisma_ble.enabled) out.push_back({"prisma_ble", "prisma_ble", !bluetooth_compiled});   // SDD-085
     if (c.garmin.enabled) out.push_back({"garmin", "garmin", false});
     return out;
 }

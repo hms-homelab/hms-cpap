@@ -38,6 +38,8 @@ list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/QueryService.cpp")
 list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/As11PairingApi.cpp")
 # SDD-064: the DreamStation 2 endpoints' answers, the same way.
 list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/Ds2BleApi.cpp")
+# SDD-085: the prisma endpoints' answers, the same way.
+list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/PrismaBleApi.cpp")
 # SDD-074: the clock setting's answers, the same way.
 list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/ClockApi.cpp")
 list(FILTER PROJECT_SOURCES EXCLUDE REGEX ".*/cli/.*\\.cpp$")
@@ -184,6 +186,14 @@ set(TEST_SOURCES
     clients/test_As11PairedMachine.cpp
     clients/test_Ds2BleReader.cpp
     clients/test_Ds2CaptureReplay.cpp
+    # SDD-085: a Löwenstein prisma over Bluetooth (a synthetic machine; the
+    # capture replay runs only when HMS_PRISMA_REPLAY names a capture).
+    clients/test_PrismaProtocol.cpp
+    clients/test_PrismaSession.cpp
+    clients/test_PrismaBleReader.cpp
+    clients/test_PrismaCaptureReplay.cpp
+    services/test_PrismaNight.cpp
+    web/test_PrismaBleApi.cpp
     utils/test_KeepAwake.cpp
     clients/test_OxyIIProtocol.cpp
     clients/test_As11Protocol.cpp
