@@ -346,7 +346,9 @@ Json::Value QueryService::getSessions(int limit, int offset) {
             " / NULLIF(SUM(CASE WHEN m.avg_heart_rate > 0 THEN s.duration_seconds END), 0),"
             " AVG(NULLIF(m.avg_heart_rate, 0)), MAX(ox.hr))", 0, dt_) + " as avg_heart_rate,"
         " SUM(CASE WHEN s.session_end IS NULL THEN 1 ELSE 0 END) as has_live,"
-        " 0 as oximetry_only"
+        " 0 as oximetry_only,"
+        // SDD-085: which summary-only source a row is; NULL for a night with sessions.
+        " NULL as night_source"
         " FROM cpap_sessions s"
         " LEFT JOIN cpap_session_metrics m ON m.session_id = s.id"
         // The ring's night, one row per sleep day: its sessions' averages
@@ -411,7 +413,8 @@ Json::Value QueryService::getSessions(int limit, int offset) {
         " " + sql::round("AVG(NULLIF(o.avg_spo2, 0))", 1, dt_) + " as avg_spo2,"
         " " + sql::round("AVG(NULLIF(o.avg_hr, 0))", 0, dt_) + " as avg_heart_rate,"
         " 0 as has_live,"
-        " 1 as oximetry_only"
+        " 1 as oximetry_only,"
+        " NULL as night_source"
         " FROM oximetry_sessions o"
         // A live stand-in beside the ring's own file would add its hours to
         // the night's duration a second time.
@@ -419,20 +422,53 @@ Json::Value QueryService::getSessions(int limit, int offset) {
         " AND " + sql::sleepDay("o.start_time", dt_) + " NOT IN ("
         "SELECT DISTINCT " + sql::sleepDay("s2.session_start", dt_) +
         " FROM cpap_sessions s2 WHERE s2.device_id = " + sql::param(3, dt_) + ")"
+        // SDD-085: a prisma summary-only night is that night's row.
+        " AND " + sql::sleepDay("o.start_time", dt_) + " NOT IN ("
+        "SELECT p.record_date FROM cpap_daily_summary p WHERE p.device_id = " + sql::param(4, dt_) +
+        " AND p.index_source = 'prisma_ble')"
         " GROUP BY " + sql::sleepDay("o.start_time", dt_);
+
+    // SDD-085 D4: a night read over a prisma's Bluetooth has no sessions,
+    // only its daily row, so it gets an arm of its own: usage, no index of any
+    // kind (NULL, never 0) and no events, marked by night_source. A night the
+    // card's sessions reached is the CPAP arm's, never this one's.
+    std::string prisma_arm =
+        "SELECT d.record_date as sleep_day,"
+        " NULL as session_start,"
+        " NULL as session_end,"
+        " " + sql::round("d.duration_minutes * 60.0", 0, dt_) + " as duration_seconds,"
+        " " + sql::round("d.duration_minutes / 60.0", 2, dt_) + " as duration_hours,"
+        " NULL as ahi,"
+        " 'ungraded' as index_kind,"
+        " NULL as total_events,"
+        " NULL as obstructive_apneas,"
+        " NULL as central_apneas,"
+        " NULL as hypopneas,"
+        " NULL as reras,"
+        " NULL as avg_spo2,"
+        " NULL as avg_heart_rate,"
+        " 0 as has_live,"
+        " 0 as oximetry_only,"
+        " 'prisma_ble' as night_source"
+        " FROM cpap_daily_summary d"
+        " WHERE d.device_id = " + sql::param(5, dt_) +
+        " AND d.index_source = 'prisma_ble'"
+        " AND d.record_date NOT IN ("
+        "SELECT DISTINCT " + sql::sleepDay("s3.session_start", dt_) +
+        " FROM cpap_sessions s3 WHERE s3.device_id = " + sql::param(6, dt_) + ")";
 
     // UNION ALL rather than a join: the arms are disjoint by construction, and
     // pagination has to apply to the combined set or the frontend's
     // offset-by-rows-loaded "load more" walks past nights.
     const auto archive = archive_chart::load(AppConfig::dataDir(), device_id_);
     const bool archive_enabled = archive["nights"].isObject() && !archive["nights"].empty();
-    std::string q = cpap_arm + " UNION ALL " + oxi_arm +
+    std::string q = cpap_arm + " UNION ALL " + oxi_arm + " UNION ALL " + prisma_arm +
         " ORDER BY sleep_day DESC"
         " LIMIT " + std::to_string(archive_enabled ? limit + offset + static_cast<int>(archive["nights"].size()) : limit) +
         " OFFSET " + std::to_string(archive_enabled ? 0 : offset);
 
     // In the order the placeholders appear: MySQL and SQLite bind "?" by position.
-    Json::Value rows = query(q, {kOximetryDeviceId, device_id_, device_id_});
+    Json::Value rows = query(q, {kOximetryDeviceId, device_id_, device_id_, device_id_, device_id_, device_id_});
     // SDD-074 decision 2: what the page adds to show a night on this
     // computer's clock (0 on the machine's).
     for (auto& row : rows)
@@ -537,6 +573,37 @@ Json::Value QueryService::getSessionDetail(const std::string& date) {
         " ORDER BY s.session_start";
 
     auto sessions = query(q_sessions, {device_id_, date});
+
+    // SDD-085 D4: a night that is only a prisma's Bluetooth summary answers
+    // with that summary as its one row: usage and the machine's figures, no
+    // index (NULL), no events, and night_source saying what it is.
+    if (sessions.empty()) {
+        const auto p = query(
+            "SELECT record_date as sleep_day,"
+            " " + sql::round("duration_minutes * 60.0", 0, dt_) + " as duration_seconds,"
+            " " + sql::round("duration_minutes / 60.0", 2, dt_) + " as duration_hours,"
+            " mask_press_50, mask_press_95, mask_press_max, leak_50, leak_95, leak_max, resp_rate_50,"
+            " mask_events"
+            " FROM cpap_daily_summary WHERE device_id = " + sql::param(1, dt_) +
+            " AND record_date = " + sql::castDate(2, dt_) + " AND index_source = 'prisma_ble'",
+            {device_id_, date});
+        if (!p.empty()) {
+            Json::Value row = p[0];
+            row["session_start"] = Json::nullValue;
+            row["session_end"] = Json::nullValue;
+            row["ahi"] = Json::nullValue;
+            row["index_kind"] = "ungraded";
+            row["total_events"] = Json::nullValue;
+            row["night_source"] = "prisma_ble";
+            row["summary_only"] = true;
+            row["events"] = Json::Value(Json::arrayValue);
+            row["night_state"] = "complete";
+            row["clock_shift_s"] = 0;
+            Json::Value out(Json::arrayValue);
+            out.append(row);
+            return out;
+        }
+    }
 
     // For each session, fetch its events
     Json::Value result(Json::arrayValue);

@@ -613,15 +613,17 @@ std::optional<NightFacts> loadDailyOnlyNight(IDatabase& db, const std::string& d
     const auto str = db.executeQuery(
         "SELECT duration_minutes, ahi, hi, oai, cai, uai, rin, leak_50, leak_95,"
         " mask_press_50, mask_press_95, therapy_press_50, therapy_press_95, mode, family,"
-        " COALESCE(index_kind, 'ahi') AS index_kind, mask_events"
+        " COALESCE(index_kind, 'ahi') AS index_kind, mask_events, index_source"
         " FROM cpap_daily_summary WHERE device_id = " + sql::param(1, t) +
             " AND record_date = " + sql::castDate(2, t),
         {device_id, sleep_day});
     if (!str.empty() && numberOf(str[0], "duration_minutes").value_or(0) > 0) {
         const auto& r = str[0];
-        f.daily_only = "str";
+        // SDD-085: a prisma's Bluetooth summary is not the card's record.
+        const bool prisma = r.get("index_source", "").asString() == "prisma_ble";
+        f.daily_only = prisma ? "prisma_ble" : "str";
         setUsage(*numberOf(r, "duration_minutes"));
-        f.graded = r.get("index_kind", "ahi").asString() != "ungraded";
+        f.graded = !prisma && r.get("index_kind", "ahi").asString() != "ungraded";
         f.index = round2(present(numberOf(r, "ahi"), true).value_or(0));
         if (f.graded) {
             NightDailyIndices ix;
@@ -683,8 +685,11 @@ std::optional<NightFacts> loadDailyOnlyNight(IDatabase& db, const std::string& d
 std::string renderDailyOnly(const NightFacts& n) {
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(2);
+    const bool prisma = n.daily_only == "prisma_ble";   // SDD-085
     oss << "Summary-only night: the daily figures "
-        << (n.daily_only == "myair" ? "ResMed myAir reports" : "the machine's daily record (STR.edf) holds")
+        << (n.daily_only == "myair" ? "ResMed myAir reports"
+            : prisma ? "a Loewenstein prisma sent over Bluetooth while it was connected"
+                     : "the machine's daily record (STR.edf) holds")
         << " for it. No session files were recorded for this night, so there is no "
            "breath-by-breath data, no event count by type and no pressure or leak curve.\n";
     if (n.usage_hours) {
@@ -716,6 +721,8 @@ std::string renderDailyOnly(const NightFacts& n) {
             }
             if (ix.rera) oss << "RERA index (not counted in the AHI): " << *ix.rera << " events/hour\n";
         }
+    } else if (prisma) {
+        oss << "AHI: not available -- no events come over the prisma's Bluetooth. Do not estimate one.\n";
     } else {
         oss << "AHI: not available for this machine -- it does not detect hypopneas, so no "
                "apnea-hypopnea index can be formed. Do not estimate one.\n";
@@ -723,8 +730,10 @@ std::string renderDailyOnly(const NightFacts& n) {
     }
     if (n.leak_p95 || n.leak_p50) {
         oss << "Leak:";
-        if (n.leak_p95) oss << " 95th=" << *n.leak_p95 << " L/min";
-        if (n.leak_p50) oss << (n.leak_p95 ? ", " : " ") << "median=" << *n.leak_p50 << " L/min";
+        // SDD-085: the prisma's leak figure has no confirmed unit.
+        const char* unit = prisma ? " (the machine's figure, unit not confirmed)" : " L/min";
+        if (n.leak_p95) oss << " 95th=" << *n.leak_p95 << unit;
+        if (n.leak_p50) oss << (n.leak_p95 ? ", " : " ") << "median=" << *n.leak_p50 << unit;
         oss << "\n";
     }
     if (n.pressure_p95 || n.pressure_avg) {

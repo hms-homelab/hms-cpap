@@ -40,6 +40,7 @@
 #include "services/RemovedNights.h"
 #include "services/SetupService.h"
 #include "services/Ds2ReadTime.h"
+#include "services/PrismaNightImport.h"
 #include "services/SefamCardMirror.h"
 #include "services/BmcCardMirror.h"
 #include "services/PhilipsCardMirror.h"
@@ -828,10 +829,13 @@ void BurstCollectorService::initPrismaBle() {
     if (!app_config_ || !app_config_->prisma_ble.enabled) return;
 #ifdef WITH_BLE
     auto reader = std::make_shared<PrismaBleReader>(AppConfig::dataDir(), app_config_->prisma_ble.address);
-    reader->setNightListener([](const Json::Value& night) {
+    reader->setNightListener([this](const Json::Value& night) {
         std::cout << "prisma Bluetooth: summary-only night " << night["sleep_day"].asString() << " ("
                   << night["usage_hours"].asDouble() << " h of therapy)" << std::endl;
+        prisma_import_due_ = true;   // into the night list, on the worker
     });
+    // Nights written before hms-cpap stopped go into the night list too.
+    prisma_import_due_ = true;
     reader->start();
     std::cout << "prisma Bluetooth: Enabled (live values while the blower runs; after the night "
               << (ds2time::normaliseMode(app_config_->prisma_ble.read_mode) == "manual"
@@ -885,6 +889,21 @@ void BurstCollectorService::prismaDailyCheck(long long now) {
     const auto d = ds2time::decide(in);
     prisma_next_read_at_ = d.next_at;
     if (d.due && !reader->readPending()) reader->requestRead("the owner's daily read at " + in.read_at);
+}
+
+void BurstCollectorService::importPrismaNights() {
+    auto reader = getPrismaReader();
+    if (!reader || !db_service_) return;
+    try {
+        const auto r = prisma_import::importAll(*db_service_, device_id_, reader->store(),
+                                                removedNightSet(*db_service_, device_id_));
+        if (r.imported + r.updated + r.failed > 0)
+            std::cout << "prisma Bluetooth: night list: " << r.imported << " summary-only night(s) added, "
+                      << r.updated << " updated, " << r.skipped << " left to another source, " << r.failed
+                      << " failed" << std::endl;
+    } catch (const std::exception& e) {
+        std::cerr << "prisma Bluetooth: night list import failed (non-fatal): " << e.what() << std::endl;
+    }
 }
 
 void BurstCollectorService::prismaOnNightEnded() {
@@ -5341,6 +5360,7 @@ void BurstCollectorService::runLoop() {
             if (ds2_import_due_.exchange(false)) importDs2Nights();
             // SDD-085 D2: the same rule asks the prisma reader for its read.
             prismaOnNightEnded();
+            if (prisma_import_due_.exchange(false)) importPrismaNights();
             prismaDailyCheck(std::chrono::duration_cast<std::chrono::seconds>(
                                  std::chrono::system_clock::now().time_since_epoch()).count());
             // SDD-080: OSCAR's read stored sessions; the newest is published.

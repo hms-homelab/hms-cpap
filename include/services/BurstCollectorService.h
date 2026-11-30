@@ -829,6 +829,9 @@ private:
     std::string prisma_ended_by_;   // under ds2_src_mtx_
     long long prisma_daily_checked_ = 0;
     std::atomic<long long> prisma_next_read_at_{0};
+    /// SDD-085 section 8: summary-only nights to write into the night list.
+    std::atomic<bool> prisma_import_due_{false};
+    void importPrismaNights();
     void initPrismaBle();
     /// On the worker: another source said a night ended; read unless a mask is on.
     void prismaOnNightEnded();
