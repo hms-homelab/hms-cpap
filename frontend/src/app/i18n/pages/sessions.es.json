@@ -18,6 +18,9 @@
       "actions": "Acciones"
     },
     "badge": {
+      "summaryOnly": "Solo resumen",
+      "summaryOnlyTitle": "Leída por el Bluetooth del prisma: uso, presión, fuga y frecuencia respiratoria. Sin IAH, sin eventos, sin curvas. La tarjeta SD sigue siendo la noche completa.",
+      "noAhi": "Sin IAH por Bluetooth",
       "oxiOnly": "Solo O2",
       "oxiOnlyTitle": "Solo hay registro del anillo de O2; no se registró ninguna sesión de CPAP esta noche.",
       "live": "EN VIVO",

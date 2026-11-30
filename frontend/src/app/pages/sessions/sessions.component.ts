@@ -1,4 +1,4 @@
-import { isGradable, indexLabelKey } from '../../utils/index-kind';
+import { isGradable, indexLabelKey, isSummaryOnlyNight } from '../../utils/index-kind';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
@@ -201,6 +201,11 @@ export class SessionsComponent implements OnInit, OnDestroy {
     return +s.oximetry_only > 0 || s.oximetry_only === true || s.oximetry_only === 't';
   }
 
+  /** SDD-085 D4: a prisma's Bluetooth summary: usage only here, no AHI, no events. */
+  isSummaryOnly(s: any): boolean {
+    return isSummaryOnlyNight(s);
+  }
+
   /** SDD-079: AHI, like the rest of the index group, renders at two decimals. */
   /// SDD-024: exposed to the template so each ROW answers for itself. A user
   /// who changed machines has both kinds in one list.
@@ -215,11 +220,11 @@ export class SessionsComponent implements OnInit, OnDestroy {
    * the first ungraded night may arrive several pages in.
    */
   get hasUngraded(): boolean {
-    return this.sessions.some(s => !isGradable(s));
+    return this.sessions.some(s => !isGradable(s) && !isSummaryOnlyNight(s));
   }
 
   fmtAhi(s: any): string {
-    if (this.isOximetryOnly(s)) return '-';
+    if (this.isOximetryOnly(s) || this.isSummaryOnly(s)) return '-';
     return formatIndex(s.ahi);
   }
 

@@ -452,6 +452,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
         sessionActive: !!this.liveSession,
         mode: this.modeName,
         usageTargetHours: this.usageTarget,
+        summaryOnly: d.latest_night.index_source === 'prisma_ble',   // SDD-085 D4
       };
 
       // The newest session, for its event count. SDD-026: the AHI and the

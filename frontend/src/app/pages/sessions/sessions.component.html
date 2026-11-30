@@ -52,10 +52,13 @@
           <span *ngIf="s.archive_only" class="o2-badge">Stored Bluetooth</span>
           <span *ngIf="isOximetryOnly(s)" class="o2-badge"
                 [title]="'sessions.badge.oxiOnlyTitle' | translate">{{ 'sessions.badge.oxiOnly' | translate }}</span>
-          <span *ngIf="!isOximetryOnly(s) && isLive(s)" class="live-badge">{{ 'sessions.badge.live' | translate }}</span>
-          <span *ngIf="!isOximetryOnly(s) && !isLive(s) && isPartial(s)" class="partial-badge"
+          <!-- SDD-085 D4: a prisma night read over Bluetooth, never card data. -->
+          <span *ngIf="isSummaryOnly(s)" class="o2-badge"
+                [title]="'sessions.badge.summaryOnlyTitle' | translate">{{ 'sessions.badge.summaryOnly' | translate }}</span>
+          <span *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s) && isLive(s)" class="live-badge">{{ 'sessions.badge.live' | translate }}</span>
+          <span *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s) && !isLive(s) && isPartial(s)" class="partial-badge"
                 [title]="'sessions.badge.partialTitle' | translate">{{ 'sessions.badge.partial' | translate }}</span>
-          <span *ngIf="!isOximetryOnly(s) && !isLive(s) && !isPartial(s)" class="done-badge">{{ 'sessions.badge.done' | translate }}</span>
+          <span *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s) && !isLive(s) && !isPartial(s)" class="done-badge">{{ 'sessions.badge.done' | translate }}</span>
         </td>
         <td>{{ fmtDuration(s.duration_hours) }}</td>
         <!-- SDD-024: the severity colour is withheld for an apnea-only index.
@@ -63,8 +66,8 @@
              >5 would assert exactly the comparison that is invalid. The cell
              says which index it is instead. -->
         <td [class.elevated]="isGradable(s) && +s.ahi > 5"
-            [title]="(indexLabelKey(s) | translate)">
-          {{ fmtAhi(s) }}<span class="index-kind-mark" *ngIf="!isGradable(s)">*</span>
+            [title]="(isSummaryOnly(s) ? 'sessions.badge.noAhi' : indexLabelKey(s)) | translate">
+          {{ fmtAhi(s) }}<span class="index-kind-mark" *ngIf="!isGradable(s) && !isSummaryOnly(s)">*</span>
         </td>
         <td>{{ s.total_events || '-' }}</td>
         <!-- SDD-024: the per-TYPE columns, for a machine that does not type its
@@ -72,7 +75,7 @@
              is indistinguishable from a night that genuinely had none -- on a
              Sefam that reads as "no hypopneas" for a channel the machine has
              never had. Not measured is a dash, and the tooltip says so. -->
-        <ng-container *ngIf="isGradable(s); else unclassifiedCells">
+        <ng-container *ngIf="isGradable(s) || isSummaryOnly(s); else unclassifiedCells">
           <td>{{ s.obstructive_apneas || '-' }}</td>
           <td>{{ s.central_apneas || '-' }}</td>
           <td>{{ s.hypopneas || '-' }}</td>
@@ -103,13 +106,13 @@
                 <i class="fa-solid fa-flag-checkered"></i>
                 {{ actionInProgress[s.sleep_day || sleepDay(s.session_start)] ? '...' : ('sessions.actions.forceDone' | translate) }}
               </button>
-              <button *ngIf="!isOximetryOnly(s)"
+              <button *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s)"
                 [disabled]="actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_sum']"
                 (click)="generateSummary($event, s)">
                 <i class="fa-solid fa-brain"></i>
                 {{ actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_sum'] ? '...' : ('sessions.actions.aiSummary' | translate) }}
               </button>
-              <button *ngIf="!isOximetryOnly(s)"
+              <button *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s)"
                 [disabled]="actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_rep']"
                 (click)="reparse($event, s)">
                 <i class="fa-solid fa-rotate"></i>
@@ -120,13 +123,13 @@
                 <i class="fa-solid fa-heart-pulse"></i>
                 {{ actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_oxi'] ? '...' : ('sessions.actions.fetchOxi' | translate) }}
               </button>
-              <button *ngIf="!isOximetryOnly(s)"
+              <button *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s)"
                 [disabled]="actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_pdf']"
                 (click)="downloadDayPdf($event, s)">
                 <i class="fa-solid fa-file-pdf"></i>
                 {{ (actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_pdf'] ? 'sessions.actions.generating' : 'sessions.actions.dayPdf') | translate }}
               </button>
-              <button *ngIf="sleephqEnabled && !isOximetryOnly(s)"
+              <button *ngIf="sleephqEnabled && !isOximetryOnly(s) && !isSummaryOnly(s)"
                 [disabled]="actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_shq']"
                 (click)="uploadToSleepHq($event, s)">
                 <i class="fa-solid fa-cloud-arrow-up"></i>

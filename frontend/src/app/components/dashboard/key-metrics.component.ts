@@ -16,6 +16,8 @@ export interface KeyMetricsData {
   mode: string;
   /** Settings' usage target, hours (4 when unset): "Xh+ target met". */
   usageTargetHours?: number;
+  /** SDD-085: the night is a prisma's Bluetooth summary: no AHI, no events. */
+  summaryOnly?: boolean;
 }
 
 @Component({
@@ -35,9 +37,13 @@ export interface KeyMetricsData {
           </div>
           <div class="mu-content">
             <div class="mu-primary">{{ indexTitleKey | translate }}</div>
-            <div class="mu-secondary">
+            <div class="mu-secondary" *ngIf="!data.summaryOnly">
               <span class="mu-value">{{ fmtIndex(data.ahi) }}</span>
               <span class="mu-assess">{{ ahiLabel }}</span>
+            </div>
+            <div class="mu-secondary" *ngIf="data.summaryOnly">
+              <span class="mu-value">-</span>
+              <span class="mu-assess">{{ 'dashboard.keyMetrics.summaryOnly' | translate }}</span>
             </div>
           </div>
         </div>
@@ -62,13 +68,14 @@ export interface KeyMetricsData {
           <div class="mu-content">
             <div class="mu-primary">{{ 'dashboard.keyMetrics.maskLeak' | translate }}</div>
             <div class="mu-secondary">
-              <span class="mu-value">{{ data.leakP95.toFixed(1) }} L/min</span>
+              <!-- SDD-085: a prisma's Bluetooth leak figure has no confirmed unit. -->
+              <span class="mu-value">{{ data.leakP95.toFixed(1) }}{{ data.summaryOnly ? '' : ' L/min' }}</span>
               <span class="mu-assess">{{ leakLabel }}</span>
             </div>
           </div>
         </div>
 
-        <div class="mu-card" *ngIf="data">
+        <div class="mu-card" *ngIf="data && !data.summaryOnly">
           <div class="mu-icon" [style.background]="eventsColor + '22'" [style.color]="eventsColor">
             <i class="fa-solid fa-triangle-exclamation"></i>
           </div>
@@ -141,6 +148,7 @@ export class KeyMetricsComponent {
   /// The label above the number. An apnea-only index is not an AHI and must not
   /// be presented as one.
   get indexTitleKey(): string {
+    if (this.data?.summaryOnly) return 'dashboard.keyMetrics.ahiScore';
     return this.gradable ? 'dashboard.keyMetrics.ahiScore' : 'metric.apneaIndex';
   }
 
@@ -171,11 +179,13 @@ export class KeyMetricsComponent {
     return usageColorFor(this.data.usageHours, this.usageTarget);
   }
   get leakColor(): string {
-    if (!this.data) return '#888';
+    // SDD-085: the prisma's Bluetooth leak figure has no confirmed unit, so
+    // the L/min bands are not applied to it.
+    if (!this.data || this.data.summaryOnly) return '#888';
     return this.data.leakP95 < 10 ? '#4ade80' : this.data.leakP95 < 24 ? '#fb923c' : '#ef4444';
   }
   get leakLabel(): string {
-    if (!this.data) return '';
+    if (!this.data || this.data.summaryOnly) return '';
     if (this.data.leakP95 < 10) return this.t.instant('dashboard.keyMetrics.leakExcellent');
     if (this.data.leakP95 < 24) return this.t.instant('dashboard.keyMetrics.leakAcceptable');
     return this.t.instant('dashboard.keyMetrics.leakHigh');
