@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without wrapping a label, and the destructive buttons have the same border
   and weight as the rest, still in red. Thanks
   [rccoleman](https://github.com/rccoleman).
+- **`./hms_cpap` runs straight out of `hms-cpap-macos-arm64.zip`.** The
+  zip stored the binary without its executable bit, so the README's "unzip,
+  run" met "permission denied" until a `chmod +x`. The Raspberry Pi zip's
+  `apply-update.sh` gets its executable bit back too.
 
 ## [7.4.0] - 2026-11-29
 

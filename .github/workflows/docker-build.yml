@@ -1513,7 +1513,10 @@ jobs:
       - name: Create Linux armhf zip
         if: steps.download-armhf.outcome == 'success'
         run: |
-          chmod +x hms-cpap-linux-armhf/install.sh hms-cpap-linux-armhf/hms_cpap
+          # The artifact drops file modes: every executable again, as the
+          # armhf job set them (install.sh installs apply-update.sh 755 anyway).
+          chmod +x hms-cpap-linux-armhf/install.sh hms-cpap-linux-armhf/hms_cpap \
+            hms-cpap-linux-armhf/apply-update.sh
           zip -r hms-cpap-linux-armhf.zip hms-cpap-linux-armhf
 
       - name: Download Windows artifact
@@ -1561,6 +1564,10 @@ jobs:
         if: steps.download-macos.outcome == 'success'
         run: |
           cd macos-release
+          # The artifact drops file modes, so "unzip, run ./hms_cpap" met
+          # "permission denied" (7.3.5 and 7.4.0). The binary is the zip's one
+          # executable; its lib/ dylibs load by path and need no exec bit.
+          chmod +x hms_cpap
           zip -r ../hms-cpap-macos-arm64.zip .
 
       # SDD-041 §3.7: the one file the updater trusts. The release API gives
