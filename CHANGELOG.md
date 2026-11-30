@@ -5,6 +5,17 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.4.2] - 2026-11-30
+
+### Fixed
+- **Equipment and cleaning tasks added on the CpapDash website come down to
+  hms-cpap.** The cloud sync skipped every profile, item and cleaning task
+  that came back without a client_uuid, which is how a row made on the
+  website arrived, so it never showed here. Such a row is now matched by its CpapDash id, kept under a uuid
+  this install gives it, and that uuid goes back to CpapDash with the id on the
+  next push. When CpapDash sends its own uuid for a row bound to the same id,
+  the local row takes it, without counting as an edit.
+
 ## [7.4.1] - 2026-11-29
 
 ### Fixed
