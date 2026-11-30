@@ -25,6 +25,32 @@ constexpr const char* kSyncPath = "/equipment/v1/hms/sync";
 constexpr const char* kCleaningSyncPath = "/equipment/v1/hms/cleaning/sync";
 constexpr int kMaxPasses = 2;
 
+// Ticket 189: a server row with no client_uuid (a profile, item or cleaning
+// task made on the web before the cloud minted one) was skipped on pull, so it
+// never came down. The server id identifies it as well: the uuid this install
+// bound to that id is used, else a fresh one is minted and bound, and the next
+// push hands it to the server with the id. When the server sends a uuid that
+// differs from the one bound to its id, the binding moves to the server's and
+// `previous` names the old one, so the caller can move the local row too
+// (keeping its updated_at: bookkeeping, not an edit). Only a row with neither a
+// uuid nor an id comes back "", which cannot be matched.
+std::string resolveUuid(std::map<std::string, int>& bindings, const std::string& remote_uuid,
+                        int server_id, std::string& previous) {
+    previous.clear();
+    if (server_id <= 0) return remote_uuid;
+    std::string bound;
+    for (const auto& [u, id] : bindings)
+        if (id == server_id) { bound = u; break; }
+    std::string uuid = remote_uuid;
+    if (uuid.empty()) uuid = bound.empty() ? CpapDashSyncService::makeUuid() : bound;
+    if (!bound.empty() && bound != uuid) {
+        previous = bound;
+        bindings.erase(bound);
+    }
+    bindings[uuid] = server_id;
+    return uuid;
+}
+
 std::string trimTrailingSlash(std::string s) {
     while (!s.empty() && s.back() == '/') s.pop_back();
     return s;
@@ -465,11 +491,27 @@ bool CpapDashSyncService::exchange(const std::string& watermark, State& state, R
     if (resp.contains("profiles") && resp["profiles"].is_array()) {
         for (const auto& rp : resp["profiles"]) {
             if (!rp.is_object()) continue;
-            const std::string uuid = jstr(rp, "client_uuid");
+            const int server_id = jint(rp, "id", 0);
+            std::string previous;
+            const std::string uuid =
+                resolveUuid(state.profile_ids, jstr(rp, "client_uuid"), server_id, previous);
             if (uuid.empty()) continue;
 
-            const int server_id = jint(rp, "id", 0);
-            if (server_id > 0) state.profile_ids[uuid] = server_id;
+            // Adopt the server's uuid on the profile that held the old one.
+            if (!previous.empty()) {
+                auto old = local_profile_by_uuid.find(previous);
+                if (old != local_profile_by_uuid.end()) {
+                    IDatabase::EquipmentProfile adopted = old->second;
+                    adopted.client_uuid = uuid;
+                    if (db_->upsertEquipmentProfile(adopted, adopted.updated_at) > 0) {
+                        local_profile_by_uuid.erase(old);
+                        local_profile_by_uuid[uuid] = adopted;
+                        profile_uuid_to_local.erase(previous);
+                        profile_uuid_to_local[uuid] = adopted.id;
+                        local_profile_uuid[adopted.id] = uuid;
+                    }
+                }
+            }
 
             const bool rdel = jbool(rp, "deleted", false);
             const auto found = local_profile_by_uuid.find(uuid);
@@ -525,11 +567,28 @@ bool CpapDashSyncService::exchange(const std::string& watermark, State& state, R
     if (resp.contains("items") && resp["items"].is_array()) {
         for (const auto& ri : resp["items"]) {
             if (!ri.is_object()) continue;
-            const std::string uuid = jstr(ri, "client_uuid");
+            const int server_id = jint(ri, "id", 0);
+            std::string previous;
+            const std::string uuid =
+                resolveUuid(state.item_ids, jstr(ri, "client_uuid"), server_id, previous);
             if (uuid.empty()) continue;
 
-            const int server_id = jint(ri, "id", 0);
-            if (server_id > 0) state.item_ids[uuid] = server_id;
+            // Adopt the server's uuid on the item that held the old one.
+            if (!previous.empty()) {
+                auto old = local_item_by_uuid.find(previous);
+                if (old != local_item_by_uuid.end()) {
+                    auto full = db_->getEquipmentItem(old->second.id);
+                    if (full) {
+                        full->client_uuid = uuid;
+                        if (db_->upsertEquipmentItem(*full, old->second.updated_at) > 0) {
+                            RawItem moved = old->second;
+                            moved.client_uuid = uuid;
+                            local_item_by_uuid.erase(old);
+                            local_item_by_uuid[uuid] = moved;
+                        }
+                    }
+                }
+            }
 
             const bool rdel  = jbool(ri, "deleted", false);
             const auto found = local_item_by_uuid.find(uuid);
@@ -688,16 +747,29 @@ bool CpapDashSyncService::exchangeCleaning(State& state, Result& acc) {
     // comparing those as text is wrong.
     if (resp.contains("tasks") && resp["tasks"].is_array()) {
         for (const auto& rj : resp["tasks"]) {
-            const std::string uuid = rj.value("client_uuid", std::string{});
-            if (uuid.empty()) continue;   // nothing to bind it to locally
-
+            if (!rj.is_object()) continue;
+            // Ticket 189: a task made on the web came with no uuid and was
+            // skipped. Matched on the server id instead (resolveUuid).
             const int server_id = rj.value("id", 0);
-            if (server_id > 0) state.task_ids[uuid] = server_id;
+            std::string previous;
+            const std::string uuid = resolveUuid(
+                state.task_ids, rj.value("client_uuid", std::string{}), server_id, previous);
+            if (uuid.empty()) continue;   // neither a uuid nor an id
 
-            // Find the local row by uuid.
+            // Find the local row by uuid (the one bound before, when the
+            // server has just given it its own, which the row then adopts).
             std::optional<IDatabase::CleaningTask> local;
             for (const auto& t : db_->listCleaningTasks(0)) {
-                if (t.client_uuid == uuid) { local = t; break; }
+                if (t.client_uuid == uuid || (!previous.empty() && t.client_uuid == previous)) {
+                    local = t;
+                    break;
+                }
+            }
+            if (local && local->client_uuid != uuid) {
+                local->client_uuid = uuid;
+                if (db_->upsertCleaningTask(*local, local->updated_at) <= 0) continue;
+                local = db_->getCleaningTask(local->id);
+                if (!local) continue;
             }
 
             const long long remote_epoch =
@@ -735,7 +807,19 @@ bool CpapDashSyncService::exchangeCleaning(State& state, Result& acc) {
                 // reported; skip when we cannot resolve one, rather than guessing.
                 const std::string puuid = rj.value("profile_client_uuid", std::string{});
                 for (const auto& [lid, u] : profile_uuid) {
-                    if (u == puuid) { nt.profile_id = lid; break; }
+                    if (!puuid.empty() && u == puuid) { nt.profile_id = lid; break; }
+                }
+                // Ticket 189: a profile made on the web carried no uuid, so
+                // its tasks named none. Its server id maps through the
+                // binding the equipment pass made.
+                if (nt.profile_id <= 0) {
+                    const int sp = rj.value("profile_id", 0);
+                    for (const auto& [u, id] : state.profile_ids) {
+                        if (id != sp || sp <= 0) continue;
+                        for (const auto& [lid, lu] : profile_uuid)
+                            if (lu == u) { nt.profile_id = lid; break; }
+                        break;
+                    }
                 }
                 if (nt.profile_id <= 0) { ++acc.tasks_held_back; continue; }
 

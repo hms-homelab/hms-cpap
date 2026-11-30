@@ -23,7 +23,9 @@
 #include <nlohmann/json.hpp>
 
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -150,6 +152,16 @@ protected:
     std::string uuidOfItem(int id) {
         auto it = db_->getEquipmentItem(id);
         return it ? it->client_uuid : std::string{};
+    }
+
+    // The persisted sync state (client_uuid -> server id bindings), read the
+    // way the next run reads it: from the file.
+    json savedState() const {
+        std::ifstream f(state_path_);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        json j = json::parse(ss.str(), nullptr, false);
+        return j.is_discarded() ? json::object() : j;
     }
 };
 
@@ -948,5 +960,185 @@ TEST_F(CpapDashSync, TheUuidBackfillDoesNotRestampUpdatedAt) {
     EXPECT_FALSE(after->client_uuid.empty());
     EXPECT_EQ(after->updated_at, before)
         << "the backfill restamped updated_at and would now beat a newer cloud edit";
+}
+
+// ── ticket 189: a server row without a client_uuid ───────────────────────────
+//
+// Items made on the CpapDash web came down with an empty client_uuid and the
+// pull skipped them, so they never reached this install. They are matched on
+// the server id instead, and never dropped.
+
+namespace {
+json webProfile(int id, const std::string& uuid, const std::string& name) {
+    json p; p["id"] = id; p["client_uuid"] = uuid; p["name"] = name; p["active"] = true;
+    p["deleted"] = false; p["updated_at"] = "2026-11-29T10:00:00Z";
+    return p;
+}
+json webItem(int id, const std::string& uuid, const std::string& type, const std::string& brand,
+             int profile_id = 41, const std::string& updated = "2026-11-29T10:44:00Z") {
+    json i; i["id"] = id; i["client_uuid"] = uuid; i["profile_id"] = profile_id;
+    i["type_key"] = type; i["brand"] = brand; i["active"] = true; i["deleted"] = false;
+    i["updated_at"] = updated;
+    return i;
+}
+}  // namespace
+
+TEST_F(CpapDashSync, AServerItemWithNoUuidIsKeptUnderAMintedOneBoundToItsId) {
+    json resp = emptyResponse();
+    resp["profiles"].push_back(webProfile(41, "", "Web setup"));
+    resp["items"].push_back(webItem(215, "", "mask", "Dreamwear"));
+    resp["items"].push_back(webItem(217, "", "humidifier", "MEDICOLOR"));
+    resp["items"].push_back(webItem(218, "", "tubing", "ResMed"));
+    next_response_ = resp;
+
+    const auto r = svc_.syncNow();
+    ASSERT_TRUE(r.ok) << r.error;
+    EXPECT_EQ(r.applied_profiles, 1);
+    EXPECT_EQ(r.applied_items, 3);
+
+    const auto profiles = db_->listEquipmentProfiles(false);
+    ASSERT_EQ(profiles.size(), 1u);
+    EXPECT_EQ(profiles.at(0).name, "Web setup");
+    EXPECT_FALSE(profiles.at(0).client_uuid.empty());
+
+    const auto items = db_->listEquipmentItems(false);
+    ASSERT_EQ(items.size(), 3u);
+    const json st = savedState();
+    for (const auto& it : items) {
+        ASSERT_FALSE(it.client_uuid.empty());
+        EXPECT_EQ(it.profile_id, profiles.at(0).id) << "lands in the profile its server id maps to";
+        EXPECT_TRUE(st["item_ids"].contains(it.client_uuid))
+            << "the minted uuid is bound to the server id";
+    }
+    EXPECT_EQ(st["profile_ids"].value(profiles.at(0).client_uuid, 0), 41);
+}
+
+TEST_F(CpapDashSync, PulledAgainWithoutAUuidItUpdatesTheSameRow) {
+    json first = emptyResponse();
+    first["items"].push_back(webItem(217, "", "humidifier", "First"));
+    next_response_ = first;
+    ASSERT_TRUE(svc_.syncNow().ok);
+    const auto before = db_->listEquipmentItems(false);
+    ASSERT_EQ(before.size(), 1u);
+
+    json second = emptyResponse("2026-11-30T12:00:00Z");
+    second["items"].push_back(webItem(217, "", "humidifier", "Second", 41, "2026-11-30T11:00:00Z"));
+    next_response_ = second;
+    ASSERT_TRUE(svc_.syncNow().ok);
+
+    const auto after = db_->listEquipmentItems(false);
+    ASSERT_EQ(after.size(), 1u) << "a second pull of the same server row made a copy";
+    EXPECT_EQ(after.at(0).id, before.at(0).id);
+    EXPECT_EQ(after.at(0).client_uuid, before.at(0).client_uuid);
+    EXPECT_EQ(after.at(0).brand, "Second");
+}
+
+TEST_F(CpapDashSync, TheNextPushCarriesTheServerIdWithTheMintedUuid) {
+    json first = emptyResponse();
+    first["items"].push_back(webItem(215, "", "mask", "Dreamwear"));
+    next_response_ = first;
+    ASSERT_TRUE(svc_.syncNow().ok);
+    auto it = db_->listEquipmentItems(false).at(0);
+
+    it.brand = "Edited here";
+    ASSERT_GT(db_->upsertEquipmentItem(it, ""), 0);   // a local edit, stamped now
+    next_response_ = emptyResponse("2026-12-01T00:00:00Z");
+    ASSERT_TRUE(svc_.syncNow().ok);
+
+    const json* pushed = findByUuid(lastRequest()["items"], it.client_uuid);
+    ASSERT_NE(pushed, nullptr);
+    EXPECT_EQ(pushed->value("id", 0), 215)
+        << "without the id the server would insert a second copy";
+}
+
+TEST_F(CpapDashSync, TheServersUuidIsAdoptedOnTheRowBoundToItsId) {
+    json first = emptyResponse();
+    first["profiles"].push_back(webProfile(41, "", "Web setup"));
+    first["items"].push_back(webItem(217, "", "humidifier", "MEDICOLOR"));
+    next_response_ = first;
+    ASSERT_TRUE(svc_.syncNow().ok);
+    const auto item0 = db_->listEquipmentItems(false).at(0);
+    const auto prof0 = db_->listEquipmentProfiles(false).at(0);
+
+    // The cloud has since given both rows their own uuids. The stamps are
+    // older than local, so the fields stay; the uuids still move.
+    const std::string pu = "7d0f4a62-1c3b-4e8a-9f21-5b6c7d8e9f01";
+    const std::string iu = "0b7c3f1e-1d2a-4c55-9a77-2f1f0e9d8c6b";
+    json second = emptyResponse("2026-11-30T12:00:00Z");
+    json p = webProfile(41, pu, "Web setup"); p["updated_at"] = "2020-01-01T00:00:00Z";
+    second["profiles"].push_back(p);
+    second["items"].push_back(webItem(217, iu, "humidifier", "Old", 41, "2020-01-01T00:00:00Z"));
+    next_response_ = second;
+    ASSERT_TRUE(svc_.syncNow().ok);
+
+    const auto items = db_->listEquipmentItems(false);
+    ASSERT_EQ(items.size(), 1u);
+    EXPECT_EQ(items.at(0).id, item0.id);
+    EXPECT_EQ(items.at(0).client_uuid, iu);
+    EXPECT_EQ(items.at(0).brand, "MEDICOLOR") << "local was newer: only the uuid moves";
+    EXPECT_EQ(items.at(0).updated_at, item0.updated_at) << "adopting a uuid is not an edit";
+    const auto profiles = db_->listEquipmentProfiles(false);
+    ASSERT_EQ(profiles.size(), 1u);
+    EXPECT_EQ(profiles.at(0).id, prof0.id);
+    EXPECT_EQ(profiles.at(0).client_uuid, pu);
+
+    const json st = savedState();
+    EXPECT_EQ(st["item_ids"].value(iu, 0), 217);
+    EXPECT_FALSE(st["item_ids"].contains(item0.client_uuid)) << "the old binding was left behind";
+    EXPECT_EQ(st["profile_ids"].value(pu, 0), 41);
+}
+
+TEST_F(CpapDashSync, AWebCleaningTaskWithNoUuidInAWebProfileComesDownOnce) {
+    // The profile and the task were both made on the web: neither has a uuid,
+    // so the task names no profile_client_uuid, only the profile's server id.
+    json resp = emptyResponse();
+    resp["profiles"].push_back(webProfile(41, "", "Web setup"));
+    next_response_ = resp;
+    auto task = [](const std::string& uuid, const std::string& label, const std::string& at) {
+        return json{{"id", 77}, {"client_uuid", uuid}, {"profile_id", 41},
+                    {"profile_client_uuid", ""}, {"task_key", "humidifier_wash"},
+                    {"label", label}, {"interval_days", 7}, {"time_minutes", 510},
+                    {"start_date", "2026-11-29"}, {"enabled", true}, {"deleted", false},
+                    {"updated_at", at}};
+    };
+    cleaning_response_ = json{{"server_time", "2026-11-30T09:00:00Z"},
+                              {"tasks", json::array({task("", "Wash the tub", "2026-11-29T08:00:00Z")})}};
+    ASSERT_TRUE(svc_.syncNow().ok);
+
+    const auto profiles = db_->listEquipmentProfiles(false);
+    ASSERT_EQ(profiles.size(), 1u);
+    auto tasks = db_->listCleaningTasks(0);
+    ASSERT_EQ(tasks.size(), 1u) << "the web task was dropped";
+    EXPECT_EQ(tasks.at(0).profile_id, profiles.at(0).id);
+    EXPECT_FALSE(tasks.at(0).client_uuid.empty());
+    const std::string minted = tasks.at(0).client_uuid;
+    EXPECT_EQ(savedState()["task_ids"].value(minted, 0), 77);
+
+    // Pulled again, now with the server's own uuid and a newer edit: the same
+    // row takes both, and no second row appears.
+    const std::string su = "5a1e2b3c-4d5e-4f60-8a71-92b3c4d5e6f7";
+    next_response_ = emptyResponse("2026-11-30T10:00:00Z");
+    cleaning_response_ = json{{"server_time", "2026-11-30T10:00:00Z"},
+                              {"tasks", json::array({task(su, "Wash it", "2030-01-01T00:00:00Z")})}};
+    ASSERT_TRUE(svc_.syncNow().ok);
+    tasks = db_->listCleaningTasks(0);
+    ASSERT_EQ(tasks.size(), 1u);
+    EXPECT_EQ(tasks.at(0).client_uuid, su);
+    EXPECT_EQ(tasks.at(0).label, "Wash it");
+    EXPECT_EQ(savedState()["task_ids"].value(su, 0), 77);
+    EXPECT_FALSE(savedState()["task_ids"].contains(minted));
+}
+
+TEST_F(CpapDashSync, OnlyARowWithNeitherAUuidNorAnIdIsLeftOut) {
+    json resp = emptyResponse();
+    json orphan = webItem(0, "", "mask", "Nobody");
+    orphan.erase("id");
+    resp["items"].push_back(orphan);
+    resp["items"].push_back(webItem(218, "", "tubing", "ResMed"));
+    next_response_ = resp;
+    ASSERT_TRUE(svc_.syncNow().ok);
+    const auto items = db_->listEquipmentItems(false);
+    ASSERT_EQ(items.size(), 1u);
+    EXPECT_EQ(items.at(0).type_key, "tubing");
 }
 
