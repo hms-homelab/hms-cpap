@@ -4893,6 +4893,42 @@ TEST_F(BurstOrchestrationTest, Issue126_ADoneFolderWhoseNightIsMissingIsFetchedA
     EXPECT_EQ(fetches("20261013_220000_BRP.edf"), other) << "a stored night's done folder was fetched";
 }
 
+TEST_F(BurstOrchestrationTest, ASplitFolderFetchedFromTheCardStoresEachOfItsBlocks) {
+    // A folder holding a short afternoon block and the night, nine hours apart,
+    // so discovery splits it into two groups and each is parsed on its own
+    // (SDD-040 D7). On an ez Share neither block is on disk until it has been
+    // downloaded. The block's copy for the parser must be made from what was
+    // downloaded: made before, it is empty, the parser finds no BRP, and the
+    // night is never stored (53 nights on one card, 2024-2026).
+    const std::string nap = "20200101_140000";
+    const std::string night = "20200101_233000";
+    const std::string tal = std::string("+0\x14\x14", 4) + '\0' + '\0';
+    auto svc = makeService([&](FakeDataSource& ds) {
+        ds.date_folders = {"20200101"};
+        for (const auto& [stamp, minutes] : {std::pair{nap, 10}, std::pair{night, 30}}) {
+            const std::string brp = edfBytes(stamp, "Flow.40ms", false, minutes * 60, 25);
+            const std::string eve = edfBytes(stamp, "EDF Annotations", true, 1, 3, tal);
+            ds.folder_files["20200101"].push_back(
+                mkEntry(stamp + "_BRP.edf", static_cast<int>(brp.size() / 1024)));
+            ds.folder_files["20200101"].push_back(mkEntry(stamp + "_EVE.edf", 0));
+            ds.bytes[stamp + "_BRP.edf"] = brp;
+            ds.bytes[stamp + "_EVE.edf"] = eve;
+        }
+    });
+    expectFreshDownload(*db_raw);
+    std::set<std::string> stored;
+    EXPECT_CALL(*db_raw, saveSession(_)).WillRepeatedly(::testing::Invoke([&](const CPAPSession& s) {
+        if (s.brp_file_path) stored.insert(*s.brp_file_path);
+        return true;
+    }));
+    EXPECT_CALL(*db_raw, replaceSessionFiles(_, _, _)).WillRepeatedly(Return(true));
+
+    svc->runBurstCycleForTest();
+
+    EXPECT_TRUE(stored.count("DATALOG/20200101/" + night + "_BRP.edf")) << "the night was not stored";
+    EXPECT_TRUE(stored.count("DATALOG/20200101/" + nap + "_BRP.edf")) << "the afternoon block was not stored";
+}
+
 // A settled night whose ledger row last saw a file missing (its working copy
 // had been given back) is in the archive in full, so it is complete.
 TEST_F(BurstOrchestrationTest, ADoneFoldersLedgerRowIsComplete) {

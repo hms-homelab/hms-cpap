@@ -3894,16 +3894,21 @@ bool BurstCollectorService::executeBurstCycle() {
 
                 // SDD-040 D7: the folder is the night when it holds one group;
                 // a split folder gets this group staged, or every group would
-                // parse the whole folder and store the same night twice.
-                const std::string session_dir = parseDirForNight(
-                    session, local_base_dir + "/" + session.date_folder,
-                    folderHasOneGroup(new_sessions, session.date_folder));
+                // parse the whole folder and store the same night twice. Staged
+                // when it is parsed, from what has been downloaded by then: on a
+                // card nothing of this group is on disk before fetchNight.
+                const bool one_group = folderHasOneGroup(new_sessions, session.date_folder);
                 auto storeWhatIsOnDisk = [&]() {
+                    const std::string session_dir = parseDirForNight(
+                        session, local_base_dir + "/" + session.date_folder, one_group);
                     if (parseAndStoreSession(session_dir, session, parsed_sessions))
                         saved_inline.insert(session.session_start);
                 };
 
                 if (fetchNight(session, storeWhatIsOnDisk)) {
+                    // The group's parse directory as the download left it.
+                    const std::string session_dir = parseDirForNight(
+                        session, local_base_dir + "/" + session.date_folder, one_group);
                     auto checkpoint_sizes = checkpointSizes(session);
                     for (const auto& missed : checkpoints_missed_) checkpoint_sizes.erase(missed);
                     db_service_->updateCheckpointFileSizes(device_id_, session.session_start, checkpoint_sizes);
@@ -4006,16 +4011,19 @@ bool BurstCollectorService::executeBurstCycle() {
                       << (archived ? " files changed, downloading updates"
                                    : " downloading to repair the archive") << std::endl;
 
-            // SDD-040 D7, as above.
-            const std::string session_dir = parseDirForNight(
-                session, local_base_dir + "/" + session.date_folder,
-                folderHasOneGroup(new_sessions, session.date_folder));
+            // SDD-040 D7, as above: staged when parsed, after the download.
+            const bool one_group = folderHasOneGroup(new_sessions, session.date_folder);
             auto storeWhatIsOnDisk = [&]() {
+                const std::string session_dir = parseDirForNight(
+                    session, local_base_dir + "/" + session.date_folder, one_group);
                 if (parseAndStoreSession(session_dir, session, parsed_sessions))
                     saved_inline.insert(session.session_start);
             };
 
             if (fetchNight(session, storeWhatIsOnDisk)) {
+                // The group's parse directory as the download left it.
+                const std::string session_dir = parseDirForNight(
+                    session, local_base_dir + "/" + session.date_folder, one_group);
                 auto checkpoint_sizes = checkpointSizes(session);
                 for (const auto& missed : checkpoints_missed_) checkpoint_sizes.erase(missed);
                 db_service_->updateCheckpointFileSizes(device_id_, session.session_start, checkpoint_sizes);
