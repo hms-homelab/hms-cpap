@@ -114,20 +114,43 @@ struct LinkState {
     std::atomic<bool> up{true};
 };
 
+/// The CCCD value a characteristic takes: indications where it only indicates
+/// (the prisma's credits, SDD-085), notifications otherwise.
+wg::GattClientCharacteristicConfigurationDescriptorValue cccdFor(const wg::GattCharacteristic& c) {
+    const auto props = c.CharacteristicProperties();
+    const bool notify = (props & wg::GattCharacteristicProperties::Notify) == wg::GattCharacteristicProperties::Notify;
+    const bool indicate =
+        (props & wg::GattCharacteristicProperties::Indicate) == wg::GattCharacteristicProperties::Indicate;
+    return !notify && indicate ? wg::GattClientCharacteristicConfigurationDescriptorValue::Indicate
+                               : wg::GattClientCharacteristicConfigurationDescriptorValue::Notify;
+}
+
 class WinRtLink : public ILink {
 public:
     WinRtLink(wb::BluetoothLEDevice device, wg::GattSession session, std::vector<wg::GattDeviceService> services,
               wg::GattCharacteristic write, wg::GattCharacteristic notify, winrt::event_token value_token,
-              winrt::event_token status_token, std::shared_ptr<LinkState> state)
+              winrt::event_token status_token, std::shared_ptr<LinkState> state,
+              wg::GattCharacteristic side_write = nullptr, wg::GattCharacteristic side_notify = nullptr,
+              winrt::event_token side_token = {})
         : device_(std::move(device)), session_(std::move(session)), services_(std::move(services)),
-          write_(std::move(write)), notify_(std::move(notify)), value_token_(value_token),
-          status_token_(status_token), state_(std::move(state)) {}
+          write_(std::move(write)), notify_(std::move(notify)), side_write_(std::move(side_write)),
+          side_notify_(std::move(side_notify)), value_token_(value_token), status_token_(status_token),
+          side_token_(side_token), state_(std::move(state)) {}
     ~WinRtLink() override { close(); }
 
     WriteResult write(const std::vector<uint8_t>& piece, bool with_response) override {
+        return writeTo(write_, piece, with_response);
+    }
+
+    // SDD-085: the side characteristic (the prisma's credits).
+    WriteResult writeSide(const std::vector<uint8_t>& piece, bool with_response) override {
+        return writeTo(side_write_, piece, with_response);
+    }
+
+    WriteResult writeTo(const wg::GattCharacteristic& target, const std::vector<uint8_t>& piece, bool with_response) {
         apartment();
         WriteResult r;
-        if (!write_ || !state_->up) {
+        if (!target || !state_->up) {
             r.error = "the link is closed";
             return r;
         }
@@ -137,7 +160,7 @@ public:
             buf.Length(static_cast<uint32_t>(piece.size()));
             const auto opt = with_response ? wg::GattWriteOption::WriteWithResponse
                                            : wg::GattWriteOption::WriteWithoutResponse;
-            auto res = within(write_.WriteValueWithResultAsync(buf, opt), kCallWait);
+            auto res = within(target.WriteValueWithResultAsync(buf, opt), kCallWait);
             if (!res) {
                 r.timed_out = true;
                 r.error = "no acknowledgement";
@@ -182,6 +205,14 @@ public:
             }
         } catch (...) {}
         try {
+            if (side_notify_) {
+                side_notify_.ValueChanged(side_token_);
+                within(side_notify_.WriteClientCharacteristicConfigurationDescriptorAsync(
+                           wg::GattClientCharacteristicConfigurationDescriptorValue::None),
+                       std::chrono::milliseconds(1500));
+            }
+        } catch (...) {}
+        try {
             if (device_) device_.ConnectionStatusChanged(status_token_);
         } catch (...) {}
         // Windows holds the link while any of these is open.
@@ -200,6 +231,8 @@ public:
         } catch (...) {}
         write_ = nullptr;
         notify_ = nullptr;
+        side_write_ = nullptr;
+        side_notify_ = nullptr;
         session_ = nullptr;
         device_ = nullptr;
     }
@@ -210,8 +243,11 @@ private:
     std::vector<wg::GattDeviceService> services_;
     wg::GattCharacteristic write_{nullptr};
     wg::GattCharacteristic notify_{nullptr};
+    wg::GattCharacteristic side_write_{nullptr};
+    wg::GattCharacteristic side_notify_{nullptr};
     winrt::event_token value_token_{};
     winrt::event_token status_token_{};
+    winrt::event_token side_token_{};
     std::shared_ptr<LinkState> state_;
     bool closed_ = false;
 };
@@ -515,7 +551,42 @@ public:
             const auto pick = pickCharacteristics(uuids, spec);
             if (pick.write >= 0) wc = all[pick.write];
             if (pick.notify >= 0) nc = all[pick.notify];
-            if (!wc || !nc) return fail(LinkError::NoCharacteristics, "the characteristics were not found", &held);
+            wg::GattCharacteristic swc{nullptr}, snc{nullptr};
+            if (spec.hasSide()) {
+                const auto sp = pickCharacteristics(uuids, spec.side());
+                if (sp.write >= 0) swc = all[sp.write];
+                if (sp.notify >= 0) snc = all[sp.notify];
+            }
+            if (!wc || !nc || (spec.hasSide() && (!swc || !snc)))
+                return fail(LinkError::NoCharacteristics, "the characteristics were not found", &held);
+
+            // SDD-085: the side pair first; on the prisma its indications are
+            // the protected ones, and the data needs them flowing.
+            winrt::event_token side_token{};
+            if (snc) {
+                side_token = snc.ValueChanged([state](const wg::GattCharacteristic&,
+                                                      const wg::GattValueChangedEventArgs& a) {
+                    std::function<void(const std::vector<uint8_t>&)> cb;
+                    {
+                        std::lock_guard<std::mutex> lk(state->m);
+                        cb = state->handlers.side_notify;
+                    }
+                    if (!cb) return;
+                    try {
+                        const auto buf = a.CharacteristicValue();
+                        const uint8_t* b = buf.data();
+                        cb(std::vector<uint8_t>(b, b + buf.Length()));
+                    } catch (...) {}
+                });
+                auto scccd = within(snc.WriteClientCharacteristicConfigurationDescriptorAsync(cccdFor(snc)), kCallWait);
+                if (!scccd || *scccd != wg::GattCommunicationStatus::Success) {
+                    try { snc.ValueChanged(side_token); } catch (...) {}
+                    return fail(LinkError::Notify,
+                                scccd ? "refused (status " + std::to_string(static_cast<int>(*scccd)) + ")"
+                                      : "no answer",
+                                &held);
+                }
+            }
 
             const auto value_token = nc.ValueChanged([state](const wg::GattCharacteristic&,
                                                              const wg::GattValueChangedEventArgs& a) {
@@ -549,13 +620,12 @@ public:
                 ready = state->handlers.ready;
             }
             if (ready) ready();
-            auto cccd = within(nc.WriteClientCharacteristicConfigurationDescriptorAsync(
-                                   wg::GattClientCharacteristicConfigurationDescriptorValue::Notify),
-                               kCallWait);
+            auto cccd = within(nc.WriteClientCharacteristicConfigurationDescriptorAsync(cccdFor(nc)), kCallWait);
             if (!cccd || *cccd != wg::GattCommunicationStatus::Success) {
                 try {
                     nc.ValueChanged(value_token);
                     ble.ConnectionStatusChanged(status_token);
+                    if (snc) snc.ValueChanged(side_token);
                 } catch (...) {}
                 return fail(LinkError::Notify,
                             cccd ? "refused (status " + std::to_string(static_cast<int>(*cccd)) + ")" : "no answer",
@@ -563,7 +633,7 @@ public:
             }
             res.error = LinkError::None;
             res.link = std::make_unique<WinRtLink>(ble, session, std::move(held), wc, nc, value_token,
-                                                   status_token, state);
+                                                   status_token, state, swc, snc, side_token);
             return res;
         } catch (const winrt::hresult_error& e) {
             res.detail = why(e);
@@ -595,6 +665,14 @@ public:
             auto token = custom.PairingRequested(
                 [&](const wde::DeviceInformationCustomPairing&, const wde::DevicePairingRequestedEventArgs& args) {
                     asked = true;
+                    // SDD-085: a Just Works device (the prisma) is accepted
+                    // here; its code comes later, in its own protocol.
+                    if (h.just_works) {
+                        if (args.PairingKind() == wde::DevicePairingKinds::ConfirmOnly ||
+                            args.PairingKind() == wde::DevicePairingKinds::ConfirmPinMatch)
+                            args.Accept();
+                        return;
+                    }
                     // Numeric comparison only: anything else is not what this
                     // machine does, and is left unanswered (the pairing fails).
                     if (args.PairingKind() != wde::DevicePairingKinds::ConfirmPinMatch) return;
@@ -603,8 +681,12 @@ public:
                     if (yes) args.Accept();
                     deferral.Complete();
                 });
-            auto res = within(custom.PairAsync(wde::DevicePairingKinds::ConfirmPinMatch,
-                                               wde::DevicePairingProtectionLevel::EncryptionAndAuthentication),
+            auto res = within(h.just_works
+                                  ? custom.PairAsync(wde::DevicePairingKinds::ConfirmOnly |
+                                                         wde::DevicePairingKinds::ConfirmPinMatch,
+                                                     wde::DevicePairingProtectionLevel::Encryption)
+                                  : custom.PairAsync(wde::DevicePairingKinds::ConfirmPinMatch,
+                                                     wde::DevicePairingProtectionLevel::EncryptionAndAuthentication),
                               std::chrono::milliseconds(timeout_ms));
             custom.PairingRequested(token);
             dev->Close();

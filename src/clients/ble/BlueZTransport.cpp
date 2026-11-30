@@ -56,21 +56,55 @@ Device toDevice(const std::string& path, const Props& p) {
 class BlueZLink : public ILink {
 public:
     BlueZLink(std::unique_ptr<sdbus::IProxy> device, std::unique_ptr<sdbus::IProxy> write,
-              std::unique_ptr<sdbus::IProxy> notify, uint16_t mtu, std::shared_ptr<std::atomic<bool>> up)
-        : device_(std::move(device)), write_(std::move(write)), notify_(std::move(notify)), mtu_(mtu),
-          up_(std::move(up)) {}
+              std::unique_ptr<sdbus::IProxy> notify, uint16_t mtu, std::shared_ptr<std::atomic<bool>> up,
+              std::unique_ptr<sdbus::IProxy> side_write = nullptr, std::unique_ptr<sdbus::IProxy> side_notify = nullptr)
+        : device_(std::move(device)), write_(std::move(write)), notify_(std::move(notify)),
+          side_write_(std::move(side_write)), side_notify_(std::move(side_notify)), mtu_(mtu), up_(std::move(up)) {}
     ~BlueZLink() override { close(); }
 
     WriteResult write(const std::vector<uint8_t>& piece, bool with_response) override {
+        return writeTo(write_.get(), piece, with_response);
+    }
+
+    // SDD-085: the side characteristic (the prisma's credits).
+    WriteResult writeSide(const std::vector<uint8_t>& piece, bool with_response) override {
+        return writeTo(side_write_.get(), piece, with_response);
+    }
+
+    uint16_t mtu() const override { return mtu_; }
+    bool connected() const override { return up_->load(); }
+
+    void close() override {
+        for (auto* n : {notify_.get(), side_notify_.get()}) {
+            if (!n) continue;
+            try {
+                n->callMethod("StopNotify").onInterface(kChar1).withTimeout(bluez::kCallTimeout);
+            } catch (...) {}
+        }
+        if (device_) {
+            try {
+                device_->callMethod("Disconnect").onInterface(kDevice1).withTimeout(bluez::kCallTimeout);
+            } catch (...) {}
+        }
+        up_->store(false);
+        notify_.reset();
+        write_.reset();
+        side_notify_.reset();
+        side_write_.reset();
+        device_.reset();
+    }
+
+private:
+    static WriteResult writeTo(sdbus::IProxy* proxy, const std::vector<uint8_t>& piece, bool with_response) {
         WriteResult r;
-        if (!write_) {
+        if (!proxy) {
             r.error = "the link is closed";
             return r;
         }
         std::map<std::string, sdbus::Variant> options;
         options["type"] = sdbus::Variant{std::string(with_response ? "request" : "command")};
         try {
-            write_->callMethod("WriteValue")
+            proxy->callMethod("WriteValue")
                 .onInterface(kChar1)
                 .withTimeout(bluez::kCallTimeout)
                 .withArguments(piece, options);
@@ -84,28 +118,7 @@ public:
         return r;
     }
 
-    uint16_t mtu() const override { return mtu_; }
-    bool connected() const override { return up_->load(); }
-
-    void close() override {
-        if (notify_) {
-            try {
-                notify_->callMethod("StopNotify").onInterface(kChar1).withTimeout(bluez::kCallTimeout);
-            } catch (...) {}
-        }
-        if (device_) {
-            try {
-                device_->callMethod("Disconnect").onInterface(kDevice1).withTimeout(bluez::kCallTimeout);
-            } catch (...) {}
-        }
-        up_->store(false);
-        notify_.reset();
-        write_.reset();
-        device_.reset();
-    }
-
-private:
-    std::unique_ptr<sdbus::IProxy> device_, write_, notify_;
+    std::unique_ptr<sdbus::IProxy> device_, write_, notify_, side_write_, side_notify_;
     uint16_t mtu_;
     std::shared_ptr<std::atomic<bool>> up_;
 };
@@ -286,7 +299,7 @@ public:
             return res;
         }
 
-        std::string write_path, notify_path;
+        std::string write_path, notify_path, side_write_path, side_notify_path;
         uint16_t mtu = 0;
         try {
             std::vector<std::string> paths, uuids;
@@ -307,13 +320,19 @@ public:
                 mtu = mtus[pick.write];
             }
             if (pick.notify >= 0) notify_path = paths[pick.notify];
+            if (spec.hasSide()) {
+                const auto side = pickCharacteristics(uuids, spec.side());
+                if (side.write >= 0) side_write_path = paths[side.write];
+                if (side.notify >= 0) side_notify_path = paths[side.notify];
+            }
         } catch (const std::exception& e) {
             disconnect();
             res.error = LinkError::NoCharacteristics;
             res.detail = std::string("GATT discovery failed: ") + e.what();
             return res;
         }
-        if (write_path.empty() || notify_path.empty()) {
+        if (write_path.empty() || notify_path.empty() ||
+            (spec.hasSide() && (side_write_path.empty() || side_notify_path.empty()))) {
             disconnect();
             res.error = LinkError::NoCharacteristics;
             res.detail = "the characteristics were not found";
@@ -321,7 +340,32 @@ public:
         }
 
         auto write = sdbus::createProxy(*conn_, kBlueZ, sdbus::ObjectPath{write_path});
-        std::unique_ptr<sdbus::IProxy> notify;
+        std::unique_ptr<sdbus::IProxy> notify, side_write, side_notify;
+        // SDD-085: the side pair first; its indications are the protected
+        // ones, and they must flow before the data does.
+        if (spec.hasSide()) {
+            try {
+                side_write = sdbus::createProxy(*conn_, kBlueZ, sdbus::ObjectPath{side_write_path});
+                side_notify = sdbus::createProxy(*conn_, kBlueZ, sdbus::ObjectPath{side_notify_path});
+                side_notify->uponSignal("PropertiesChanged")
+                    .onInterface(kProps)
+                    .call([cb = handlers.side_notify](const std::string& iface, const Props& changed,
+                                                      const std::vector<std::string>&) {
+                        if (iface != kChar1 || !cb) return;
+                        auto it = changed.find("Value");
+                        if (it == changed.end()) return;
+                        try {
+                            cb(it->second.get<std::vector<uint8_t>>());
+                        } catch (...) {}
+                    });
+                side_notify->callMethod("StartNotify").onInterface(kChar1).withTimeout(bluez::kCallTimeout);
+            } catch (const std::exception& e) {
+                disconnect();
+                res.error = LinkError::Notify;
+                res.detail = e.what();
+                return res;
+            }
+        }
         try {
             notify = sdbus::createProxy(*conn_, kBlueZ, sdbus::ObjectPath{notify_path});
             notify->uponSignal("PropertiesChanged")
@@ -345,7 +389,8 @@ public:
             return res;
         }
         res.error = LinkError::None;
-        res.link = std::make_unique<BlueZLink>(std::move(dev), std::move(write), std::move(notify), mtu, up);
+        res.link = std::make_unique<BlueZLink>(std::move(dev), std::move(write), std::move(notify), mtu, up,
+                                               std::move(side_write), std::move(side_notify));
         return res;
     }
 
@@ -400,6 +445,8 @@ public:
                     sdbus::registerMethod("RequestConfirmation")
                         .implementedAs([&](const sdbus::ObjectPath&, uint32_t passkey) {
                             asked = true;
+                            // SDD-085: a Just Works device; its code comes later, in its protocol.
+                            if (h.just_works) return;
                             char code[16];
                             std::snprintf(code, sizeof code, "%06u", passkey);
                             std::cout << tag_ << "pairing: the machine's code reached the agent "
@@ -410,6 +457,8 @@ public:
                     // Anything but numeric comparison is not what this device
                     // does: refused.
                     sdbus::registerMethod("RequestAuthorization").implementedAs([&](const sdbus::ObjectPath&) {
+                        asked = true;
+                        if (h.just_works) return;   // SDD-085: Just Works is this device's bond
                         throw sdbus::Error(rejected, "only numeric comparison is accepted");
                     }),
                     sdbus::registerMethod("RequestPinCode").implementedAs([&](const sdbus::ObjectPath&) -> std::string {
