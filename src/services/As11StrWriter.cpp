@@ -3,6 +3,7 @@
 #include "services/As11Settings.h"
 #include "services/StrLayouts.h"
 
+#include <cpapdash/parser/AirSense11Settings.h>
 #include <cpapdash/parser/AirSense11Summary.h>
 #include <cpapdash/parser/EDFWriter.h>
 #include <nlohmann/json.hpp>
@@ -103,6 +104,23 @@ std::map<int64_t, AirSense11Day> keptDays(const fs::path& root) {
             days[msOf(d.day_start)] = d;
     }
     return days;
+}
+
+// Every record of every settings history kept under <root>/AS11/ (a mule's
+// AS11/settings-<from>.as11set), by name, so a later pull comes last.
+std::vector<AirSense11SettingsRecord> settingsHistory(const fs::path& root) {
+    std::vector<fs::path> files;
+    std::error_code ec;
+    for (const auto& f : fs::directory_iterator(root / "AS11", ec))
+        if (f.path().extension() == AirSense11SettingsParser::kExtension) files.push_back(f.path());
+    std::sort(files.begin(), files.end());
+    std::vector<AirSense11SettingsRecord> out;
+    for (const auto& f : files) {
+        const auto bytes = readAll(f);
+        if (bytes.empty()) continue;
+        for (auto& r : AirSense11SettingsParser::parse(bytes.data(), bytes.size())) out.push_back(std::move(r));
+    }
+    return out;
 }
 
 int64_t daysFromCivil(int y, int m, int d) {
@@ -270,19 +288,6 @@ StrResult writeStrFromSummaries(const std::string& root_s, const std::string& la
     const auto days = keptDays(root);
     if (days.empty()) { r.why = "no Summary kept yet"; return r; }
 
-    // The settings the machine is set to (a card's file, or the one read over
-    // Bluetooth): written on the days with usage from the day they were applied.
-    const auto settings = readSettings(root.string());
-    auto withSettings = [&settings](STRDayValues v, int64_t day) {
-        if (!settings || v.empty() || day < settings->firstDay()) return v;
-        for (const auto& kv : settings->values) {
-            const bool named = std::any_of(v.values.begin(), v.values.end(),
-                                           [&](const auto& have) { return have.first == kv.first; });
-            if (!named) v.values.push_back(kv);
-        }
-        return v;
-    };
-
     // Each Summary day by its calendar date on the machine's clock.
     std::map<int64_t, const AirSense11Day*> by_date;
     for (const auto& [start_ms, d] : days) {
@@ -290,6 +295,35 @@ StrResult writeStrFromSummaries(const std::string& root_s, const std::string& la
         const auto wc = fixedOffsetClock(off)(start_ms);
         by_date[daysFromCivil(wc.year, wc.month, wc.day)] = &d;
     }
+
+    // The settings, written on the days with usage, from two sources:
+    //   - the settings the machine is set to (a card's file, or the one read
+    //     over Bluetooth), from the day they were applied;
+    //   - the settings history a mule pulls (AS11/*.as11set), each day taking
+    //     the record in force when that day ended, as a card's STR day does.
+    // When both are in force on a day, the one the machine applied later wins.
+    const auto settings = readSettings(root.string());
+    const auto history = settingsHistory(root);
+    auto withSettings = [&](STRDayValues v, int64_t day) {
+        if (v.empty()) return v;
+        const std::vector<std::pair<std::string, double>>* from = nullptr;
+        int64_t applied = 0;
+        if (settings && day >= settings->firstDay()) {
+            from = &settings->values;
+            applied = settings->applied_ms;
+        }
+        if (const auto it = by_date.find(day); it != by_date.end() && !history.empty()) {
+            const auto* in = AirSense11SettingsParser::inForce(history, it->second->day_end);
+            if (in && (!from || msOf(in->applied) > applied)) from = &in->values.values;
+        }
+        if (!from) return v;
+        for (const auto& kv : *from) {
+            const bool named = std::any_of(v.values.begin(), v.values.end(),
+                                           [&](const auto& have) { return have.first == kv.first; });
+            if (!named) v.values.push_back(kv);
+        }
+        return v;
+    };
 
     const auto layout = strLayoutFor(m.code, layout_dir);
     const fs::path path = root / "STR.edf";

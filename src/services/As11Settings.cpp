@@ -58,6 +58,43 @@ std::optional<double> toggle(const std::optional<std::string>& s) {
     return std::nullopt;
 }
 
+// An ISO-8601 duration of seconds ("PT2.2S") in seconds; nullopt otherwise.
+std::optional<double> seconds(const std::optional<std::string>& s) {
+    if (!s || s->size() < 4 || s->compare(0, 2, "PT") != 0 || s->back() != 'S') return std::nullopt;
+    const std::string n = s->substr(2, s->size() - 3);
+    char* end = nullptr;
+    const double v = std::strtod(n.c_str(), &end);
+    if (end == n.c_str() || *end != '\0' || v < 0) return std::nullopt;
+    return v;
+}
+
+std::optional<double> millis(const std::optional<std::string>& s) {
+    const auto v = seconds(s);
+    if (!v) return std::nullopt;
+    return static_cast<double>(static_cast<long long>(*v * 1000.0 + 0.5));
+}
+
+// A trigger or cycle sensitivity as the STR holds it. Only the words matched
+// against a real AirCurve 11 (its CurrentSettings.json against its settings
+// history at the same applied moment): Medium 3, High 4.
+std::optional<double> sensitivity(const std::optional<std::string>& s) {
+    if (!s) return std::nullopt;
+    if (*s == "Medium") return 3.0;
+    if (*s == "High") return 4.0;
+    return std::nullopt;
+}
+
+// The STR Mode code of a therapy profile, for the profiles whose code was seen
+// on a card: AutoSet 1, and on an AirCurve 11 Spont (S) 4 and VAuto 8. No card
+// has shown ST, T, ASV or ASVAuto, so their Mode is left out.
+std::optional<double> modeOf(const std::string& active, const std::optional<std::string>& therapy) {
+    if (!therapy) return std::nullopt;
+    if (active == "AutoSetProfile" && *therapy == "AutoSet") return 1.0;
+    if (active == "SpontProfile" && *therapy == "Spont") return 4.0;
+    if (active == "VAutoProfile" && *therapy == "VAuto") return 8.0;
+    return std::nullopt;
+}
+
 // The CRC-32 a card keeps beside CurrentSettings.json, in CurrentSettings.crc:
 // four bytes, little-endian (both of one card's .crc files check).
 uint32_t crc32Of(const std::string& bytes) {
@@ -134,11 +171,10 @@ std::optional<As11Settings> parseSettings(const std::string& json_text) {
         if (offsetOf(*tz, &m)) s.offset_min = m;
     }
 
-    // ── the therapy mode: the one code seen on a card ──
+    // ── the therapy mode: only the codes seen on a card ──
     if (auto active = text(p, {"ActiveProfiles", "TherapyProfile"})) {
-        if (const json* prof = find(p, {"TherapyProfiles", active->c_str()})) {
-            if (auto mode = text(*prof, {"TherapyMode"}); mode && *mode == "AutoSet") put("Mode", 1.0);
-        }
+        if (const json* prof = find(p, {"TherapyProfiles", active->c_str()}))
+            put("Mode", modeOf(*active, text(*prof, {"TherapyMode"})));
     }
 
     // ── the pressures, of all three profiles whichever is active ──
@@ -150,6 +186,40 @@ std::optional<As11Settings> parseSettings(const std::string& json_text) {
     put("S.AFH.StartPress", number(p, {"TherapyProfiles", "AutoSetForHerProfile", "StartPressure"}));
     put("S.AFH.MaxPress", number(p, {"TherapyProfiles", "AutoSetForHerProfile", "MaxPressure"}));
     put("S.AFH.MinPress", number(p, {"TherapyProfiles", "AutoSetForHerProfile", "MinPressure"}));
+
+    // ── an AirCurve's profiles, whichever is active ──
+    // S (Spont)
+    put("S.S.StartPress", number(p, {"TherapyProfiles", "SpontProfile", "StartPressure"}));
+    put("S.S.IPAP", number(p, {"TherapyProfiles", "SpontProfile", "TargetInspiratoryPressure"}));
+    put("S.S.EPAP", number(p, {"TherapyProfiles", "SpontProfile", "TargetExpiratoryPressure"}));
+    put("S.S.EasyBreathe", toggle(text(p, {"TherapyProfiles", "SpontProfile", "EasyBreatheEnable"})));
+    put("S.S.TiMax", seconds(text(p, {"TherapyProfiles", "SpontProfile", "SetMaxInspiratoryTime"})));
+    put("S.S.TiMin", seconds(text(p, {"TherapyProfiles", "SpontProfile", "SetMinInspiratoryTime"})));
+    if (auto t = text(p, {"TherapyProfiles", "SpontProfile", "RiseTimeEnable"}); t && *t == "Min")
+        put("S.S.RiseEnable", 1.0);
+    put("S.S.RiseTime", millis(text(p, {"TherapyProfiles", "SpontProfile", "RiseTime"})));
+    put("S.S.Trigger", sensitivity(text(p, {"TherapyProfiles", "SpontProfile", "TriggerSensitivity"})));
+    put("S.S.Cycle", sensitivity(text(p, {"TherapyProfiles", "SpontProfile", "CycleSensitivity"})));
+    // VAuto
+    put("S.VA.StartPress", number(p, {"TherapyProfiles", "VAutoProfile", "StartPressure"}));
+    put("S.VA.MaxIPAP", number(p, {"TherapyProfiles", "VAutoProfile", "MaxInspiratoryPressure"}));
+    put("S.VA.MinEPAP", number(p, {"TherapyProfiles", "VAutoProfile", "MinExpiratoryPressure"}));
+    put("S.VA.PS", number(p, {"TherapyProfiles", "VAutoProfile", "SetPressureSupport"}));
+    put("S.VA.TiMax", seconds(text(p, {"TherapyProfiles", "VAutoProfile", "SetMaxInspiratoryTime"})));
+    put("S.VA.TiMin", seconds(text(p, {"TherapyProfiles", "VAutoProfile", "SetMinInspiratoryTime"})));
+    put("S.VA.Trigger", sensitivity(text(p, {"TherapyProfiles", "VAutoProfile", "TriggerSensitivity"})));
+    put("S.VA.Cycle", sensitivity(text(p, {"TherapyProfiles", "VAutoProfile", "CycleSensitivity"})));
+    // ASV and ASVAuto, under the names CpapDash reads them by. Their Mode
+    // code is not known (see modeOf), so these say what is set, not what runs.
+    put("S.AV.StartPress", number(p, {"TherapyProfiles", "ASVProfile", "StartPressure"}));
+    put("S.AV.EPAP", number(p, {"TherapyProfiles", "ASVProfile", "TargetExpiratoryPressure"}));
+    put("S.AV.MaxPS", number(p, {"TherapyProfiles", "ASVProfile", "MaxPressureSupport"}));
+    put("S.AV.MinPS", number(p, {"TherapyProfiles", "ASVProfile", "MinPressureSupport"}));
+    put("S.AA.StartPress", number(p, {"TherapyProfiles", "ASVAutoProfile", "StartPressure"}));
+    put("S.AA.MaxEPAP", number(p, {"TherapyProfiles", "ASVAutoProfile", "MaxExpiratoryPressure"}));
+    put("S.AA.MinEPAP", number(p, {"TherapyProfiles", "ASVAutoProfile", "MinExpiratoryPressure"}));
+    put("S.AA.MaxPS", number(p, {"TherapyProfiles", "ASVAutoProfile", "MaxPressureSupport"}));
+    put("S.AA.MinPS", number(p, {"TherapyProfiles", "ASVAutoProfile", "MinPressureSupport"}));
 
     // ── the features ──
     put("S.AS.Comfort", toggle(text(p, {"FeatureProfiles", "ComfortFeature", "AutoSetComfort"})));
@@ -164,6 +234,8 @@ std::optional<As11Settings> parseSettings(const std::string& json_text) {
     put("S.ABFilter", toggle(text(p, {"FeatureProfiles", "CircuitFeature", "AntiBacterialFilter"})));
     if (auto t = text(p, {"FeatureProfiles", "CircuitFeature", "MaskType"}); t && *t == "Pillows")
         put("S.Mask", 2.0);
+    else if (t && *t == "FullFace")
+        put("S.Mask", 3.0);
     if (auto t = text(p, {"FeatureProfiles", "CircuitFeature", "TubeType"}); t && *t == "15mmNonHeated")
         put("S.Tube", 3.0);
     if (auto t = text(p, {"FeatureProfiles", "ClimateFeature", "ClimateControl"}); t && *t == "Auto")

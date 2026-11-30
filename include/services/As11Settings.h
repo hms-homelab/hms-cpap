@@ -29,10 +29,17 @@ namespace hms_cpap {
  *   - Off/No as 1 and On/Yes as 2 for the switches (SmartStart, AutoSetComfort,
  *     RampEnable, EprEnable, EprEnablePatientAccess, AntiBacterialFilter,
  *     HumidifierSettingEnable, HeatedTubeSettingEnable);
- *   - the one value of each of these seen on a card: TherapyMode AutoSet (Mode
- *     1), MaskType Pillows (S.Mask 2), TubeType 15mmNonHeated (S.Tube 3),
- *     EprType FullTime (S.EPR.EPRType 2), ClimateControl Auto (S.ClimateControl
- *     1). Another value leaves its field -1 until someone shows what it is.
+ *   - the values of each of these seen on a card: Mode for the active profile
+ *     AutoSet (1), and on an AirCurve S (4) and VAuto (8); MaskType Pillows
+ *     (S.Mask 2) and FullFace (3), TubeType 15mmNonHeated (S.Tube 3), EprType
+ *     FullTime (S.EPR.EPRType 2), ClimateControl Auto (S.ClimateControl 1),
+ *     trigger/cycle sensitivity Medium (3) and High (4), RiseTimeEnable Min
+ *     (1). Another value leaves its field -1 until someone shows what it is;
+ *   - an AirCurve's profiles, whichever is active: S (S.S.*) and VAuto
+ *     (S.VA.*) pressures, inspiratory times in seconds, rise time in ms; and
+ *     the ASV and ASVAuto pressures (S.AV.*, S.AA.*) under the names CpapDash
+ *     reads them by. No card has shown the Mode code of ST, T, ASV or ASVAuto,
+ *     so with one of those active, Mode stays -1.
  *
  * Settings are a snapshot, not a history: they apply from the sleep day the
  * machine says it applied them, and no day before it is written with them.

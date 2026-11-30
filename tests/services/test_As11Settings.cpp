@@ -105,7 +105,7 @@ TEST(As11Settings, ACardsFileAndTheBluetoothResultParseTheSame) {
 }
 
 TEST(As11Settings, AValueNeverSeenOnACardIsLeftOutNotGuessed) {
-    const auto s = parseSettings(profiles("2026-10-30T19:02:36.785Z", "CPAP", "FullFace", "HeatedTube", "RampOnly"));
+    const auto s = parseSettings(profiles("2026-10-30T19:02:36.785Z", "CPAP", "Nasal", "HeatedTube", "RampOnly"));
     ASSERT_TRUE(s.has_value());
     const auto v = valuesOf(*s);
     EXPECT_EQ(v.count("Mode"), 0u);
@@ -113,6 +113,105 @@ TEST(As11Settings, AValueNeverSeenOnACardIsLeftOutNotGuessed) {
     EXPECT_EQ(v.count("S.Tube"), 0u);
     EXPECT_EQ(v.count("S.EPR.EPRType"), 0u);
     EXPECT_EQ(v.at("S.A.MinPress"), 9.0);   // the numbers do not depend on the mode
+}
+
+// ── an AirCurve's profiles (bi-level and ASV) ──
+//
+// The names and the codes below were matched on a real AirCurve 11's own
+// CurrentSettings.json against its settings history read over Bluetooth, the
+// same applied moment in both; the values here are made up.
+
+namespace {
+
+std::string airCurve(const std::string& active, const std::string& applied = "2026-10-30T19:02:36.785Z") {
+    return R"({"SettingProfiles":{"Attributes":{"AppliedDateTime":")" + applied + R"("},)"
+           R"("ActiveProfiles":{"TherapyProfile":")" + active + R"("},)"
+           R"("TherapyProfiles":{)"
+           R"("CpapProfile":{"TherapyMode":"CPAP","SetPressure":10.0,"StartPressure":4.0},)"
+           R"("SpontProfile":{"TherapyMode":"Spont","TargetInspiratoryPressure":9.0,"TargetExpiratoryPressure":6.0,)"
+           R"("StartPressure":4.0,"SetMaxInspiratoryTime":"PT2.3S","SetMinInspiratoryTime":"PT0.3S",)"
+           R"("RiseTimeEnable":"Min","RiseTime":"PT0.15S","EasyBreatheEnable":"On",)"
+           R"("TriggerSensitivity":"Medium","CycleSensitivity":"Medium"},)"
+           R"("VAutoProfile":{"TherapyMode":"VAuto","MaxInspiratoryPressure":15.0,"MinExpiratoryPressure":5.5,)"
+           R"("SetPressureSupport":3.5,"StartPressure":5.0,"SetMaxInspiratoryTime":"PT2.2S",)"
+           R"("SetMinInspiratoryTime":"PT0.4S","TriggerSensitivity":"Medium","CycleSensitivity":"High"},)"
+           R"("ASVProfile":{"TherapyMode":"ASV","TargetExpiratoryPressure":6.5,"MinPressureSupport":3.0,)"
+           R"("MaxPressureSupport":12.0,"StartPressure":4.5},)"
+           R"("ASVAutoProfile":{"TherapyMode":"ASVAuto","MinExpiratoryPressure":5.0,"MaxExpiratoryPressure":10.0,)"
+           R"("MinPressureSupport":2.5,"MaxPressureSupport":11.0,"StartPressure":4.0}},)"
+           R"("FeatureProfiles":{"CircuitFeature":{"MaskType":"FullFace","TubeType":"15mmNonHeated"},)"
+           R"("TimeZoneFeature":{"TimeZoneOffset":"-07:00"}}}})";
+}
+
+}  // namespace
+
+// Before, an AirCurve read over Bluetooth had Mode -1 and none of its
+// bi-level settings: only the CPAP, AutoSet and AutoSet for Her profiles were
+// read.
+TEST(As11Settings, AnAirCurveInVAutoIsMode8WithItsVAutoSettings) {
+    const auto s = parseSettings(airCurve("VAutoProfile"));
+    ASSERT_TRUE(s.has_value());
+    const auto v = valuesOf(*s);
+    EXPECT_EQ(v.at("Mode"), 8.0);                // VAuto, as an AirCurve 11's card writes it
+    EXPECT_EQ(v.at("S.VA.MaxIPAP"), 15.0);
+    EXPECT_EQ(v.at("S.VA.MinEPAP"), 5.5);
+    EXPECT_EQ(v.at("S.VA.PS"), 3.5);
+    EXPECT_EQ(v.at("S.VA.StartPress"), 5.0);
+    EXPECT_DOUBLE_EQ(v.at("S.VA.TiMax"), 2.2);   // seconds, as the STR keeps them
+    EXPECT_DOUBLE_EQ(v.at("S.VA.TiMin"), 0.4);
+    EXPECT_EQ(v.at("S.VA.Trigger"), 3.0);        // Medium
+    EXPECT_EQ(v.at("S.VA.Cycle"), 4.0);          // High
+    EXPECT_EQ(v.at("S.Mask"), 3.0);              // FullFace
+    EXPECT_EQ(v.at("S.C.Press"), 10.0);
+}
+
+TEST(As11Settings, AnAirCurveInSIsMode4WithItsSpontSettings) {
+    const auto s = parseSettings(airCurve("SpontProfile"));
+    ASSERT_TRUE(s.has_value());
+    const auto v = valuesOf(*s);
+    EXPECT_EQ(v.at("Mode"), 4.0);
+    EXPECT_EQ(v.at("S.S.IPAP"), 9.0);
+    EXPECT_EQ(v.at("S.S.EPAP"), 6.0);
+    EXPECT_EQ(v.at("S.S.StartPress"), 4.0);
+    EXPECT_DOUBLE_EQ(v.at("S.S.TiMax"), 2.3);
+    EXPECT_DOUBLE_EQ(v.at("S.S.TiMin"), 0.3);
+    EXPECT_EQ(v.at("S.S.RiseEnable"), 1.0);      // Min
+    EXPECT_EQ(v.at("S.S.RiseTime"), 150.0);      // ms, as the STR keeps it
+    EXPECT_EQ(v.at("S.S.EasyBreathe"), 2.0);     // On
+    EXPECT_EQ(v.at("S.S.Trigger"), 3.0);
+    EXPECT_EQ(v.at("S.S.Cycle"), 3.0);
+    // Every profile's settings are kept, whichever is active.
+    EXPECT_EQ(v.at("S.VA.MaxIPAP"), 15.0);
+}
+
+// The ASV profiles are read as CpapDash reads them, but no card has shown the
+// STR Mode code of ASV or ASVAuto, so Mode is left out rather than guessed.
+TEST(As11Settings, AnAsvKeepsItsSettingsButItsModeIsNotGuessed) {
+    for (const char* active : {"ASVProfile", "ASVAutoProfile"}) {
+        const auto s = parseSettings(airCurve(active));
+        ASSERT_TRUE(s.has_value()) << active;
+        const auto v = valuesOf(*s);
+        EXPECT_EQ(v.count("Mode"), 0u) << active;
+        EXPECT_EQ(v.at("S.AV.EPAP"), 6.5);
+        EXPECT_EQ(v.at("S.AV.MinPS"), 3.0);
+        EXPECT_EQ(v.at("S.AV.MaxPS"), 12.0);
+        EXPECT_EQ(v.at("S.AV.StartPress"), 4.5);
+        EXPECT_EQ(v.at("S.AA.MinEPAP"), 5.0);
+        EXPECT_EQ(v.at("S.AA.MaxEPAP"), 10.0);
+        EXPECT_EQ(v.at("S.AA.MinPS"), 2.5);
+        EXPECT_EQ(v.at("S.AA.MaxPS"), 11.0);
+        EXPECT_EQ(v.at("S.AA.StartPress"), 4.0);
+    }
+}
+
+// A sensitivity word never matched on a card stays out.
+TEST(As11Settings, ASensitivityNeverSeenOnACardIsLeftOut) {
+    std::string j = airCurve("VAutoProfile");
+    const std::string high = R"("CycleSensitivity":"High")";
+    j.replace(j.find(high), high.size(), R"("CycleSensitivity":"VeryLow")");
+    const auto v = valuesOf(*parseSettings(j));
+    EXPECT_EQ(v.count("S.VA.Cycle"), 0u);
+    EXPECT_EQ(v.at("S.VA.Trigger"), 3.0);
 }
 
 TEST(As11Settings, TheyApplyFromTheSleepDayTheyWereAppliedOn) {

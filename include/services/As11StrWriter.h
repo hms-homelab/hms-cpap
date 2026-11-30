@@ -26,7 +26,9 @@ namespace hms_cpap {
  * card's copy, or the machine's own read over Bluetooth. They are written on
  * the days with usage from the day they were applied, never on an earlier one,
  * and only the values whose code was matched against a real card; the rest
- * stay -1.
+ * stay -1. A mule's settings history (<root>/AS11/*.as11set) gives each day
+ * the record in force when that day ended; when both are in force on a day,
+ * the one the machine applied later wins.
  *
  * The STR is APPENDED, never rewritten (the STR decision of 2026-10-31). A
  * folder that already holds an STR.edf, from a card copy or from earlier

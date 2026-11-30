@@ -542,3 +542,100 @@ TEST_F(StrAppend, NoSettingsFileLeavesTheSettingsUnsetAndADayOffGetsNone) {
     EXPECT_EQ(sample(record(file, header, 0), kModeAt), 1);
     EXPECT_EQ(sample(record(file, header, 1), kModeAt), -1);
 }
+
+// ── the settings history a mule pulls (AS11/settings-<from>.as11set) ──
+//
+// A mule pulls the machine's settings history spool, not its SettingProfiles.
+// It used to be kept and never read, so an AirCurve read by a mule had Mode -1
+// and no bi-level settings. Each day now takes the record in force when it
+// ended, as CpapDash reads the same spool.
+
+namespace {
+
+// A layout with an AirCurve's bi-level fields.
+const std::vector<Sig> kBiLevelSigs = {
+    {"Date", 0, 24836, 0, 24836, 1},       {"MaskOn", 0, 1440, 0, 1440, 10},
+    {"MaskOff", 0, 1440, 0, 1440, 10},     {"MaskEvents", 0, 255, 0, 255, 1},
+    {"Duration", 0, 1440, 0, 1440, 1},     {"Mode", 0, 15, 0, 15, 1},
+    {"S.VA.MinEPAP", 0, 200, 0, 20, 1},    {"S.S.IPAP", 0, 200, 0, 20, 1},
+    {"AHI", 0, 32767, 0, 32.767, 1},       {"Crc16", -32768, 32767, -32768, 32767, 1},
+};
+constexpr size_t kBlRecBytes = 2 * (1 + 10 + 10 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
+constexpr size_t kBlModeAt = 2 * (1 + 10 + 10 + 1 + 1);
+constexpr size_t kVaMinEpapAt = kBlModeAt + 2;
+constexpr size_t kSIpapAt = kBlModeAt + 4;
+
+// One settings record: applied at `applied_ms`, the active profile's STR code
+// `active`, a CPAP profile in slot 3, Spont (mode 4) in slot 4 with its IPAP,
+// VAuto (mode 7) in slot 9 with its minimum EPAP. Pressures in hundredths.
+Bytes settingsRecord(uint64_t applied_ms, int active, int s_ipap_x100, int va_min_epap_x100) {
+    Bytes attrs = fieldVarint(1, applied_ms);
+    Bytes act = fieldVarint(1, static_cast<uint64_t>(active));
+    Bytes cpap = fieldVarint(1, 1);
+    append(cpap, fieldVarint(2, 1000));
+    Bytes spont = fieldVarint(1, 4);
+    append(spont, fieldVarint(3, static_cast<uint64_t>(s_ipap_x100)));
+    Bytes vauto = fieldVarint(1, 7);
+    append(vauto, fieldVarint(4, static_cast<uint64_t>(va_min_epap_x100)));
+    Bytes profiles = fieldBytes(3, cpap);
+    append(profiles, fieldBytes(4, spont));
+    append(profiles, fieldBytes(9, vauto));
+    Bytes rec = fieldBytes(1, attrs);
+    append(rec, fieldBytes(2, act));
+    append(rec, fieldBytes(3, profiles));
+    return fieldBytes(3, rec);
+}
+
+}  // namespace
+
+TEST_F(StrAppend, AMulesSettingsHistoryGivesEachDayTheSettingsInForceThatDay) {
+    writeAll(layouts_ / "39420.edfh", layout(kBiLevelSigs));
+    // VAuto from 1 March (EPAP 5.5), S from noon on 3 March (IPAP 9).
+    Bytes spool = settingsRecord(kNoonEst - 3'600'000, 8, 800, 550);
+    append(spool, settingsRecord(kNoonEst + 2 * kDay + 10'000, 4, 900, 550));
+    writeAll(root_ / "AS11" / "settings-2000-01-01.as11set", spool);
+    summary("2026-03-01", {summaryDay(0, 400), summaryDay(1, 410), summaryDay(2, 420)});
+
+    const auto r = run();
+    ASSERT_TRUE(r.written) << r.why;
+    const Bytes after = readAll(str_);
+    const size_t header = after.size() - 3 * kBlRecBytes;
+    auto at = [&](size_t day, size_t off) {
+        return static_cast<int16_t>(after[header + day * kBlRecBytes + off] |
+                                    (after[header + day * kBlRecBytes + off + 1] << 8));
+    };
+    for (size_t d : {0u, 1u}) {
+        EXPECT_EQ(at(d, kBlModeAt), 8) << "day " << d;         // VAuto
+        EXPECT_EQ(at(d, kVaMinEpapAt), 55) << "day " << d;     // 5.5 cmH2O
+        EXPECT_EQ(at(d, kSIpapAt), 80) << "day " << d;
+    }
+    EXPECT_EQ(at(2, kBlModeAt), 4);                            // S from the 3rd
+    EXPECT_EQ(at(2, kSIpapAt), 90);
+}
+
+// Both sources there: the one the machine applied later wins the day.
+TEST_F(StrAppend, BetweenTheHistoryAndTheSettingsFileTheLaterAppliedWins) {
+    writeAll(layouts_ / "39420.edfh", layout(kBiLevelSigs));
+    writeAll(root_ / "AS11" / "settings-2000-01-01.as11set",
+             settingsRecord(kNoonEst - 3'600'000, 8, 800, 550));
+    // The SettingProfiles file applied on 2 March: S, IPAP 10.
+    const std::string json = std::string(R"({"FlowGenerator":{"SettingProfiles":{"Attributes":{"AppliedDateTime":")") +
+                             "2026-03-02T17:00:10.000Z" +
+                             R"("},"ActiveProfiles":{"TherapyProfile":"SpontProfile"},"TherapyProfiles":{)"
+                             R"("SpontProfile":{"TherapyMode":"Spont","TargetInspiratoryPressure":10.0}},)"
+                             R"("FeatureProfiles":{"TimeZoneFeature":{"TimeZoneOffset":"-05:00"}}}}})";
+    putSettings(root_, json);
+    summary("2026-03-01", {summaryDay(0, 400), summaryDay(1, 410)});
+
+    ASSERT_TRUE(run().written);
+    const Bytes after = readAll(str_);
+    const size_t header = after.size() - 2 * kBlRecBytes;
+    auto at = [&](size_t day, size_t off) {
+        return static_cast<int16_t>(after[header + day * kBlRecBytes + off] |
+                                    (after[header + day * kBlRecBytes + off + 1] << 8));
+    };
+    EXPECT_EQ(at(0, kBlModeAt), 8);      // 1 March: only the history
+    EXPECT_EQ(at(0, kSIpapAt), 80);
+    EXPECT_EQ(at(1, kBlModeAt), 4);      // 2 March: the file, applied later
+    EXPECT_EQ(at(1, kSIpapAt), 100);
+}
