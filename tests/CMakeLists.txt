@@ -95,6 +95,7 @@ set(TEST_SOURCES
     utils/test_TestIsolation.cpp
     utils/test_Desaturation.cpp
     utils/test_FileUtils.cpp
+    utils/test_WebUploadDir.cpp
     utils/test_CardResidue.cpp
     utils/test_CardImport.cpp
     utils/test_ArchiveRecordCount.cpp

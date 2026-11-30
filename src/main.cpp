@@ -72,6 +72,7 @@
 #include "utils/AppConfig.h"
 #include "utils/DeviceIdMigration.h"
 #include "utils/MachineIdentity.h"
+#include "utils/WebUploadDir.h"
 #include "utils/CardResidue.h"
 #include "utils/CardImport.h"
 #include "utils/SessionEnd.h"
@@ -1988,7 +1989,14 @@ int main(int argc, char** argv) {
                                "ico", "icns", "webp"})
                 .setIdleConnectionTimeout(120)
                 // Allow large CPAP zip / oximetry CSV uploads (default is 1 MB).
-                .setClientMaxBodySize(512 * 1024 * 1024);
+                .setClientMaxBodySize(512 * 1024 * 1024)
+                // A body over 64 KB is kept in <upload path>/tmp/ as it
+                // arrives. Drogon's default, ./uploads, is the working
+                // directory's: "/" for the macOS app opened from Finder
+                // (read-only: "Error 30 creating path ./uploads/tmp/00/" and
+                // no large upload), the home folder under the Linux unit, the
+                // install folder on Windows. The data folder's instead.
+                .setUploadPath(hms_cpap::webUploadDir(hms_cpap::AppConfig::dataDir()).string());
 
             // SPA fallback: read index.html from disk on each 404 so
             // frontend rebuilds take effect without restarting the service
