@@ -8,7 +8,11 @@
       "basis": "Calculado a partir dos valores que o gráfico desenha: um por minuto para os sinais do aparelho, a cada poucos segundos para o anel e um por respiração para a limitação de fluxo por respiração. O OSCAR usa os dados de resolução total do cartão, por isso estes valores não coincidirão exatamente."
     },
     "oximetryFrom": "Oximetria - {{device}}",
-    "oximetryOnly": "Apenas oximetria ({{device}}); nenhuma sessão de CPAP foi registada nesta noite",
+    "summaryOnly": "Só resumo: lida pelo Bluetooth do prisma enquanto o hms-cpap estava ligado. Por Bluetooth não chegam IAH, eventos nem curvas; o cartão SD continua a ser a noite completa. Não é exportado para o OSCAR.",
+    "summaryPressure": "Pressão (mediana)",
+    "summaryLeak": "Fuga (mediana)",
+    "summaryBreath": "Frequência respiratória (mediana)",
+    "oximetryOnly":"Apenas oximetria ({{device}}); nenhuma sessão de CPAP foi registada nesta noite",
     "oximetryUpload": "Envio",
     "expandHint": "(clique para expandir)",
     "eventDistribution": "Distribuição dos eventos",

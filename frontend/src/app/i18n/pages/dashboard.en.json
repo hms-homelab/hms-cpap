@@ -68,6 +68,7 @@
       "oximetryFrom": "{{device}} -- SpO2 & Heart Rate"
     },
     "keyMetrics": {
+      "summaryOnly": "Summary only (prisma over Bluetooth): no AHI",
       "title": "Key Metrics",
       "subtitle": "Last Session Performance",
       "ahiScore": "AHI Score",

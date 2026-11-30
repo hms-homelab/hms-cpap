@@ -8,7 +8,11 @@
       "basis": "Calculé à partir des valeurs tracées par le graphique : une par minute pour les signaux de l'appareil, toutes les quelques secondes pour la bague, une par respiration pour la limitation de débit par respiration. OSCAR utilise les données en pleine résolution de la carte, ces valeurs ne correspondront donc pas exactement."
     },
     "oximetryFrom": "Oxymétrie - {{device}}",
-    "oximetryOnly": "Oxymétrie seule ({{device}}) ; aucune séance de PPC n'a été enregistrée cette nuit",
+    "summaryOnly": "Résumé seulement : lu par le Bluetooth du prisma pendant que hms-cpap était connecté. Ni IAH, ni événements, ni courbes par Bluetooth ; la carte SD reste la nuit complète. Pas d'export vers OSCAR.",
+    "summaryPressure": "Pression (médiane)",
+    "summaryLeak": "Fuite (médiane)",
+    "summaryBreath": "Fréquence respiratoire (médiane)",
+    "oximetryOnly":"Oxymétrie seule ({{device}}) ; aucune séance de PPC n'a été enregistrée cette nuit",
     "oximetryUpload": "Import",
     "expandHint": "(cliquez pour développer)",
     "eventDistribution": "Répartition des événements",

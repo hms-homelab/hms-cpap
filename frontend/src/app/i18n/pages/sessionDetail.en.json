@@ -8,7 +8,11 @@
       "basis": "Calculated from the values the chart draws: one a minute for the machine's signals, every few seconds for the ring, one a breath for breath flow limitation. OSCAR uses the card's full-resolution data, so these figures won't match it exactly."
     },
     "oximetryFrom": "Oximetry - {{device}}",
-    "oximetryOnly": "Oximetry only ({{device}}); no CPAP session was recorded for this night",
+    "summaryOnly": "Summary only: read over the prisma's Bluetooth while hms-cpap was connected. No AHI, no events and no waveforms come over Bluetooth; the SD card stays the full night. Not exported to OSCAR.",
+    "summaryPressure": "Pressure (median)",
+    "summaryLeak": "Leak (median)",
+    "summaryBreath": "Breath rate (median)",
+    "oximetryOnly":"Oximetry only ({{device}}); no CPAP session was recorded for this night",
     "oximetryUpload": "Upload",
     "expandHint": "(click to expand)",
     "eventDistribution": "Event Distribution",

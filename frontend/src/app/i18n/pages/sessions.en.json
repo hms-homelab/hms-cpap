@@ -18,6 +18,9 @@
       "actions": "Actions"
     },
     "badge": {
+      "summaryOnly": "Summary only",
+      "summaryOnlyTitle": "Read over the prisma's Bluetooth: usage, pressure, leak and breath rate. No AHI, no events, no waveforms. The SD card stays the full night.",
+      "noAhi": "No AHI over Bluetooth",
       "oxiOnly": "O2 only",
       "oxiOnlyTitle": "O2 ring recording only; no CPAP session was recorded for this night.",
       "live": "LIVE",

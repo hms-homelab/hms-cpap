@@ -12,7 +12,7 @@ import { formatTimestamps, eventAnnotations, eventLegend, isDesaturation, breath
 import { detectDesaturations, desatAnnotations, odiPerHour, inferSampleSec } from '../../utils/signal-analysis';
 import { formatIndex, shiftedClock } from '../../utils/format';
 import { oximetryDevices, originsOf } from '../../utils/oximetry-label';
-import { isGradable, indexLabelKey } from '../../utils/index-kind';
+import { isGradable, indexLabelKey, isSummaryOnlyNight } from '../../utils/index-kind';
 import { nightAhi, sessionSeconds } from './night-ahi';
 import { nightDesaturations } from './night-odi';
 import { hasAnyValue, hasReading, sessionPressurePlan, SessionPressurePlan } from './session-pressure';
@@ -125,15 +125,30 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
         {{ 'sessionDetail.oximetryFrom' | translate:{ device: oximetryDevice } }}
       </p>
 
+      <!-- SDD-085 D4: a prisma night read over Bluetooth: no AHI, no events, no curves. -->
+      <div class="o2-only-note" *ngIf="summaryOnly">
+        <i class="fa-brands fa-bluetooth-b"></i>
+        {{ 'sessionDetail.summaryOnly' | translate }}
+      </div>
+
       <div class="cards">
+        <app-metric-card *ngIf="summaryOnly && summaryValue('mask_press_50') as v"
+          [label]="'sessionDetail.summaryPressure' | translate" [value]="v" unit="cmH2O"
+          icon="fa-solid fa-gauge" iconColor="#60a5fa" />
+        <app-metric-card *ngIf="summaryOnly && summaryValue('leak_50', 0) as v"
+          [label]="'sessionDetail.summaryLeak' | translate" [value]="v" unit=""
+          icon="fa-solid fa-wind" iconColor="#60a5fa" />
+        <app-metric-card *ngIf="summaryOnly && summaryValue('resp_rate_50', 0) as v"
+          [label]="'sessionDetail.summaryBreath' | translate" [value]="v" unit="/min"
+          icon="fa-solid fa-lungs" iconColor="#60a5fa" />
         <!-- SDD-024: the card is named by the index it is showing, and an
              apnea-only index gets no severity colour -- see ahiColor. -->
-        <app-metric-card *ngIf="!oximetryOnly" [label]="indexLabelKey(session) | translate"
+        <app-metric-card *ngIf="!oximetryOnly && !summaryOnly" [label]="indexLabelKey(session) | translate"
           [value]="fmtIndex(session.ahi, '0.00')" unit="events/h"
           icon="fa-solid fa-heart-pulse" [iconColor]="ahiColor" />
         <app-metric-card label="Duration" [value]="isLive ? liveDuration : fmtDuration(session.duration_hours)" unit=""
           icon="fa-solid fa-clock-rotate-left" iconColor="#60a5fa" />
-        <app-metric-card *ngIf="!oximetryOnly" label="Events" [value]="session.archive_only ? '—' : (session.total_events || '0')" unit=""
+        <app-metric-card *ngIf="!oximetryOnly && !summaryOnly" label="Events" [value]="session.archive_only ? '—' : (session.total_events || '0')" unit=""
           icon="fa-solid fa-triangle-exclamation" [iconColor]="eventsColor" />
         <app-metric-card *ngIf="hasSpo2"
           label="SpO2" [value]="displaySpo2.toFixed(1)" unit="%"
@@ -406,6 +421,14 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
   loadError = '';
   hasEvents = false;
   oximetryOnly = false;
+  /** SDD-085 D4: the night is a prisma's Bluetooth summary (no sessions behind it). */
+  summaryOnly = false;
+
+  /** A summary-only night's figure, rounded, or '' when it has none. */
+  summaryValue(key: string, places = 1): string {
+    const v = Number((this.session as any)?.[key]);
+    return (this.session as any)?.[key] != null && isFinite(v) ? v.toFixed(places) : '';
+  }
 
   // Live session
   isLive = false;
@@ -617,6 +640,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
     this.session = null;
     this.isLive = false;
     this.oximetryOnly = false;
+    this.summaryOnly = false;
 
     forkJoin({
       detail: this.api.getSessionDetail(this.date).pipe(catchError(() => of([]))),
@@ -632,6 +656,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
       // Merge all sessions for the night into one combined view
       if (detail.length > 0) {
         this.session = this.mergeSessions(detail);
+        this.summaryOnly = isSummaryOnlyNight(detail[0] as any);
       } else if (oximetry?.timestamps?.length) {
         // A night with only an O2 recording (CSV upload or BLE pull, no CPAP
         // data): render the page from the oximetry charts alone.

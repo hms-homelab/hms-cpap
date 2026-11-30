@@ -8,7 +8,11 @@
       "basis": "A diagramon ábrázolt értékekből számolva: a készülék jeleinél percenként egy, a gyűrűnél néhány másodpercenként, a légvételenkénti áramláskorlátozásnál légvételenként egy. Az OSCAR a kártya teljes felbontású adatait használja, ezért ezek az értékek nem fognak pontosan egyezni vele."
     },
     "oximetryFrom": "Oximetria - {{device}}",
-    "oximetryOnly": "Csak oximetria ({{device}}); ezen az éjszakán nem rögzült CPAP-alkalom",
+    "summaryOnly": "Csak összegzés: a prisma Bluetooth-án olvasva, amíg a hms-cpap csatlakoztatva volt. Bluetooth-on nem jön AHI, esemény és görbe; az SD-kártya marad a teljes éjszaka. Nem kerül exportálásra az OSCAR-ba.",
+    "summaryPressure": "Nyomás (medián)",
+    "summaryLeak": "Szivárgás (medián)",
+    "summaryBreath": "Légzésszám (medián)",
+    "oximetryOnly":"Csak oximetria ({{device}}); ezen az éjszakán nem rögzült CPAP-alkalom",
     "oximetryUpload": "Feltöltés",
     "expandHint": "(kattintson a kibontáshoz)",
     "eventDistribution": "Események megoszlása",

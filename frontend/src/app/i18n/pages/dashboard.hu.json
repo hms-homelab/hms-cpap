@@ -68,6 +68,7 @@
       "oximetryFrom": "{{device}} -- SpO2 és pulzusszám"
     },
     "keyMetrics": {
+      "summaryOnly": "Csak összegzés (prisma Bluetooth-on): nincs AHI",
       "title": "Fő mérőszámok",
       "subtitle": "Az utolsó alvásidőszak teljesítménye",
       "ahiScore": "AHI-pontszám",

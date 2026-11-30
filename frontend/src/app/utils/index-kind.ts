@@ -55,3 +55,12 @@ export function indexLabelKey(row: HasIndexKind | null | undefined): string {
 export function isGradable(row: HasIndexKind | null | undefined): boolean {
   return isGradableAhi(row);
 }
+
+/**
+ * SDD-085 D4: a night read over a prisma's Bluetooth. It has usage and the
+ * machine's figures but no index of any kind and no events, so it is neither
+ * an AHI nor an apnea index: every surface shows it as "summary only".
+ */
+export function isSummaryOnlyNight(row: { night_source?: string | null } | null | undefined): boolean {
+  return !!row && row.night_source === 'prisma_ble';
+}

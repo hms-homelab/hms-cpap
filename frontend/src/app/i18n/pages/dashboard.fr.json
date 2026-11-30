@@ -68,6 +68,7 @@
       "oximetryFrom": "{{device}} -- SpO2 et fréquence cardiaque"
     },
     "keyMetrics": {
+      "summaryOnly": "Résumé seulement (prisma par Bluetooth) : pas d'IAH",
       "title": "Indicateurs clés",
       "subtitle": "Performance de la dernière session",
       "ahiScore": "Score IAH",
