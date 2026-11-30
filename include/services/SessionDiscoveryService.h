@@ -107,12 +107,15 @@ public:
     /// SDD-054: discoverNewSessions on listings the caller already took. The
     /// collector decides which folders a burst lists (ListingPlan) and lists
     /// each once; the same rules then pick the sessions, with no second
-    /// listing of the index or of any folder.
+    /// listing of the index or of any folder. [now] is the burst's own clock,
+    /// the one it planned the listings on, so "today" and "the last 48 hours"
+    /// are read on the same instant; the host's clock when not given.
     std::vector<SessionFileSet> discoverInListings(
         const std::map<std::string, std::vector<EzShareFileEntry>>& listings,
         std::optional<std::chrono::system_clock::time_point> last_session_start,
         std::optional<std::chrono::system_clock::time_point> retain_from = std::nullopt,
-        const std::set<std::string>& catch_up_folders = {});
+        const std::set<std::string>& catch_up_folders = {},
+        std::optional<std::chrono::system_clock::time_point> now = std::nullopt);
 
     /// The folders discoverNewSessions would scan from the index: every folder
     /// on or after [anchor]'s local date, plus the day before it (early-morning
@@ -130,7 +133,8 @@ private:
                            std::optional<std::chrono::system_clock::time_point> last_session_start,
                            std::optional<std::chrono::system_clock::time_point> retain_from,
                            const std::set<std::string>& catch_up_folders,
-                           std::vector<SessionFileSet>& out);
+                           std::vector<SessionFileSet>& out,
+                           std::chrono::system_clock::time_point real_now);  // the host's clock, or the burst's
 };
 
 } // namespace hms_cpap

@@ -401,7 +401,7 @@ SessionDiscoveryService::discoverNewSessions(
                   << " sessions in " << folder << std::endl;
 
         keepWanted(folder, folder_sessions, last_session_start, retain_from,
-                   catch_up_folders, all_sessions);
+                   catch_up_folders, all_sessions, std::chrono::system_clock::now());
     }
 
     std::cout << "CPAP: Discovered " << all_sessions.size()
@@ -414,8 +414,10 @@ std::vector<SessionFileSet> SessionDiscoveryService::discoverInListings(
     const std::map<std::string, std::vector<EzShareFileEntry>>& listings,
     std::optional<std::chrono::system_clock::time_point> last_session_start,
     std::optional<std::chrono::system_clock::time_point> retain_from,
-    const std::set<std::string>& catch_up_folders) {
+    const std::set<std::string>& catch_up_folders,
+    std::optional<std::chrono::system_clock::time_point> now) {
 
+    const auto at = now.value_or(std::chrono::system_clock::now());
     std::vector<SessionFileSet> all_sessions;
     for (const auto& [folder, files] : listings) {
         auto folder_sessions = groupFiles(files, folder);
@@ -423,7 +425,7 @@ std::vector<SessionFileSet> SessionDiscoveryService::discoverInListings(
         std::cout << "CPAP: Found " << folder_sessions.size()
                   << " sessions in " << folder << std::endl;
         keepWanted(folder, folder_sessions, last_session_start, retain_from,
-                   catch_up_folders, all_sessions);
+                   catch_up_folders, all_sessions, at);
     }
     std::cout << "CPAP: Discovered " << all_sessions.size()
               << " new sessions to download" << std::endl;
@@ -468,12 +470,12 @@ void SessionDiscoveryService::keepWanted(
     std::optional<std::chrono::system_clock::time_point> last_session_start,
     std::optional<std::chrono::system_clock::time_point> retain_from,
     const std::set<std::string>& catch_up_folders,
-    std::vector<SessionFileSet>& out) {
+    std::vector<SessionFileSet>& out,
+    std::chrono::system_clock::time_point real_now) {
 
     // Filter sessions: include NEW sessions OR sessions from TODAY (growing files)
     // Use both localtime and UTC to handle Docker containers that default to UTC,
     // and the machine's own date (SDD-074 D7). Wide on purpose.
-    auto real_now = std::chrono::system_clock::now();
     std::time_t now_time = std::chrono::system_clock::to_time_t(real_now);
     // Session starts are labels: "now" on the machine's clock, the same frame.
     const auto now = machine_clocks::nowWall(machine_clocks::primaryDevice(), real_now);

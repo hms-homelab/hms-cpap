@@ -3469,8 +3469,11 @@ bool BurstCollectorService::executeBurstCycle() {
                 std::cout << "CPAP: importing " << from_record
                           << " folder(s) from their stored listing" << std::endl;
 
+            // "Today" and "recent" on the clock this burst planned on (now_s),
+            // not a second read of the host's.
             new_sessions = discovery_service_->discoverInListings(
-                discover_in, last_session_start, retain_from, resume);
+                discover_in, last_session_start, retain_from, resume,
+                std::chrono::system_clock::time_point(std::chrono::seconds(now_s)));
 
             if (fault_streak_) {
                 // D6: the card answers again after a failure streak. Once per
