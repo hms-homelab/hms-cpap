@@ -129,6 +129,16 @@
       "currentPressure": "Pressão atual",
       "maxPressure": "Pressão máxima"
     },
+    "prismaLive": {
+      "title": "prisma, ao vivo",
+      "subtitle": "Atualiza cerca de uma vez por segundo enquanto o motor funciona",
+      "pressure": "Pressão",
+      "leak": "Fuga",
+      "breathRate": "Frequência respiratória",
+      "maskFit": "Ajuste da máscara",
+      "stale": "Sem atualização há {{seconds}} s",
+      "note": "Os valores do próprio aparelho por Bluetooth. Fuga e ajuste da máscara (1 a 4) tal como o aparelho os dá."
+    },
     "as11Live": {
       "title": "AirSense 11, ao vivo",
       "subtitle": "Atualiza a cada poucos segundos enquanto o aparelho está em terapia",

@@ -138,6 +138,15 @@
       "pairDifferentDone": "Törölve. Párosítsa az új készüléket a Készülékek oldalon.",
       "pairDifferentFailed": "Nem sikerült törölni: {{error}}"
     },
+    "prisma": {
+      "heading": "Löwenstein prisma Bluetooth-on",
+      "desc": "Löwenstein prisma olvasása a számítógép Bluetooth-án: élő értékek, amíg a motor jár, és a készülék saját összegzése az éjszaka után. Események és görbék nélkül. Párosítsa az Eszközök oldalon.",
+      "enabled": "prisma olvasása a számítógép Bluetooth-án",
+      "address": "A készülék címe (nem kötelező)",
+      "addressHint": "Üres: az első elérhető prisma. A párosítás megjegyzi a készüléket.",
+      "modeNote": "Akkor is olvas, ha egy másik forrás itt azt jelzi, hogy az éjszaka véget ért. Terápia közben soha.",
+      "summaryOnly": "A Bluetooth-on beolvasott éjszaka csak összegzés (használat, nyomás, szivárgás, légzésszám). Az SD-kártya marad a teljes éjszaka, és csak a kártya éjszakái kerülnek az OSCAR-ba."
+    },
     "ds2": {
       "heading": "DreamStation 2 Bluetooth-on",
       "desc": "Philips DreamStation 2 olvasása a számítógép Bluetooth-án, az éjszaka után: minden munkamenet összesítője és eseményei, áramlási görbe nélkül. Párosítás az Eszközök oldalon.",

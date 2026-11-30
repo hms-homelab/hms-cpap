@@ -133,6 +133,14 @@ input[type="file"] { font-size: 0.8rem; color: #bbb; max-width: 100%; }
 .ds2-pair .row, .ds2-import .row { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
 .ds2-import .row { justify-content: flex-start; align-items: center; }
 
+/* SDD-085 */
+.prisma-title { font-weight: 600 }
+.inline-form label.prisma-tick { flex-direction: row; gap: .5rem; color: #ddd }
+.ds2-pair .prisma-code-row { justify-content: center }
+.prisma-code { width: 7rem; text-align: center; font: 600 1.8rem monospace; letter-spacing: .25em }
+.prisma-nights .tag { font-size: .7rem; color: var(--amber) }
+.prisma-nights td { padding: 0 .7rem 0 0; font-size: .8rem }
+
 pre.logs { max-height: 240px; overflow: auto; background: #0c0d14; border: 1px solid #23253a; border-radius: 6px; padding: 0.6rem;
   font-size: 0.75rem; line-height: 1.4; color: #c8cede; white-space: pre-wrap; word-break: break-word; margin: 0.2rem 0; }
 

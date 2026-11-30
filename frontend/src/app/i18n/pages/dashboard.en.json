@@ -129,6 +129,16 @@
       "currentPressure": "Current Pressure",
       "maxPressure": "Max Pressure"
     },
+    "prismaLive": {
+      "title": "prisma, live",
+      "subtitle": "Updates about once a second while the blower runs",
+      "pressure": "Pressure",
+      "leak": "Leak",
+      "breathRate": "Breath rate",
+      "maskFit": "Mask fit",
+      "stale": "No update for {{seconds}} s",
+      "note": "The machine's own figures over Bluetooth. Leak and mask fit (1 to 4) as the machine reports them."
+    },
     "as11Live": {
       "title": "AirSense 11, live",
       "subtitle": "Updates every few seconds while the machine is in therapy",

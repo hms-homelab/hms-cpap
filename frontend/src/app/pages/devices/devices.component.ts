@@ -20,6 +20,9 @@ import {
   MuleDs2Pairing, muleDs2ErrorKey, muleDs2ModePayload, muleDs2On, muleDs2Pairing, muleDs2Reading, muleDs2RefusalKey,
   muleDs2Switch,
 } from './mule-ds2-model';
+import {
+  PrismaNightLine, isPrismaCode, prismaLinkKey, prismaNightLines, prismaPairRunning, prismaPairView, prismaRefusalKey,
+} from './prisma-model';
 import { sourceImage } from '../../utils/source-image';
 import { BridgeSourceComponent } from '../../components/bridge-source/bridge-source.component';
 import { bridgeInUse } from '../../components/bridge-source/bridge-source-model';
@@ -98,6 +101,18 @@ export class DevicesComponent implements OnInit, OnDestroy {
   ds2ImportDraft: string | null = null;
   private ds2Timer: any = null;
 
+  // SDD-085: the prisma pairing over this computer's Bluetooth.
+  /** The panel is open: the notes and the D3 tick, then the pairing itself. */
+  prismaPanel = false;
+  /** D3: "the prisma app on my phone stops connecting", ticked. */
+  prismaUnderstood = false;
+  prismaCode = '';
+  /** The status, polled every second while a pairing runs. */
+  prismaLive: any = null;
+  prismaMessage = '';
+  prismaErr = false;
+  private prismaTimer: any = null;
+
   // SDD-065: a DreamStation 2 through a Mule & Miner, per unit card.
   /** The pairing panel is open on this card. */
   muleDs2Panel: Record<string, boolean> = {};
@@ -157,6 +172,7 @@ export class DevicesComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     if (this.timer) clearInterval(this.timer);
     this.ds2StopPolling();
+    this.prismaStopPolling();
   }
 
   load(fresh: boolean): void {
@@ -229,6 +245,17 @@ export class DevicesComponent implements OnInit, OnDestroy {
           this.load(false);
         },
         error: (e) => this.note(d, this.t.instant('devices.ds2.forgetFailed', { error: errorText(e) }), true),
+      });
+      return;
+    }
+    if (p.action === 'prisma_forget') {
+      this.api.prismaForgetPairing().subscribe({
+        next: (r: any) => {
+          this.note(d, this.t.instant(r?.unpaired_os ? 'devices.prisma.forgotten' : 'devices.prisma.forgottenOsKeeps'), false);
+          this.prismaLive = null;
+          this.load(false);
+        },
+        error: (e) => this.note(d, this.t.instant('devices.prisma.forgetFailed', { error: errorText(e) }), true),
       });
       return;
     }
@@ -1062,6 +1089,108 @@ export class DevicesComponent implements OnInit, OnDestroy {
     });
   }
 
+  // ── SDD-085: a Löwenstein prisma over Bluetooth ──────────────────────────
+
+  /** The freshest status: the second-by-second poll while pairing, else the list's. */
+  prismaStatus(d: DeviceEntry): any {
+    return this.prismaLive ?? d.detail;
+  }
+
+  prismaView(d: DeviceEntry): { phase: string; key: string } {
+    return prismaPairView(this.prismaStatus(d));
+  }
+
+  prismaLinkLine(d: DeviceEntry): string {
+    return this.t.instant(prismaLinkKey(d.detail));
+  }
+
+  prismaNights(d: DeviceEntry): PrismaNightLine[] {
+    return prismaNightLines(d.detail);
+  }
+
+  /** Pair: first the notes and the one tick (D3), then Start. */
+  prismaOpenPanel(): void {
+    this.prismaPanel = true;
+    this.prismaUnderstood = false;
+    this.prismaCode = '';
+    this.prismaMessage = '';
+    this.prismaErr = false;
+    this.prismaLive = null;
+  }
+
+  prismaClosePanel(): void {
+    this.prismaPanel = false;
+    this.prismaMessage = '';
+    this.prismaLive = null;
+    this.prismaStopPolling();
+  }
+
+  prismaPairStart(d: DeviceEntry): void {
+    this.prismaMessage = '';
+    this.prismaErr = false;
+    this.prismaCode = '';
+    this.api.prismaPairStart(this.prismaUnderstood).subscribe({
+      next: () => this.prismaStartPolling(),
+      error: (e) => this.prismaRefused(e?.error),
+    });
+  }
+
+  prismaCodeOk(): boolean {
+    return isPrismaCode(this.prismaCode);
+  }
+
+  prismaSendCode(): void {
+    if (!this.prismaCodeOk()) return;
+    this.api.prismaPairCode(this.prismaCode.trim()).subscribe({
+      next: () => this.prismaPoll(),
+      error: (e) => { this.prismaRefused(e?.error); this.prismaPoll(); },
+    });
+  }
+
+  prismaPairCancel(): void {
+    this.api.prismaPairCancel().subscribe({ next: () => this.prismaPoll(), error: () => this.prismaPoll() });
+  }
+
+  prismaReadNow(d: DeviceEntry): void {
+    this.api.prismaRead().subscribe({
+      next: () => { this.note(d, this.t.instant('devices.prisma.readAsked'), false); this.load(false); },
+      error: (e) => this.note(d, this.t.instant(prismaRefusalKey(e?.error?.result)), true),
+    });
+  }
+
+  askPrismaForget(d: DeviceEntry): void {
+    this.confirms.ask(d.key, 'prisma_forget', 'devices.prisma.forgetPairingConfirm', null);
+  }
+
+  private prismaRefused(r: any): void {
+    this.prismaMessage = this.t.instant(prismaRefusalKey(r?.result));
+    this.prismaErr = true;
+  }
+
+  private prismaStartPolling(): void {
+    this.prismaStopPolling();
+    this.prismaPoll();
+    this.prismaTimer = setInterval(() => this.prismaPoll(), 1000);
+  }
+
+  private prismaStopPolling(): void {
+    if (this.prismaTimer) clearInterval(this.prismaTimer);
+    this.prismaTimer = null;
+  }
+
+  private prismaPoll(): void {
+    this.api.getPrismaBleStatus().subscribe({
+      next: (s) => {
+        this.prismaLive = s;
+        if (!prismaPairRunning(s)) {
+          this.prismaStopPolling();
+          this.load(false);
+        }
+      },
+      error: () => {},
+    });
+  }
+
   // ── SDD-074: the Machine clock and the Ring clock ────────────────────────
 
   /** The form on this card: what was changed, else the saved clock as a form. */
@@ -1248,6 +1377,7 @@ export class DevicesComponent implements OnInit, OnDestroy {
       case 'as11_forget': return 'devices.as11.forgetPairing';
       case 'mule_as11_forget': return 'devices.mule.as11Forget';
       case 'ds2_forget': return 'devices.ds2.forgetPairing';
+      case 'prisma_forget': return 'devices.prisma.forgetPairing';
       case 'switch': return 'devices.confirm.verb.change';
       case 'config':
       case 'config_risk': return 'devices.config.send';
@@ -1257,7 +1387,7 @@ export class DevicesComponent implements OnInit, OnDestroy {
 
   isDestructive(action: string): boolean {
     return action === 'reset' || action === 'config_reset' || action === 'forget' || action === 'as11_forget' ||
-           action === 'ds2_forget' || action === 'mule_as11_forget';
+           action === 'ds2_forget' || action === 'mule_as11_forget' || action === 'prisma_forget';
   }
 
   /** The kind line under the name, unless the name already says it. */
@@ -1314,7 +1444,8 @@ export class DevicesComponent implements OnInit, OnDestroy {
       case 'ezshare':
       case 'flashair': return 'fa-solid fa-wifi';
       case 'as11_ble':
-      case 'ds2_ble': return 'fa-brands fa-bluetooth-b';
+      case 'ds2_ble':
+      case 'prisma_ble': return 'fa-brands fa-bluetooth-b';
       default: return 'fa-solid fa-plug';
     }
   }

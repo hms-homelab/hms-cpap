@@ -111,6 +111,15 @@ export interface AppConfig {
     read_mode?: 'daily' | 'manual';   // SDD-064 D5a: once a day at read_at, or only on Read now
     read_at?: string;                 // "HH:MM", local
   };
+  /** SDD-085: a Löwenstein prisma read over this host's own Bluetooth: live
+   *  values while the blower runs, and an after-night read on the DreamStation
+   *  2's rule. The pairing and the reader's key never live in the config. */
+  prisma_ble?: {
+    enabled: boolean;
+    address: string;       // empty: the first prisma the scan finds
+    read_mode?: 'daily' | 'manual';
+    read_at?: string;      // "HH:MM", local
+  };
   sleephq: {
     enabled: boolean;
     client_id: string;
