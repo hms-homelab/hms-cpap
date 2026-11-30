@@ -235,10 +235,78 @@ TEST(As11Session, AWrongCodeIsRefusedAndNothingIsKept) {
     EXPECT_EQ(rig.session.pairConfirm("4830", &c), Result::Verify);
     EXPECT_FALSE(c.valid());
     EXPECT_FALSE(rig.session.pairPending());
-    // #144: the machine's own code and message say which refusal it was.
-    EXPECT_EQ(rig.session.lastError(), "machine refused the code (-11005 refused)");
+    // #144: the machine's own code and message say which refusal it was, and
+    // how long after the code appeared it was typed.
+    EXPECT_EQ(rig.session.lastError(), "machine refused the code, typed 0 s after it appeared (-11005 refused)");
     // The exchange is closed: a second code needs a new start.
     EXPECT_EQ(rig.session.pairConfirm(kCode, &c), Result::Protocol);
+}
+
+// #144: the machine stops waiting for the code about 45 s after it shows it,
+// and then refuses even the right code with the same -11005 as a wrong one
+// (bench: confirmed at 45 s paired, at 50 s and 74 s refused, proof correct).
+// A refusal after that window says so, so the person knows to type faster
+// rather than to doubt the code.
+TEST(As11Session, ACodeRefusedAfterTheMachinesWindowIsLate) {
+    Rig rig;
+    rig.machine.respond = [](const json& req) -> std::vector<json> {
+        // The machine past its window: every confirmation refused.
+        if (req["method"] == "ConfirmKeyExchange")
+            return {FakeMachine::error(req, Session::kVerificationFailure)};
+        return pairingMachine(req);
+    };
+    auto now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+    rig.session.setClock([&now] { return now; });
+    ASSERT_EQ(rig.session.pairStart(), Result::WaitCode);
+    now += std::chrono::milliseconds(48500);
+    Credentials c;
+    EXPECT_EQ(rig.session.pairConfirm(kCode, &c), Result::Late);
+    EXPECT_FALSE(c.valid());
+    EXPECT_FALSE(rig.session.pairPending());
+    EXPECT_EQ(rig.session.lastError(),
+              "machine refused the code, typed 48 s after it appeared: it stops waiting about 45 s "
+              "after showing it (-11005 refused)");
+}
+
+TEST(As11Session, ACodeRefusedInsideTheWindowIsAPlainRefusal) {
+    Rig rig;
+    rig.machine.respond = pairingMachine;
+    auto now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+    rig.session.setClock([&now] { return now; });
+    ASSERT_EQ(rig.session.pairStart(), Result::WaitCode);
+    now += std::chrono::seconds(45);
+    Credentials c;
+    EXPECT_EQ(rig.session.pairConfirm("4830", &c), Result::Verify);
+    EXPECT_EQ(rig.session.lastError(), "machine refused the code, typed 45 s after it appeared (-11005 refused)");
+}
+
+TEST(As11Session, ARightCodeInsideTheWindowPairsWhateverTheWait) {
+    Rig rig;
+    rig.machine.respond = pairingMachine;
+    auto now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+    rig.session.setClock([&now] { return now; });
+    ASSERT_EQ(rig.session.pairStart(), Result::WaitCode);
+    now += std::chrono::seconds(44);
+    Credentials c;
+    EXPECT_EQ(rig.session.pairConfirm(kCode, &c), Result::Ok);
+    EXPECT_TRUE(c.valid());
+}
+
+// Only the machine's VerificationFailure is read as late: no answer at all
+// after a long wait is still "no answer".
+TEST(As11Session, ALateConfirmationWithNoAnswerIsNotCalledLate) {
+    Rig rig;
+    rig.machine.respond = [](const json& req) -> std::vector<json> {
+        if (req["method"] == "StartKeyExchange") return pairingMachine(req);
+        return {};
+    };
+    auto now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+    rig.session.setClock([&now] { return now; });
+    ASSERT_EQ(rig.session.pairStart(), Result::WaitCode);
+    now += std::chrono::seconds(60);
+    Credentials c;
+    EXPECT_EQ(rig.session.pairConfirm(kCode, &c), Result::Protocol);
+    EXPECT_EQ(rig.session.lastError(), "no answer to the confirmation");
 }
 
 TEST(As11Session, AMachineWhoseProofDoesNotVerifyIsRefused) {

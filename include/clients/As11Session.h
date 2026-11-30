@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -57,6 +58,7 @@ enum class Result {
     Connect,       // the link went away (or never came)
     RadioOff,      // the host's own Bluetooth is off and rf-kill holds it off
     Verify,        // the machine refused the code or the credentials
+    Late,          // pairConfirm: refused, and the code came after the machine stopped waiting
     Protocol,      // no reply in time, or a reply that did not parse
     Spool,         // a fragment lost, undecodable, or the spool stalled
 };
@@ -151,6 +153,15 @@ public:
     /// holds a key, a code or the clientId.
     std::string lastError() const;
 
+    /// #144: how long the machine waits for its code after StartKeyExchange,
+    /// as measured on the bench (a confirmation at 45 s paired, at 50 s and
+    /// 74 s the right code was refused with VerificationFailure). A refusal
+    /// later than this is Result::Late, not a wrong code.
+    static constexpr int kCodeWindowSeconds = 45;
+    /// The clock the code's age is read on; the tests set their own.
+    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+    void setClock(Clock clock);
+
     // ── the live night (SDD-057 step 4), in an open session ──
 
     /// What the machine pushes once subscribed and streaming. Called on the
@@ -231,6 +242,8 @@ private:
     bool pair_pending_ = false;
     Srp srp_;
     std::string server_pk_, salt_;
+    Clock clock_ = [] { return std::chrono::steady_clock::now(); };
+    std::chrono::steady_clock::time_point code_shown_at_{};   // the StartKeyExchange reply
 
     enum class SpoolState { Idle, Running, Done, Failed };
     SpoolState spool_state_ = SpoolState::Idle;

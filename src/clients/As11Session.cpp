@@ -27,6 +27,7 @@ const char* resultText(Result r) {
     case Result::Connect:   return "connect failed";
     case Result::RadioOff:  return "Bluetooth is switched off on this computer (rf-kill)";
     case Result::Verify:    return "machine refused the code or the pairing";
+    case Result::Late:      return "the code came after the machine stopped waiting for it";
     case Result::Protocol:  return "no answer or a bad one";
     case Result::Spool:     return "fragment lost or stalled";
     }
@@ -442,7 +443,14 @@ Result Session::pairStart() {
     server_pk_ = *server_pk;
     salt_ = *salt;
     pair_pending_ = true;
+    // #144: the machine shows its code now and waits about 45 s for it.
+    code_shown_at_ = clock_();
     return Result::WaitCode;
+}
+
+void Session::setClock(Clock clock) {
+    std::lock_guard<std::mutex> lk(m_);
+    if (clock) clock_ = std::move(clock);
 }
 
 void Session::pairCancel() {
@@ -492,9 +500,21 @@ Result Session::pairConfirm(const std::string& code, Credentials* out) {
         if (!connected_ && !ec) {
             last_error_ = "the machine disconnected before it confirmed";
             r = Result::Connect;
+        } else if (!ec) {
+            last_error_ = "no answer to the confirmation";
+            r = Result::Protocol;
         } else {
-            last_error_ = ec ? "machine refused the code" + rpc_error_ : "no answer to the confirmation";
-            r = ec ? Result::Verify : Result::Protocol;
+            // #144: the machine refuses a right code typed after its window
+            // with the same VerificationFailure as a wrong one; the code's age
+            // tells them apart, and is in the text either way.
+            const auto age = std::chrono::duration_cast<std::chrono::seconds>(clock_() - code_shown_at_).count();
+            const bool late = ec == kVerificationFailure && age > kCodeWindowSeconds;
+            last_error_ = "machine refused the code, typed " + std::to_string(age) + " s after it appeared";
+            if (late)
+                last_error_ += ": it stops waiting about " + std::to_string(kCodeWindowSeconds) +
+                               " s after showing it";
+            last_error_ += rpc_error_;
+            r = late ? Result::Late : Result::Verify;
         }
     } else if (!client_id || !m2 || !nonce || client_id->empty() || client_id->size() > 32) {
         last_error_ = "confirmation reply malformed";

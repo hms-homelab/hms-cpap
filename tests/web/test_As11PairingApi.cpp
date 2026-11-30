@@ -175,6 +175,18 @@ TEST(As11PairingApi, AWrongCodeIsAVerifyFailure) {
     EXPECT_FALSE(as11api::status(&p, true, true).body["paired"].asBool());
 }
 
+// #144: a right code typed after the machine stopped waiting is its own
+// result, so the page says "type it sooner" instead of "wrong code".
+TEST(As11PairingApi, ACodeTooLateIsNotAWrongCode) {
+    FakePairing p;
+    p.confirm_result = Result::Late;
+    as11api::start(&p, true, true);
+    auto r = as11api::confirm(&p, true, true, "1234");
+    EXPECT_FALSE(r.body["ok"].asBool());
+    EXPECT_EQ(r.body["state"].asString(), "failed");
+    EXPECT_EQ(r.body["result"].asString(), "late");
+}
+
 TEST(As11PairingApi, ATypoKeepsTheExchangeOpen) {
     FakePairing p;
     as11api::start(&p, true, true);
@@ -273,6 +285,7 @@ TEST(As11PairingApi, EveryResultHasAStableCode) {
     EXPECT_STREQ(as11api::resultCode(Result::NotPaired), "not_paired");
     EXPECT_STREQ(as11api::resultCode(Result::Connect), "connect");
     EXPECT_STREQ(as11api::resultCode(Result::Verify), "verify");
+    EXPECT_STREQ(as11api::resultCode(Result::Late), "late");
     EXPECT_STREQ(as11api::resultCode(Result::Protocol), "protocol");
     EXPECT_STREQ(as11api::resultCode(Result::Spool), "spool");
     EXPECT_EQ(as11api::normaliseCode("0042"), "0042");

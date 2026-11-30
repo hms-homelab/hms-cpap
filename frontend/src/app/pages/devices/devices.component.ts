@@ -874,7 +874,7 @@ export class DevicesComponent implements OnInit, OnDestroy {
                    : backend === 'winrt' ? 'devices.as11.errRadioOffWin'
                    : 'devices.as11.errRadioOff';
     const key: Record<string, string> = {
-      connect: 'devices.as11.errConnect', radio_off: radioOff, verify: 'devices.as11.errVerify',
+      connect: 'devices.as11.errConnect', radio_off: radioOff, verify: 'devices.as11.errVerify', late: 'devices.as11.errLate',
       protocol: 'devices.as11.errTimeout', bad_code: 'devices.as11.errBadCode', no_pairing: 'devices.as11.errNoPairing',
       disabled: 'devices.as11.errDisabled', not_compiled: 'devices.as11.notCompiled',
     };
