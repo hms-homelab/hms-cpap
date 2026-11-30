@@ -95,11 +95,35 @@ public:
     virtual bool connected() const = 0;
     /// Notifications off, link down. Safe to call twice.
     virtual void close() = 0;
+    /// SDD-085: one write to the side characteristic (GattSpec::side_write_uuid).
+    /// Fails where the link has none.
+    virtual WriteResult writeSide(const std::vector<uint8_t>& piece, bool with_response) {
+        (void)piece;
+        (void)with_response;
+        WriteResult r;
+        r.error = "this link has no side characteristic";
+        return r;
+    }
 };
 
 struct GattSpec {
     std::string write_uuid;    // normalizeUuid form
     std::string notify_uuid;
+    /// SDD-085: a second pair, for a device that carries flow control beside
+    /// its data (the prisma's credits). Both empty for every other device.
+    /// When set, the side notify (or indicate) is turned on BEFORE the main
+    /// one: on the prisma it is the protected one whose refusal starts the
+    /// bond. Its values arrive on LinkHandlers::side_notify.
+    std::string side_write_uuid;
+    std::string side_notify_uuid;
+    bool hasSide() const { return !side_write_uuid.empty() && !side_notify_uuid.empty(); }
+    /// The side pair as a spec of its own (for pickCharacteristics).
+    GattSpec side() const {
+        GattSpec g;
+        g.write_uuid = side_write_uuid;
+        g.notify_uuid = side_notify_uuid;
+        return g;
+    }
 };
 
 /// Which of a device's characteristics [spec] wants: the index (into
@@ -119,6 +143,8 @@ struct LinkHandlers {
     std::function<void()> ready;
     std::function<void(const std::vector<uint8_t>&)> notify;
     std::function<void()> disconnected;
+    /// SDD-085: values of GattSpec::side_notify_uuid.
+    std::function<void(const std::vector<uint8_t>&)> side_notify;
 };
 
 struct ConnectOptions {
@@ -139,8 +165,8 @@ struct DiscoverResult {
 };
 
 /// SDD-064: an OS bond, made by LE Secure Connections numeric comparison.
-/// Only the DreamStation 2 asks for one; the AirSense 11 and the rings never
-/// call pair() (SDD-063 D4 stands for them).
+/// Only the DreamStation 2 and the prisma (SDD-085, Just Works) ask for one;
+/// the AirSense 11 and the rings never call pair() (SDD-063 D4 stands for them).
 enum class PairOutcome {
     Paired,        // bonded now
     Rejected,      // the user said the codes differ, or the device refused
@@ -169,6 +195,10 @@ struct PairHandlers {
     /// Where the OS shows its own pairing window (macOS): called each time
     /// the device asked for a bond and the OS is asking the user now.
     std::function<void()> os_prompt;
+    /// SDD-085: the device bonds "Just Works" (no code at the link level; the
+    /// prisma asks for its code later, in its own protocol). The backend
+    /// accepts the OS's yes/no question itself instead of calling confirm.
+    bool just_works = false;
 };
 
 class ITransport {

@@ -75,6 +75,11 @@ struct CbState {
     CBCharacteristic* notify_char = nil;
     bool notify_done = false;
     std::string notify_error;
+    // SDD-085: the side pair (the prisma's credits), nil for other devices.
+    CBCharacteristic* side_write_char = nil;
+    CBCharacteristic* side_notify_char = nil;
+    bool side_notify_done = false;
+    std::string side_notify_error;
     bool write_done = false;
     std::string write_error;
     LinkHandlers handlers;
@@ -93,13 +98,22 @@ public:
     ~CbLink() override { close(); }
 
     WriteResult write(const std::vector<uint8_t>& piece, bool with_response) override {
+        return writeTo(false, piece, with_response);
+    }
+
+    // SDD-085: the side characteristic (the prisma's credits).
+    WriteResult writeSide(const std::vector<uint8_t>& piece, bool with_response) override {
+        return writeTo(true, piece, with_response);
+    }
+
+    WriteResult writeTo(bool side, const std::vector<uint8_t>& piece, bool with_response) {
         WriteResult r;
         CBPeripheral* p = nil;
         CBCharacteristic* c = nil;
         {
             std::lock_guard<std::mutex> lk(s_->m);
             p = s_->active;
-            c = s_->write_char;
+            c = side ? s_->side_write_char : s_->write_char;
             if (!p || !c || !s_->connected) {
                 r.error = "the link is closed";
                 return r;
@@ -172,6 +186,8 @@ public:
             if (!p) return;
             if (s->notify_char && p.state == CBPeripheralStateConnected)
                 [p setNotifyValue:NO forCharacteristic:s->notify_char];
+            if (s->side_notify_char && p.state == CBPeripheralStateConnected)
+                [p setNotifyValue:NO forCharacteristic:s->side_notify_char];
             [s->manager cancelPeripheralConnection:p];
         });
         std::lock_guard<std::mutex> lk(s->m);
@@ -179,6 +195,8 @@ public:
         s->handlers = {};
         s->write_char = nil;
         s->notify_char = nil;
+        s->side_write_char = nil;
+        s->side_notify_char = nil;
         s->cv.notify_all();
     }
 
@@ -330,6 +348,10 @@ public:
             s_->notify_char = nil;
             s_->notify_done = false;
             s_->notify_error.clear();
+            s_->side_write_char = nil;
+            s_->side_notify_char = nil;
+            s_->side_notify_done = false;
+            s_->side_notify_error.clear();
             s_->handlers = std::move(handlers);
         }
         auto s = s_;
@@ -372,7 +394,11 @@ public:
         // The characteristics, by UUID, across every service.
         __block CBCharacteristic* wc = nil;
         __block CBCharacteristic* nc = nil;
+        __block CBCharacteristic* swc = nil;
+        __block CBCharacteristic* snc = nil;
         const std::string want_w = spec.write_uuid, want_n = spec.notify_uuid;
+        const GattSpec side_spec = spec.side();
+        const bool side = spec.hasSide();
         s->run(^{
             NSMutableArray<CBCharacteristic*>* all = [NSMutableArray array];
             std::vector<std::string> uuids;
@@ -386,16 +412,36 @@ public:
             const auto pick = pickCharacteristics(uuids, GattSpec{want_w, want_n});
             if (pick.write >= 0) wc = all[pick.write];
             if (pick.notify >= 0) nc = all[pick.notify];
+            if (side) {
+                const auto sp = pickCharacteristics(uuids, side_spec);
+                if (sp.write >= 0) swc = all[sp.write];
+                if (sp.notify >= 0) snc = all[sp.notify];
+            }
         });
-        if (!wc || !nc) return fail(LinkError::NoCharacteristics, "the characteristics were not found");
+        if (!wc || !nc || (side && (!swc || !snc)))
+            return fail(LinkError::NoCharacteristics, "the characteristics were not found");
         std::function<void()> ready;
         {
             std::lock_guard<std::mutex> lk(s->m);
             s->write_char = wc;
             s->notify_char = nc;
+            s->side_write_char = swc;
+            s->side_notify_char = snc;
             ready = s->handlers.ready;
         }
         if (ready) ready();
+        // SDD-085: the side indications first; on the prisma they are the
+        // protected ones, and the data needs them flowing.
+        if (side) {
+            s->run(^{ [p setNotifyValue:YES forCharacteristic:snc]; });
+            std::unique_lock<std::mutex> lk(s->m);
+            s->cv.wait_for(lk, kCallWait, [&] { return s->side_notify_done || !s->connected; });
+            if (!s->side_notify_done || !s->side_notify_error.empty()) {
+                const std::string why = s->side_notify_done ? s->side_notify_error : "no answer";
+                lk.unlock();
+                return fail(LinkError::Notify, why);
+            }
+        }
         s->run(^{ [p setNotifyValue:YES forCharacteristic:nc]; });
         {
             std::unique_lock<std::mutex> lk(s->m);
@@ -591,6 +637,12 @@ static std::string nsstr(NSString* s) { return s ? std::string([s UTF8String]) :
     auto s = _state.lock();
     if (!s) return;
     std::lock_guard<std::mutex> lk(s->m);
+    if (c == s->side_notify_char) {   // SDD-085
+        s->side_notify_done = true;
+        s->side_notify_error = error ? nsstr(error.localizedDescription) : "";
+        s->cv.notify_all();
+        return;
+    }
     if (c != s->notify_char) return;
     s->notify_done = true;
     s->notify_error = error ? nsstr(error.localizedDescription) : "";
@@ -603,8 +655,9 @@ static std::string nsstr(NSString* s) { return s ? std::string([s UTF8String]) :
     std::function<void(const std::vector<uint8_t>&)> cb;
     {
         std::lock_guard<std::mutex> lk(s->m);
-        if (c != s->notify_char) return;
-        cb = s->handlers.notify;
+        if (c == s->side_notify_char && c != nil) cb = s->handlers.side_notify;   // SDD-085
+        else if (c == s->notify_char) cb = s->handlers.notify;
+        else return;
     }
     NSData* v = c.value;
     if (!cb || !v) return;
