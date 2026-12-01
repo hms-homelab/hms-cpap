@@ -150,12 +150,29 @@ struct LinkHandlers {
 struct ConnectOptions {
     int resolve_timeout_ms = 15000;   // connected to services resolved
     int resolve_poll_ms = 250;
+    /// SDD-085 amendment A: when the OS holds no bond with the device yet,
+    /// bond Just Works INSIDE this connection (within this many ms) and keep
+    /// the link up for what the device asks next. 0: never (every device but
+    /// the prisma). The prisma drops a bond made on a link that closed before
+    /// its own code step: on Windows a pair() and then a fresh connect() (or
+    /// a bond made in Windows Settings) never worked, the same bond made in
+    /// the connection that then sends the code did.
+    ///   - WinRT: custom pairing (ConfirmOnly) on the held BluetoothLEDevice,
+    ///     before the GATT session, as bleak's pair=True does.
+    ///   - BlueZ: Device1.Pair (with the Just Works agent) is the connect;
+    ///     Connect is skipped while the link it made is up.
+    ///   - CoreBluetooth: the OS bonds on demand when the protected side
+    ///     subscription is refused; the subscription is retried on the same
+    ///     link until it holds or the time is up.
+    int bond_in_link_ms = 0;
 };
 
 struct ConnectResult {
     std::unique_ptr<ILink> link;
     LinkError error = LinkError::None;
     std::string detail;
+    /// ConnectOptions::bond_in_link_ms: this connection made the OS bond.
+    bool bonded_in_link = false;
 };
 
 struct DiscoverResult {
