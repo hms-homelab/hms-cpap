@@ -65,6 +65,8 @@
 #include "services/BackfillService.h"
 #include <cpapdash/parser/OximetryCsv.h>
 #include "services/PrismaIngestion.h"
+#include "services/PrismaReparse.h"
+#include "sleepbridge/BridgeSource.h"
 #include "agent/IAgentLLM.h"
 #include "mqtt_client.h"
 #include "llm_client.h"
@@ -379,9 +381,76 @@ int runBackfill(const std::string& filepath) {
  * Scans date folders in the given range, groups files into sessions using
  * the same session gap logic (SESSION_GAP_MINUTES, default 60), deletes old DB records, and re-parses fresh.
  */
-int runReparse(const std::string& card_root, const std::string& start_str, const std::string& end_str) {
+/**
+ * SDD-086 P15 (D6): --reparse on a Löwenstein prisma card. A dry run lists
+ * the runs of the nights in the range, each parsed again beside what is
+ * stored; with --apply the nights' rows are backed up first and then stored
+ * again (services/PrismaReparse.h).
+ */
+int runReparsePrisma(const std::string& card_root, const std::string& start_str, const std::string& end_str,
+                     bool apply) {
+    auto folderOf = [](const std::string& iso) {
+        return iso.size() == 10 ? iso.substr(0, 4) + iso.substr(5, 2) + iso.substr(8, 2) : std::string();
+    };
+    const std::string from = folderOf(start_str), to = folderOf(end_str);
+    if (from.empty() || to.empty()) {
+        std::cerr << "Error: dates must be YYYY-MM-DD format" << std::endl;
+        return 1;
+    }
+    const std::string device_id = hms_cpap::ConfigManager::get("CPAP_DEVICE_ID", hms_cpap::AppConfig::kDefaultDeviceId);
+    const std::string device_name =
+        hms_cpap::ConfigManager::get("CPAP_DEVICE_NAME", hms_cpap::AppConfig::kDefaultDeviceName);
+    auto db = hms_cpap::makeDatabaseFromConfig();
+    if (!db->connect()) {
+        std::cerr << "Reparse: DB connection failed (" << hms_cpap::ConfigManager::get("DB_TYPE", "sqlite") << ")"
+                  << std::endl;
+        return 1;
+    }
+    hms_cpap::machine_clocks::setPrimaryDevice(device_id);   // SDD-074
+    hms_cpap::machine_clocks::loadAll(*db);
+    hms_cpap::PrismaIngestion ing(card_root);
+
+    const auto plan = hms_cpap::prisma_reparse::plan(*db, ing, device_id, device_name, from, to);
+    std::cout << "Reparse (Löwenstein prisma): " << plan.runs.size() << " run(s) in " << plan.nights.size()
+              << " night(s), " << start_str << " to " << end_str << std::endl;
+    for (const auto& r : plan.runs) {
+        std::cout << "  " << r.night << "  " << r.run << "  " << r.start << "  ";
+        if (r.stored)
+            std::cout << "stored: " << r.stored_events << " event(s), AHI " << std::fixed << std::setprecision(2)
+                      << r.stored_ahi;
+        else
+            std::cout << "not stored";
+        if (r.events >= 0)
+            std::cout << "  ->  now: " << r.events << " event(s), AHI " << std::fixed << std::setprecision(2) << r.ahi;
+        else
+            std::cout << "  ->  does not parse";
+        std::cout << std::endl;
+    }
+    if (!apply) {
+        std::cout << "Dry run: nothing was written. Run again with --apply to store these nights again"
+                     " (their rows are backed up first)." << std::endl;
+        return 0;
+    }
+    const auto done = hms_cpap::prisma_reparse::apply(
+        *db, ing, device_id, device_name, from, to,
+        (std::filesystem::path(hms_cpap::AppConfig::dataDir()) / "backups").string());
+    if (!done.ok) {
+        std::cerr << "Reparse: " << done.why << std::endl;
+        return 1;
+    }
+    std::cout << "Reparse: backup " << done.backup << std::endl
+              << "Reparse: " << done.nights << " night(s) stored again, " << done.saved << " session(s)"
+              << std::endl;
+    return 0;
+}
+
+int runReparse(const std::string& card_root, const std::string& start_str, const std::string& end_str,
+               bool apply = false) {
     cpapdash::parser::WallClockLabels labels;   // SDD-074 D4
     const auto layout = hms_cpap::classifyLocalDir(card_root);
+    // SDD-086 P15: a Löwenstein card has its own re-read.
+    if (layout != hms_cpap::LocalDirLayout::Root && hms_cpap::sleepbridge::holdsPrismaCard(card_root))
+        return runReparsePrisma(card_root, start_str, end_str, apply);
     if (layout != hms_cpap::LocalDirLayout::Root) {
         std::cerr << "hms_cpap --reparse: "
                   << hms_cpap::localDirProblem(layout, card_root) << "." << std::endl
@@ -1087,9 +1156,11 @@ int main(int argc, char** argv) {
         }
         if (std::strcmp(argv[i], "--reparse") == 0) {
             if (i + 1 >= argc) {
-                std::cerr << "Usage: hms_cpap --reparse <card_root> <start_date> [end_date]" << std::endl;
+                std::cerr << "Usage: hms_cpap --reparse <card_root> <start_date> [end_date] [--apply]" << std::endl;
                 std::cerr << "  card_root: the SD card ROOT, the folder holding BOTH"
                           << " STR.edf and DATALOG, e.g. /mnt/public/cpap_data" << std::endl;
+                std::cerr << "             or a Löwenstein prisma card's root: a dry run that lists"
+                          << " its nights, unless --apply (rows backed up first)" << std::endl;
                 std::cerr << "  dates: YYYY-MM-DD format" << std::endl;
                 return 1;
             }
@@ -1099,8 +1170,16 @@ int main(int argc, char** argv) {
                 return 1;
             }
             std::string start_date = argv[i + 2];
-            std::string end_date = (i + 3 < argc) ? argv[i + 3] : start_date;
-            return runReparse(card_root, start_date, end_date);
+            // SDD-086 P15: --apply anywhere after the root (a prisma card's
+            // re-read is a dry run without it).
+            bool apply = false;
+            std::vector<std::string> rest;
+            for (int k = i + 3; k < argc; ++k) {
+                if (std::strcmp(argv[k], "--apply") == 0) apply = true;
+                else rest.push_back(argv[k]);
+            }
+            std::string end_date = !rest.empty() ? rest.front() : start_date;
+            return runReparse(card_root, start_date, end_date, apply);
         }
     }
 

@@ -5,6 +5,7 @@
 #include "utils/OximetryDevice.h"
 #include "utils/MachineClocks.h"
 #include "utils/ActiveTherapy.h"
+#include "services/PrismaRuns.h"
 #include <cpapdash/parser/WallClock.h>
 #include "services/BurstCollectorService.h"
 #include "services/InsightsEngine.h"
@@ -2941,75 +2942,48 @@ bool BurstCollectorService::executeBurstCycle() {
             return false;
         }
 
-        auto prisma_sessions = prisma_ingestion_->discoverSessions(last_session_start);
-        if (prisma_sessions.empty()) {
-            std::cout << "CPAP: No new Lowenstein sessions found" << std::endl;
-            return true;
-        }
-
-        std::cout << "CPAP: Found " << prisma_sessions.size()
-                  << " Lowenstein session(s) to process" << std::endl;
-
-        auto parser = createParser(DeviceManufacturer::LOWENSTEIN);
-        if (!parser) {
+        // SDD-086 P8, P9: every run read from its cursors, parsed again on the
+        // cloud's rule as it grows, and closed on the machine's stop write
+        // (services/PrismaRuns.h). A stored run is no longer done.
+        if (!db_service_) return false;
+        const auto look = prisma_runs::look(*db_service_, *prisma_ingestion_, device_id_, device_name_,
+                                            removed_nights_);
+        if (!look.ok) {
             std::cerr << "CPAP: Lowenstein parser not available (not compiled in?)" << std::endl;
             return false;
         }
+        std::cout << "CPAP: Lowenstein: " << look.runs << " run(s), " << look.read << " read, "
+                  << look.parsed << " parsed, " << look.waiting << " waiting, " << look.closed
+                  << " closed on the machine's stop write, " << look.reopened << " open again"
+                  << (look.adopted ? ", " + std::to_string(look.adopted) + " stored run(s) given cursors" : "")
+                  << std::endl;
+        if (look.parsed == 0 && look.reopened == 0) return true;
 
-        std::vector<std::chrono::system_clock::time_point> landed;   // SDD-013 D-701-3
-        for (const auto& ps : prisma_sessions) {
-            if (isRemovedNight(removed_nights_, ps.session_start)) {
-                continue;  // SDD-029: an operator removed this night
-            }
-            if (db_service_->sessionExists(device_id_, ps.session_start)) {
-                continue;
-            }
+        // cpap_daily_summary has no other writer for Lowenstein (no STR.edf) --
+        // re-aggregate from the sessions just saved (issue #14).
+        processSessionSummary();
 
-            std::string staged_dir = prisma_ingestion_->stageSession(ps);
-            auto parsed = parser->parseSession(staged_dir, device_id_, device_name_);
-
-            std::filesystem::remove_all(staged_dir);
-
-            if (!parsed) {
-                std::cerr << "CPAP: Failed to parse Lowenstein session seq="
-                          << ps.sequence_number << std::endl;
-                continue;
-            }
-
-            std::cout << "CPAP: Parsed Lowenstein session " << ps.date_folder
-                      << " seq=" << ps.sequence_number;
-            if (parsed->duration_seconds)
-                std::cout << " (" << (*parsed->duration_seconds / 60) << " min)";
-            if (parsed->metrics)
-                std::cout << " AHI=" << parsed->metrics->ahi;
-            std::cout << std::endl;
-
-            if (db_service_) {
-                db_service_->saveSession(*parsed);
-                db_service_->markSessionCompleted(device_id_, ps.session_start);
-                landed.push_back(ps.session_start);
-            }
-
-            if (data_publisher_) {
-                data_publisher_->publishSession(*parsed);
-                auto metrics = db_service_->getNightlyMetrics(device_id_, ps.session_start);
+        if (data_publisher_) {
+            for (size_t i = 0; i < look.saved.size(); ++i) {
+                const auto& s = look.saved[i];
+                // The live minute, events and AHI of the run as it grows (P10).
+                data_publisher_->publishSession(s);
+                if (!look.saved_closed[i] || !s.session_start) continue;
+                // A closed run: the night's figures and summary, once per stop.
+                auto metrics = db_service_->getNightlyMetrics(device_id_, *s.session_start);
                 if (metrics) {
                     data_publisher_->publishHistoricalState(*metrics);
                     if (llm_enabled_ && llm_client_) {
-                        const STRDailyRecord* str_rec = strRecordForNight(ps.session_start);
+                        const STRDailyRecord* str_rec = strRecordForNight(*s.session_start);
                         generateAndPublishSummary(*metrics, str_rec);
                     }
                 }
             }
         }
+        // SDD-013 D-701-3: a run closed on the stop write, so its night landed.
+        night_landed::announceStarts(look.landed);
 
-        // cpap_daily_summary has no other writer for Lowenstein (no STR.edf) --
-        // re-aggregate from the sessions just saved above (issue #14).
-        processSessionSummary();
-        // SDD-013 D-701-3: a session saved here is complete, so its night landed.
-        night_landed::announceStarts(landed);
-
-        if (data_publisher_) {
+        if (data_publisher_ && !look.any_open && look.closed > 0) {
             data_publisher_->publishSessionCompleted();
         }
 

@@ -474,6 +474,23 @@ CREATE TABLE IF NOT EXISTS cpap_removed_nights (
     PRIMARY KEY (device_id, night)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- SDD-086 D4: where the read of a growing prisma run stopped, per run file.
+CREATE TABLE IF NOT EXISTS cpap_prisma_cursors (
+    device_id      VARCHAR(64)  NOT NULL,
+    run            VARCHAR(128) NOT NULL,
+    file           VARCHAR(16)  NOT NULL,
+    night          CHAR(8)      NOT NULL,
+    session_start  VARCHAR(19)  NOT NULL DEFAULT '',
+    position       BIGINT       NOT NULL DEFAULT 0,
+    done           BIGINT       NOT NULL DEFAULT 0,
+    file_size      BIGINT       NOT NULL DEFAULT 0,
+    file_mtime_ns  BIGINT       NOT NULL DEFAULT 0,
+    closed         INT          NOT NULL DEFAULT 0,
+    updated_at     DATETIME DEFAULT NOW(),
+    PRIMARY KEY (device_id, run, file),
+    KEY idx_prisma_cursors_night (device_id, night)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 INSERT IGNORE INTO cleaning_task_types
     (task_key, label, applies_to_type_key, default_interval_days, is_system)
 VALUES

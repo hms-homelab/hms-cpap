@@ -2,6 +2,7 @@
 #include "utils/MachineZone.h"
 #include "utils/TimeCompat.h"
 #include "miniz.h"
+#include <cctype>
 #include <filesystem>
 #include <iostream>
 #include <regex>
@@ -405,7 +406,31 @@ std::string PrismaIngestion::stageSession(const PrismaSessionFile& session) {
                       fs::copy_options::overwrite_existing);
     }
 
+    // SDD-086 P11: a SMART max keeps its configuration at the card root.
+    std::error_code ec;
+    const fs::path pscfg = fs::path(cardRoot()) / "config.pscfg";
+    if (fs::is_regular_file(pscfg, ec))
+        fs::copy_file(pscfg, fs::path(staged_dir) / "config.pscfg", fs::copy_options::overwrite_existing, ec);
+
     return staged_dir;
+}
+
+std::string PrismaIngestion::treeSerial() const {
+    if (!combined_layout_ || combined_root_.empty()) return "";
+    const std::string name = fs::path(combined_root_).filename().string();
+    if (name.size() != 10 || !std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+        return "";
+    return name;
+}
+
+void PrismaIngestion::nameMachine(CPAPSession& session) const {
+    if (!session.serial_number.empty()) return;   // device.xml named it
+    session.serial_number = treeSerial();
+}
+
+std::string PrismaIngestion::cardRoot() const {
+    if (!treeSerial().empty()) return fs::path(combined_root_).parent_path().string();
+    return data_dir_;
 }
 
 } // namespace hms_cpap

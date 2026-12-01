@@ -397,6 +397,7 @@ CardImportCounts importCardSessions(IDatabase& db, UploadedCard kind, const std:
             auto parsed = parser->parseSession(staged, device_id, device_name);
             std::error_code ec;
             fs::remove_all(staged, ec);
+            if (parsed) found.from->nameMachine(*parsed);   // SDD-086 P11
             if (!parsed || !save(*parsed, ps.session_start)) ++c.refused;
         }
     } else if (kind == UploadedCard::Bmc) {

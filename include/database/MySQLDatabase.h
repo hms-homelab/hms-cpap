@@ -239,6 +239,11 @@ public:
     bool upsertCpapDashSent(const CpapDashSent& row) override;
     bool clearCpapDashSent(const std::string& root) override;
 
+    // SDD-086 D4
+    std::vector<PrismaCursor> prismaCursors(const std::string& device_id) override;
+    bool upsertPrismaCursor(const std::string& device_id, const PrismaCursor& c) override;
+    int deletePrismaCursors(const std::string& device_id, const std::string& night) override;
+
 
     void* rawConnection() override;
 

@@ -983,6 +983,26 @@ void MySQLDatabase::createSchema() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     )");
 
+    // SDD-086 D4: where the read of a growing prisma run stopped, per run
+    // file. removeNight drops a night's rows with it.
+    exec(R"(
+        CREATE TABLE IF NOT EXISTS cpap_prisma_cursors (
+            device_id      VARCHAR(64)  NOT NULL,
+            run            VARCHAR(128) NOT NULL,
+            file           VARCHAR(16)  NOT NULL,
+            night          CHAR(8)      NOT NULL,
+            session_start  VARCHAR(19)  NOT NULL DEFAULT '',
+            position       BIGINT       NOT NULL DEFAULT 0,
+            done           BIGINT       NOT NULL DEFAULT 0,
+            file_size      BIGINT       NOT NULL DEFAULT 0,
+            file_mtime_ns  BIGINT       NOT NULL DEFAULT 0,
+            closed         INT          NOT NULL DEFAULT 0,
+            updated_at     DATETIME DEFAULT NOW(),
+            PRIMARY KEY (device_id, run, file),
+            KEY idx_prisma_cursors_night (device_id, night)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    )");
+
     // Report jobs. ReportGeneratorService and BaseReportGenerator have always read
     // and written this table and nothing ever declared it, so every PDF request
     // died on a missing table in the database log and never in front of the user
@@ -2317,9 +2337,12 @@ IDatabase::RemoveNightResult MySQLDatabase::removeNight(const std::string& devic
         "DELETE FROM cpap_summaries WHERE device_id = ? AND period = 'daily'"
         "  AND range_start = ? AND range_end = ?",
         {device_id, day, day});
+    // SDD-086 D4: the night's prisma run cursors go with it.
+    r.prisma_cursors = run("DELETE FROM cpap_prisma_cursors WHERE device_id = ? AND night = ?",
+                           {device_id, night});
 
     if (rec < 0 || files < 0 || r.sessions < 0 || r.daily < 0 || r.oximetry < 0 ||
-        r.ledger < 0 || r.summaries < 0) {
+        r.ledger < 0 || r.summaries < 0 || r.prisma_cursors < 0) {
         exec("ROLLBACK");
         std::cerr << "MySQL: removeNight " << night << " rolled back" << std::endl;
         return RemoveNightResult{};
@@ -5852,6 +5875,105 @@ bool MySQLDatabase::clearCpapDashSent(const std::string& root) {
         return false;
     }
     return true;
+}
+
+// ── SDD-086 D4: prisma run cursors ──────────────────────────────────────────
+
+std::vector<IDatabase::PrismaCursor> MySQLDatabase::prismaCursors(const std::string& device_id) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    std::vector<PrismaCursor> out;
+    if (!conn_) return out;
+    const char* sql =
+        "SELECT run, file, night, session_start, position, done, file_size, file_mtime_ns, closed"
+        " FROM cpap_prisma_cursors WHERE device_id = ? ORDER BY run, file";
+    MysqlStmtGuard g;
+    g.stmt = mysql_stmt_init(conn_);
+    if (mysql_stmt_prepare(g.stmt, sql, strlen(sql)) != 0) return out;
+    ParamBinder p(1);
+    p.bindText(0, device_id);
+    mysql_stmt_bind_param(g.stmt, p.data());
+    if (mysql_stmt_execute(g.stmt) != 0) return out;
+    ResultBinder r(9);
+    r.bindColString(0, 512);   // run
+    r.bindColString(1, 64);    // file
+    r.bindColString(2, 32);    // night
+    r.bindColString(3, 64);    // session_start
+    r.bindColInt64(4);         // position
+    r.bindColInt64(5);         // done
+    r.bindColInt64(6);         // file_size
+    r.bindColInt64(7);         // file_mtime_ns
+    r.bindColInt64(8);         // closed
+    mysql_stmt_bind_result(g.stmt, r.data());
+    mysql_stmt_store_result(g.stmt);
+    while (mysql_stmt_fetch(g.stmt) == 0) {
+        PrismaCursor c;
+        c.run           = r.colText(0);
+        c.file          = r.colText(1);
+        c.night         = r.colText(2);
+        c.session_start = r.colText(3);
+        c.position      = r.colInt64(4);
+        c.done          = r.colInt64(5);
+        c.file_size     = r.colInt64(6);
+        c.file_mtime_ns = r.colInt64(7);
+        c.closed        = r.colInt64(8) != 0;
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+bool MySQLDatabase::upsertPrismaCursor(const std::string& device_id, const PrismaCursor& c) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (!conn_ || device_id.empty() || c.run.empty() || c.file.empty()) return false;
+    const char* sql = R"(
+        INSERT INTO cpap_prisma_cursors
+            (device_id, run, file, night, session_start, position, done, file_size, file_mtime_ns,
+             closed, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+        ON DUPLICATE KEY UPDATE
+            night         = VALUES(night),
+            session_start = VALUES(session_start),
+            position      = VALUES(position),
+            done          = VALUES(done),
+            file_size     = VALUES(file_size),
+            file_mtime_ns = VALUES(file_mtime_ns),
+            closed        = VALUES(closed),
+            updated_at    = NOW()
+    )";
+    MysqlStmtGuard g;
+    g.stmt = mysql_stmt_init(conn_);
+    if (mysql_stmt_prepare(g.stmt, sql, strlen(sql)) != 0) return false;
+    ParamBinder p(10);
+    p.bindText(0, device_id);
+    p.bindText(1, c.run);
+    p.bindText(2, c.file);
+    p.bindText(3, c.night);
+    p.bindText(4, c.session_start);
+    p.bindInt64(5, c.position);
+    p.bindInt64(6, c.done);
+    p.bindInt64(7, c.file_size);
+    p.bindInt64(8, c.file_mtime_ns);
+    p.bindInt(9, c.closed ? 1 : 0);
+    mysql_stmt_bind_param(g.stmt, p.data());
+    if (mysql_stmt_execute(g.stmt) != 0) {
+        std::cerr << "MySQL: upsertPrismaCursor error: " << mysql_stmt_error(g.stmt) << std::endl;
+        return false;
+    }
+    return true;
+}
+
+int MySQLDatabase::deletePrismaCursors(const std::string& device_id, const std::string& night) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (!conn_) return -1;
+    const char* sql = "DELETE FROM cpap_prisma_cursors WHERE device_id = ? AND night = ?";
+    MysqlStmtGuard g;
+    g.stmt = mysql_stmt_init(conn_);
+    if (mysql_stmt_prepare(g.stmt, sql, strlen(sql)) != 0) return -1;
+    ParamBinder p(2);
+    p.bindText(0, device_id);
+    p.bindText(1, night);
+    mysql_stmt_bind_param(g.stmt, p.data());
+    if (mysql_stmt_execute(g.stmt) != 0) return -1;
+    return static_cast<int>(mysql_stmt_affected_rows(g.stmt));
 }
 
 

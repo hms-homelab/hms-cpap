@@ -166,6 +166,7 @@ public:
         int  oximetry = 0;     ///< oximetry_sessions (their samples cascade)
         int  ledger = 0;       ///< cpap_sync_folders
         int  summaries = 0;    ///< single-day cpap_summaries
+        int  prisma_cursors = 0;   ///< cpap_prisma_cursors (SDD-086 D4)
     };
 
     /// Remove [night] (YYYYMMDD) for [device_id], one transaction.
@@ -642,6 +643,41 @@ public:
     virtual bool upsertCpapDashSent(const CpapDashSent& row) = 0;
     /// Delete the rows under [root], or every row when [root] is empty.
     virtual bool clearCpapDashSent(const std::string& root) = 0;
+
+    // -- SDD-086 D4: where the read of a growing prisma run stopped -----------
+    //
+    // A Löwenstein prisma appends whole records to the open run's
+    // signal_NNN.wmedf and whole elements to its event_NNN.xml. Each run file
+    // has a row: how far it was read, what it held then, and whether its
+    // session was closed by the machine's stop write (services/PrismaRuns.h).
+    // A night removed (SDD-029) takes its runs' rows with it, in the same
+    // transaction, so a run read again after a removal is a first sight.
+    //
+    // Not pure: a backend or a test double without them keeps no cursor, and
+    // every look at a run is then a first sight.
+
+    struct PrismaCursor {
+        std::string run;             ///< the run on the card: "<YYYYMMDD>/<run folder>/<NNN>"
+        std::string file;            ///< "signal" or "event"
+        std::string night;           ///< YYYYMMDD, the night of the run's start (strDayForSessionStart)
+        std::string session_start;   ///< the run's session start, "YYYY-MM-DD HH:MM:SS" (a label)
+        long long position{0};       ///< signal: whole records read; events: bytes consumed
+        long long done{0};           ///< signal: complete minutes; events: RespEvents kept
+        long long file_size{0};      ///< the file when it was read: with the mtime, whether it moved
+        long long file_mtime_ns{0};
+        bool closed{false};          ///< the run's session was closed on the machine's stop write
+    };
+
+    /// Every cursor row of [device_id].
+    virtual std::vector<PrismaCursor> prismaCursors(const std::string& /*device_id*/) { return {}; }
+    /// Insert or update by (device_id, run, file).
+    virtual bool upsertPrismaCursor(const std::string& /*device_id*/, const PrismaCursor& /*c*/) {
+        return false;
+    }
+    /// Delete the rows of [night] (YYYYMMDD) for [device_id]; how many went.
+    virtual int deletePrismaCursors(const std::string& /*device_id*/, const std::string& /*night*/) {
+        return 0;
+    }
 
     virtual void* rawConnection() = 0;
 
