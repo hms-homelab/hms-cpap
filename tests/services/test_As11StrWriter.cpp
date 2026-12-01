@@ -639,3 +639,81 @@ TEST_F(StrAppend, BetweenTheHistoryAndTheSettingsFileTheLaterAppliedWins) {
     EXPECT_EQ(at(1, kBlModeAt), 4);      // 2 March: the file, applied later
     EXPECT_EQ(at(1, kSIpapAt), 100);
 }
+
+// ── Ti and I:E ratio (SDD-086 P1, parser 12.6.0) ──
+//
+// Summary fields 26 (Ti, in milliseconds) and 27 (IERatio) are the STR's
+// Ti.50/95/Max and IERatio.50/95/Max. Before the parser read them, an STR
+// built from Bluetooth left both at -1.
+
+namespace {
+
+const std::vector<Sig> kTiSigs = {
+    {"Date", 0, 24836, 0, 24836, 1},       {"MaskOn", 0, 1440, 0, 1440, 10},
+    {"MaskOff", 0, 1440, 0, 1440, 10},     {"MaskEvents", 0, 255, 0, 255, 1},
+    {"Duration", 0, 1440, 0, 1440, 1},
+    {"Ti.50", 0, 1000, 0, 10, 1},          {"Ti.95", 0, 1000, 0, 10, 1},
+    {"Ti.Max", 0, 1000, 0, 10, 1},
+    {"IERatio.50", 0, 1000, 0, 100, 1},    {"IERatio.95", 0, 1000, 0, 100, 1},
+    {"IERatio.Max", 0, 1000, 0, 100, 1},
+    {"Crc16", -32768, 32767, -32768, 32767, 1},
+};
+constexpr size_t kTiRecBytes = 2 * (1 + 10 + 10 + 1 + 1 + 6 + 1);
+constexpr size_t kTiAt = 2 * (1 + 10 + 10 + 1 + 1);   // Ti.50, then Ti.95, Ti.Max, IERatio.*
+
+// A percentile message {2: 50th, 3: 95th, 4: max}.
+Bytes percentiles(uint64_t p50, uint64_t p95, uint64_t max) {
+    Bytes m = fieldVarint(2, p50);
+    append(m, fieldVarint(3, p95));
+    append(m, fieldVarint(4, max));
+    return m;
+}
+
+// summaryDay() with fields 26 and 27 inside its day record.
+Bytes summaryDayWithTi(int day_index, int usage) {
+    const uint64_t start_ms = kNoonEst + static_cast<uint64_t>(day_index) * kDay;
+    Bytes rec;
+    append(rec, fieldVarint(2, start_ms));
+    append(rec, fieldVarint(3, start_ms + kDay));
+    append(rec, fieldVarint(5, static_cast<uint64_t>(usage)));
+    Bytes s;
+    append(s, fieldVarint(1, start_ms + 36'000'000));
+    append(s, fieldVarint(2, static_cast<uint64_t>(usage)));
+    Bytes sess;
+    append(sess, fieldBytes(1, s));
+    append(rec, fieldBytes(6, sess));
+    append(rec, fieldVarint(7, 150));
+    append(rec, fieldBytes(26, percentiles(1100, 1800, 2300)));   // Ti, ms
+    append(rec, fieldBytes(27, percentiles(6400, 8200, 9600)));   // IERatio
+    append(rec, fieldVarint(39, 1));
+    return fieldBytes(2, rec);
+}
+
+}  // namespace
+
+TEST_F(StrAppend, ABluetoothDayCarriesItsTiAndIERatio) {
+    writeAll(layouts_ / "39420.edfh", layout(kTiSigs));
+    summary("2026-03-01", {summaryDayWithTi(0, 420)});
+    const auto r = run();
+    ASSERT_TRUE(r.written) << r.why;
+    const Bytes after = readAll(str_);
+    ASSERT_GE(after.size(), kTiRecBytes);
+    const Bytes rec(after.end() - static_cast<long>(kTiRecBytes), after.end());
+    // Ti in seconds at 0.01 s per unit; IERatio at 0.1 per unit.
+    EXPECT_EQ(sample(rec, kTiAt + 0), 110);     // 1.1 s
+    EXPECT_EQ(sample(rec, kTiAt + 2), 180);     // 1.8 s
+    EXPECT_EQ(sample(rec, kTiAt + 4), 230);     // 2.3 s
+    EXPECT_EQ(sample(rec, kTiAt + 6), 640);     // 64.0
+    EXPECT_EQ(sample(rec, kTiAt + 8), 820);     // 82.0
+    EXPECT_EQ(sample(rec, kTiAt + 10), 960);    // 96.0
+}
+
+// A day without the fields (an AutoSet's) writes neither label: -1, as before.
+TEST_F(StrAppend, ADayWithoutTiLeavesTiAndIERatioUnset) {
+    writeAll(layouts_ / "39420.edfh", layout(kTiSigs));
+    summary("2026-03-01", {summaryDay(0, 420)});
+    ASSERT_TRUE(run().written);
+    const Bytes after = readAll(str_);
+    const Bytes rec(after.end() - static_cast<long>(kTiRecBytes), after.end());
+    for (size_t i = 0; i < 6; i++) EXPECT_EQ(sample(rec, kTiAt + 2 * i), -1) << "label " << i;
+}

@@ -4,8 +4,10 @@
 #include <cpapdash/parser/PrismaParser.h>
 #include <cpapdash/parser/Models.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 #include <utility>
@@ -745,4 +747,77 @@ TEST_F(PrismaIngestionTest, AZipEntryNamingAPathOutsideTheFolderIsNotWritten) {
     EXPECT_FALSE(fs::exists(tmp_dir + "/nested/escaped.txt"));
     EXPECT_FALSE(fs::exists(tmp_dir + "/nested/escaped2.txt"));
     EXPECT_FALSE(fs::exists(tmp_dir + "/escaped2.txt"));
+}
+// ── SDD-086 P2: RespEventIDs 330, 1230, 1240, 1241 (parser 12.7.0) ──────────
+//
+// Seen on a SMART max, meaning not established. The parser keeps them as OTHER
+// with the raw id in `details`, out of every index; before 12.7.0 they were
+// dropped. A night that holds them stores them and its AHI does not move.
+
+namespace {
+
+std::string syntheticWmedf() {
+    const fs::path here = fs::path(__FILE__).parent_path().parent_path();
+    for (const fs::path& p : {here / "fixtures/prisma/signal_synthetic.wmedf",
+                              fs::path("tests/fixtures/prisma/signal_synthetic.wmedf"),
+                              fs::path("../tests/fixtures/prisma/signal_synthetic.wmedf"),
+                              fs::path("../../tests/fixtures/prisma/signal_synthetic.wmedf")}) {
+        if (fs::exists(p)) return p.string();
+    }
+    return {};
+}
+
+std::unique_ptr<CPAPSession> parseRun(const fs::path& dir, const std::string& wmedf,
+                                      const std::string& events_xml) {
+    fs::create_directories(dir);
+    fs::copy_file(wmedf, dir / "signal_001.wmedf", fs::copy_options::overwrite_existing);
+    std::ofstream(dir / "event_001.xml") << events_xml;
+    auto parser = createParser(DeviceManufacturer::LOWENSTEIN);
+    if (!parser) return nullptr;
+    return parser->parseSession(dir.string(), "prisma_test", "Prisma");
+}
+
+}  // namespace
+
+TEST_F(PrismaIngestionTest, UnnamedRespEventIdsAreStoredAsOtherAndLeaveTheAhiAlone) {
+    const std::string wmedf = syntheticWmedf();
+    if (wmedf.empty()) GTEST_SKIP() << "prisma wmedf fixture not found";
+
+    const std::string head = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<desc>\n"
+                             "<RespEvent RespEventID=\"101\" EndTime=\"1200\" Duration=\"150\"/>\n"
+                             "<RespEvent RespEventID=\"111\" EndTime=\"3000\" Duration=\"200\"/>\n";
+    const auto named = parseRun(fs::path(tmp_dir) / "named", wmedf, head + "</desc>\n");
+    const auto all = parseRun(fs::path(tmp_dir) / "all", wmedf,
+                              head +
+                              "<RespEvent RespEventID=\"330\" EndTime=\"3500\" Duration=\"30\"/>\n"
+                              "<RespEvent RespEventID=\"1230\" EndTime=\"1\" Duration=\"0\"/>\n"
+                              "<RespEvent RespEventID=\"1240\" EndTime=\"1\" Duration=\"0\"/>\n"
+                              "<RespEvent RespEventID=\"1241\" EndTime=\"1\" Duration=\"0\"/>\n"
+                              "<RespEvent RespEventID=\"999\" EndTime=\"4000\" Duration=\"10\"/>\n"
+                              "</desc>\n");
+    ASSERT_NE(named, nullptr);
+    ASSERT_NE(all, nullptr);
+    ASSERT_TRUE(named->metrics.has_value());
+    ASSERT_TRUE(all->metrics.has_value());
+
+    // The four known ids are kept, each as OTHER with its number; 999 is
+    // unknown and dropped, as before.
+    ASSERT_EQ(all->events.size(), named->events.size() + 4);
+    std::vector<std::string> unnamed;
+    for (const auto& e : all->events)
+        if (e.event_type == EventType::OTHER) unnamed.push_back(e.details.value_or(""));
+    ASSERT_EQ(unnamed.size(), 4u);
+    for (const char* id : {"330", "1230", "1240", "1241"}) {
+        EXPECT_TRUE(std::any_of(unnamed.begin(), unnamed.end(), [&](const std::string& d) {
+            return d.find(std::string("RespEventID ") + id + " ") != std::string::npos;
+        })) << id;
+    }
+
+    // No index moves.
+    EXPECT_DOUBLE_EQ(all->metrics->ahi, named->metrics->ahi);
+    EXPECT_EQ(all->metrics->obstructive_apneas, named->metrics->obstructive_apneas);
+    EXPECT_EQ(all->metrics->central_apneas, named->metrics->central_apneas);
+    EXPECT_EQ(all->metrics->hypopneas, named->metrics->hypopneas);
+    EXPECT_EQ(all->metrics->reras, named->metrics->reras);
+    EXPECT_GT(named->metrics->ahi, 0.0);
 }

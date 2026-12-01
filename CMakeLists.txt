@@ -244,14 +244,17 @@ else()
         # pin is something ONLY CI can catch. That is exactly how the v4.9.9
         # release build failed: the pin was left on v2026.1.3 while the code
         # had moved on to a field that tag did not have.
-        # v12.5.0 (AirCurve parity: an AirCurve day's bi-level / ASV pressures
-        # are its active therapy's, TherapyProfile.h; and v12.4.1's settings
-        # history naming an AirCurve 11's Mode, which the STR writer reads a
-        # mule's history through).
+        # v12.7.0 (SDD-086 P1, P2): v12.6.0's AirSense 11 Summary fields 26/27,
+        # so an STR built from Bluetooth carries Ti and IERatio; v12.7.0's
+        # PrismaParser::parseSignalTail / parseEventTail for a growing prisma
+        # run, and RespEventIDs 330/1230/1240/1241 kept as OTHER, in no index.
+        # Earlier: v12.5.0 (an AirCurve day's bi-level / ASV pressures are its
+        # active therapy's, TherapyProfile.h) and v12.4.1 (the settings
+        # history naming an AirCurve 11's Mode).
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        24e77d48e7249d166f360af6f5e91ff9a74d1396
+        GIT_TAG        418585f005271ee5dd7d1c403fc7a87b1a34ddcc
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)
