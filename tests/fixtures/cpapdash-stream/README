@@ -23,5 +23,10 @@ agrees with every file here.
   The P-SERIES names (folder 1A2B3C4D, session 0000001E) are made up, and
   machine_serial is empty: for a P-SERIES file it is not read.
 
+  file_ready_ds2_ble_record.json    a DreamStation 2 session summary read over Bluetooth
+                                    (ingest SDD-067 D6): the record as read, under
+                                    DS2/<serial>/P0/, never P-SERIES/, source ble-ds2 (the
+                                    serial XTEST00000001Z is made up)
+
   state-health.json                 a state frame carrying the install's health (hms-cpap
                                     SDD-084 13.1): its Sleep Bridge away, the rest ok
