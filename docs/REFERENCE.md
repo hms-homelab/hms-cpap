@@ -77,6 +77,13 @@ is also read from a local folder or the upload page.
 
 **Lowenstein Prisma** files are written atomically after each mask-on/mask-off cycle. Prisma Line machines write `therapy.pdat` (ZIP archive) to SD card. Prisma Smart machines write raw directory trees. Both formats are auto-detected. Full session parsing includes WMEDF signals, XML events, AHI/event metrics, and breathing summaries.
 
+A **Löwenstein prisma20A** (Prisma Line) is read after the night from a local
+folder or the upload page (its `therapy.pdat`, with `config.pcfg` beside it),
+and from a Sleep Bridge Lite on its card, which is not tested yet on a real
+machine. Through a Sleep Bridge the card is known by its `config.pcfg` alone,
+and its nights arrive once the bridge has written `therapy.pdat` whole; a
+`therapy.pdat` or `config.pcfg` that changes on the card is read again.
+
 ## Features
 
 - **HA-Style Web Dashboard** - 10 section components with pressure gauges, AI summary, therapy insights, ML predictions
