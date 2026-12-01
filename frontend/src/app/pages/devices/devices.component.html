@@ -289,7 +289,7 @@
           <ng-container *ngIf="!d.detail.not_compiled">
             <div class="wide"><dt></dt><dd [class.amber]="d.detail.link?.state === 'pair_again'">{{ prismaLinkLine(d) }}</dd></div>
             <div *ngIf="d.detail.machine as m"><dt>{{ 'devices.line.machine' | translate }}</dt>
-              <dd>prisma<span *ngIf="m.serial"> · <span class="mono">{{ m.serial }}</span></span></dd></div>
+              <dd>{{ m.model_name || 'prisma' }}<span *ngIf="m.product_code"> · {{ m.product_code }}</span><span *ngIf="m.serial"> · <span class="mono">{{ m.serial }}</span></span></dd></div>
             <div *ngIf="d.detail.machine?.firmware"><dt>{{ 'devices.line.firmware' | translate }}</dt>
               <dd class="mono">{{ d.detail.machine.firmware }}</dd></div>
             <div *ngIf="d.detail.machine?.firmware_before" class="wide">

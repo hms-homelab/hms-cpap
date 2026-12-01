@@ -81,6 +81,9 @@ Reply status(const PrismaBleReader* r, bool compiled, bool enabled, const Trigge
         auto it = st.machines.find(st.paired->serial);
         const bool known = it != st.machines.end();
         m["device_type"] = known ? it->second.device_type : "";
+        m["extended_type"] = known ? it->second.extended_type : "";
+        m["model_name"] = known ? it->second.model_name : "";
+        m["product_code"] = known ? it->second.product_code : "";
         m["firmware"] = known ? it->second.firmware : "";
         m["firmware_before"] = known ? it->second.firmware_before : "";
         m["firmware_changed_at"] = static_cast<Json::Int64>(known ? it->second.firmware_changed_at : 0);

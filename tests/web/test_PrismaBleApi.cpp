@@ -107,6 +107,11 @@ TEST_F(PrismaApi, ThePairingRunsThroughTheCodeToPaired) {
     EXPECT_TRUE(st["paired"].asBool());
     EXPECT_EQ(st["machine"]["serial"].asString(), "00000001");
     EXPECT_EQ(st["machine"]["firmware"].asString(), "9.99.0001");
+    // Its model and article number, from the types its identity answer names.
+    EXPECT_EQ(st["machine"]["device_type"].asString(), "146");
+    EXPECT_EQ(st["machine"]["extended_type"].asString(), "3");
+    EXPECT_EQ(st["machine"]["model_name"].asString(), "prisma SMART max");
+    EXPECT_EQ(st["machine"]["product_code"].asString(), "WM090TD");
     // The key never leaves the store.
     EXPECT_FALSE(st["machine"].isMember("key_pem"));
     EXPECT_EQ(Json::writeString(Json::StreamWriterBuilder(), st).find("PRIVATE KEY"), std::string::npos);

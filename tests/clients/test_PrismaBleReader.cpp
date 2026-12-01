@@ -196,6 +196,65 @@ TEST_F(PrismaReader, ReconnectSendsTheSameKeyWithoutACode) {
     r->stop();
 }
 
+TEST_F(PrismaReader, PairingRegistersTheModelAndArticleNumberItsTypesName) {
+    auto r = reader();
+    pairOk(*r);
+    const auto m = r->store().load().machines["00000001"];
+    EXPECT_EQ(m.device_type, "146");
+    EXPECT_EQ(m.extended_type, "3");
+    EXPECT_EQ(m.model_name, "prisma SMART max");
+    EXPECT_EQ(m.product_code, "WM090TD");
+}
+
+TEST_F(PrismaReader, AMachinePairedBeforeItsModelWasReadIsNamedOnItsNextLink) {
+    auto r = reader();
+    pairOk(*r);
+    // As a store written before this release left it: no model.
+    auto st = r->store().load();
+    st.machines["00000001"].model_name.clear();
+    st.machines["00000001"].product_code.clear();
+    st.machines["00000001"].extended_type.clear();
+    ASSERT_TRUE(r->store().save(st));
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r); }));
+    ASSERT_TRUE(waitFor([&] { return !r->store().load().machines["00000001"].model_name.empty(); }));
+    const auto m = r->store().load().machines["00000001"];
+    EXPECT_EQ(m.model_name, "prisma SMART max");
+    EXPECT_EQ(m.product_code, "WM090TD");
+    EXPECT_EQ(m.extended_type, "3");
+    EXPECT_EQ(m.firmware, "9.99.0001") << "the rest of the machine's record kept";
+    r->stop();
+}
+
+TEST(PrismaStoreIdentity, AnAnswerFillsWhatItNamesAndKeepsTheRest) {
+    PrismaStore::State st;
+    PrismaStore::noteIdentity(st, prisma::parseIdentity("DT,146;EDT,3"));
+    EXPECT_TRUE(st.machines.empty()) << "nothing without a serial";
+    PrismaStore::noteIdentity(st, prisma::parseIdentity("DT,146;EDT,3;DSN,00000003"));
+    EXPECT_EQ(st.machines["00000003"].model_name, "prisma SMART max");
+    // An answer whose types name no model leaves the one it has.
+    PrismaStore::noteIdentity(st, prisma::parseIdentity("DSN,00000003"));
+    EXPECT_EQ(st.machines["00000003"].model_name, "prisma SMART max");
+    EXPECT_EQ(st.machines["00000003"].device_type, "146");
+    EXPECT_EQ(st.machines["00000003"].product_code, "WM090TD");
+}
+
+TEST(PrismaStoreIdentity, TheModelSurvivesTheFile) {
+    const fs::path dir = fs::temp_directory_path() /
+                         ("prisma_store_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(dir);
+    PrismaStore store(dir.string());
+    PrismaStore::State st;
+    PrismaStore::noteIdentity(st, prisma::parseIdentity("DT,146;EDT,3;DSN,00000004"));
+    ASSERT_TRUE(store.save(st));
+    const auto back = store.load().machines["00000004"];
+    EXPECT_EQ(back.extended_type, "3");
+    EXPECT_EQ(back.model_name, "prisma SMART max");
+    EXPECT_EQ(back.product_code, "WM090TD");
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 TEST_F(PrismaReader, AKeyRefusedMeansPairAgain) {
     auto r = reader();
     pairOk(*r);

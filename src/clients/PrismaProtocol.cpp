@@ -300,7 +300,38 @@ Identity parseIdentity(const std::string& payload) {
     if (auto it = f.find("DSN"); it != f.end()) id.serial = it->second;
     if (auto it = f.find("DT"); it != f.end()) id.device_type = it->second;
     if (auto it = f.find("EDT"); it != f.end()) id.extended_type = it->second;
+    const auto m = modelOf(id.device_type, id.extended_type);
+    id.model_name = m.name;
+    id.product_code = m.product_code;
     return id;
+}
+
+namespace {
+/// "146", "0x92"; -1 for anything else.
+long typeNumber(const std::string& s) {
+    const bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+    const std::string d = hex ? s.substr(2) : s;
+    if (d.empty() || d.size() > 6) return -1;
+    for (const unsigned char c : d)
+        if (hex ? !std::isxdigit(c) : !std::isdigit(c)) return -1;
+    return std::stol(d, nullptr, hex ? 16 : 10);
+}
+}  // namespace
+
+Model modelOf(const std::string& device_type, const std::string& extended_type) {
+    struct Known {
+        long device_type, extended_type;
+        const char* name;
+        const char* product_code;
+    };
+    // Only the pairs a real machine has shown, with the model on its label.
+    static constexpr Known kKnown[] = {
+        {146, 3, "prisma SMART max", "WM090TD"},   // DT 146 (0x92), EDT 3
+    };
+    const long dt = typeNumber(device_type), edt = typeNumber(extended_type);
+    for (const auto& k : kKnown)
+        if (k.device_type == dt && k.extended_type == edt) return {k.name, k.product_code};
+    return {};
 }
 
 std::string trimPadding(const Bytes& payload) {

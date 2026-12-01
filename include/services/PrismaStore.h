@@ -40,6 +40,9 @@ public:
 
     struct Machine {
         std::string serial, device_type, firmware;
+        std::string extended_type;       // device_ident_get EDT
+        std::string model_name;          // "prisma SMART max"; "" for a type pair we have not seen
+        std::string product_code;        // the article number, "WM090TD"; "" likewise
         std::string firmware_before;     // the one it reported until it changed (SDD-085 3.5)
         long long firmware_changed_at = 0;
         long long last_read_at = 0;      // a read that finished
@@ -55,6 +58,11 @@ public:
 
     State load() const;
     bool save(const State& s) const;
+
+    /// What a device_ident_get answer says of its machine, into `s`: its
+    /// serial, types, and the model and article number they name. A field the
+    /// answer leaves empty keeps what the machine had. Nothing without a serial.
+    static void noteIdentity(State& s, const prisma::Identity& id);
 
     /// Records the firmware a machine reports; a change keeps the old one.
     bool noteFirmware(const std::string& serial, const std::string& firmware, long long now) const;
