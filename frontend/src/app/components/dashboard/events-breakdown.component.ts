@@ -7,6 +7,10 @@ export interface EventsBreakdownData {
   central: number;
   hypopneas: number;
   reras: number;
+  /** Apneas the machine did not classify (ResMed's bare "Apnea", common on an
+   *  ASV). They are in the AHI, so without this card the counts fell short
+   *  of it (CpapDash ticket 191). */
+  unclassified: number;
   totalEvents: number;
   maxEventDuration: number;
   avgEventDuration: number;
@@ -76,6 +80,15 @@ export interface EventsBreakdownData {
           <div class="evt-content">
             <div class="evt-label">{{ 'dashboard.events.hypopneas' | translate }}</div>
             <div class="evt-value">{{ data.hypopneas }}</div>
+          </div>
+        </div>
+        <div class="evt-card" *ngIf="data.unclassified > 0" data-testid="evt-unclassified">
+          <div class="evt-icon" style="color: #f472b6;">
+            <i class="fa-solid fa-circle-question"></i>
+          </div>
+          <div class="evt-content">
+            <div class="evt-label">{{ 'dashboard.events.unclassified' | translate }}</div>
+            <div class="evt-value">{{ data.unclassified }}</div>
           </div>
         </div>
       </div>

@@ -12,6 +12,8 @@ import { AiSummaryComponent } from '../../components/dashboard/ai-summary.compon
 import { TherapyInsightsComponent } from '../../components/dashboard/therapy-insights.component';
 import { StrMetricsComponent, StrMetricsData } from '../../components/dashboard/str-metrics.component';
 import { EventsBreakdownComponent, EventsBreakdownData } from '../../components/dashboard/events-breakdown.component';
+import { ApneaTimeGaugeComponent } from '../../components/dashboard/apnea-time-gauge.component';
+import { ApneaTypeTime, apneaTimeByType } from '../../components/dashboard/apnea-time';
 import { PressureSectionComponent, PressureSectionData } from '../../components/dashboard/pressure-section.component';
 import { nightPressure, pressureTrendPlan } from '../../components/dashboard/pressure-source';
 import { RespiratoryMetricsComponent, RespiratoryMetricsData } from '../../components/dashboard/respiratory-metrics.component';
@@ -37,7 +39,7 @@ const MODE_LABELS: Record<string, string> = {
   selector: 'app-dashboard',
   standalone: true,
   imports: [CommonModule, KeyMetricsComponent, OximetryRowComponent, AiSummaryComponent,
-            TherapyInsightsComponent, StrMetricsComponent, EventsBreakdownComponent,
+            TherapyInsightsComponent, StrMetricsComponent, EventsBreakdownComponent, ApneaTimeGaugeComponent,
             PressureSectionComponent, RespiratoryMetricsComponent, RealtimeStatusComponent,
             As11LiveComponent, MlIntelligenceComponent, MyAirCompareComponent, UpdateBannerComponent, TranslatePipe,
             RouterLink],
@@ -118,6 +120,7 @@ const MODE_LABELS: Record<string, string> = {
 
       <!-- 1. Key Metrics -->
       <app-key-metrics [data]="keyMetrics" *ngIf="keyMetrics" />
+      <app-apnea-time-gauge [byType]="apneaByType" [hours]="keyMetrics?.usageHours" *ngIf="apneaByType.length" />
 
       <!-- 2. O2 Ring Oximetry -->
       <app-oximetry-row [data]="oximetryData" *ngIf="hasCardData(oximetryData)" />
@@ -306,6 +309,8 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   insights: any[] = [];
   strMetrics: StrMetricsData | null = null;
   eventsData: EventsBreakdownData | null = null;
+  /** CpapDash ticket 191: the latest night's time in apnea, split by type. */
+  apneaByType: ApneaTypeTime[] = [];
   pressureData: PressureSectionData | null = null;
   respiratoryData: RespiratoryMetricsData | null = null;
   realtimeData: RealtimeStatusData | null = null;
@@ -471,6 +476,12 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
       // Fetch STR daily summary for latest night
       if (d.latest_night.date) {
+        // CpapDash ticket 191: the time-in-apnea gauge comes from the night's
+        // own events (their lengths, by type).
+        this.api.getSessionEvents(d.latest_night.date).subscribe({
+          next: (events) => { this.apneaByType = apneaTimeByType(events); },
+          error: () => { this.apneaByType = []; },
+        });
         this.api.getDailySummaryForDate(d.latest_night.date).subscribe({
           next: (rows) => {
             if (rows?.length) {
@@ -508,18 +519,21 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
               const ca = Math.round((parseFloat(r.cai) || 0) * (parseFloat(r.duration_minutes) || 0) / 60);
               const hy = Math.round((parseFloat(r.hi) || 0) * (parseFloat(r.duration_minutes) || 0) / 60);
               const re = Math.round((parseFloat(r.rin) || 0) * (parseFloat(r.duration_minutes) || 0) / 60);
+              // CpapDash ticket 191: ResMed's unclassified apneas (uai). In the
+              // AHI, so they belong in the counts too.
+              const ua = Math.round((parseFloat(r.uai) || 0) * (parseFloat(r.duration_minutes) || 0) / 60);
               this.eventsData = !hasCardData(r, CARD_FIELDS.events) ? null : {
                 classified,
-                obstructive: oa, central: ca, hypopneas: hy, reras: re,
+                obstructive: oa, central: ca, hypopneas: hy, reras: re, unclassified: ua,
                 // Unclassified: the real count is the one the sessions request
                 // already put on keyMetrics. The type sums are zero and would
                 // erase it.
-                totalEvents: classified ? oa + ca + hy + re
+                totalEvents: classified ? oa + ca + hy + re + ua
                                         : (this.keyMetrics?.totalEvents ?? 0),
                 maxEventDuration: 0, avgEventDuration: 0,
               };
               if (this.keyMetrics) {
-                if (classified) this.keyMetrics.totalEvents = oa + ca + hy + re;
+                if (classified) this.keyMetrics.totalEvents = oa + ca + hy + re + ua;
                 this.keyMetrics.leakP95 = parseFloat(r.leak_95) || 0;
               }
               // Both panels below are built from columns a machine may never

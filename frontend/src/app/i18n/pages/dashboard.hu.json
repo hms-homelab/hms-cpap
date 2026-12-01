@@ -100,6 +100,10 @@
       "central": "Centrális",
       "hypopneas": "Hypopnoék",
       "reras": "RERA-k",
+      "unclassified": "Nem besorolt",
+      "clearAirway": "Szabad légút",
+      "apneaTimeTitle": "Apnoéban töltött idő",
+      "apneaTimeOfNight": "az éjszaka {{p}}%-a",
       "maxEvent": "Leghosszabb esemény",
       "avgEvent": "Átlagos esemény"
     },

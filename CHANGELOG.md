@@ -5,6 +5,19 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.5.6] - 2026-12-01
+
+### Added
+- **Time in apnea on the dashboard**, as a gauge of the minutes spent in
+  apnea split by type (obstructive, central, unclassified, clear airway), with
+  the share of the night as a plain number under it.
+
+### Fixed
+- **Unclassified apneas are counted on the dashboard.** A ResMed night's bare
+  "Apnea" events (common on an AirCurve ASV) are in the AHI but had no card in
+  the events breakdown, so the counts fell short of it. They have their own
+  card now, and Total Events includes them.
+
 ## [7.5.5] - 2026-12-01
 
 ### Fixed

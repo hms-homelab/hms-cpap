@@ -100,6 +100,10 @@
       "central": "Centrales",
       "hypopneas": "Hipopneas",
       "reras": "RERAs",
+      "unclassified": "No clasificadas",
+      "clearAirway": "Vía aérea despejada",
+      "apneaTimeTitle": "Tiempo en apnea",
+      "apneaTimeOfNight": "{{p}} % de la noche",
       "maxEvent": "Evento máximo",
       "avgEvent": "Evento medio"
     },
