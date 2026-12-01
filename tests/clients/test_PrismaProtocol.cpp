@@ -326,8 +326,24 @@ TEST(PrismaPayloads, TherapyIdentityAndFirmware) {
     EXPECT_EQ(id.serial, "00000001");
     EXPECT_EQ(id.device_type, "146");
     EXPECT_EQ(id.extended_type, "3");
+    EXPECT_EQ(id.model_name, "prisma SMART max");
+    EXPECT_EQ(id.product_code, "WM090TD");
     EXPECT_EQ(firmwareOf(R"({"dev":{"fwversion":"9.99.0001"}})"), "9.99.0001");
     EXPECT_EQ(firmwareOf("not json"), "");
+}
+
+TEST(PrismaPayloads, OnlyATypePairSeenOnARealMachineNamesAModel) {
+    EXPECT_EQ(modelOf("146", "3").name, "prisma SMART max");
+    EXPECT_EQ(modelOf("0x92", "0x3").product_code, "WM090TD") << "the card's config.pscfg spells it in hex";
+    for (const auto& [dt, edt] : std::vector<std::pair<std::string, std::string>>{
+             {"146", "2"}, {"147", "3"}, {"", ""}, {"146", ""}, {"x", "3"}, {"0x", "3"}}) {
+        const auto m = modelOf(dt, edt);
+        EXPECT_EQ(m.name, "") << dt << "/" << edt;
+        EXPECT_EQ(m.product_code, "") << dt << "/" << edt;
+    }
+    const auto unknown = parseIdentity("DT,147;EDT,1;DSN,00000002");
+    EXPECT_EQ(unknown.serial, "00000002");
+    EXPECT_EQ(unknown.model_name, "") << "never guessed";
 }
 
 TEST(PrismaPayloads, TheNameLooksLikeAPrisma) {

@@ -174,11 +174,22 @@ enum class Therapy { Unknown, Idle, On };
 Therapy parseTherapy(const std::string& payload);
 const char* therapyName(Therapy t);
 
-/// device_ident_set "DT,146;EDT,3;DSN,<serial>".
+/// device_ident_set "DT,146;EDT,3;DSN,<serial>". The machine names no model
+/// as text: model_name and product_code (the article number on its label)
+/// come from modelOf, "" for a type pair not in its table.
 struct Identity {
     std::string serial, device_type, extended_type;
+    std::string model_name, product_code;
 };
 Identity parseIdentity(const std::string& payload);
+
+/// The model and article number of a device type pair (DT and EDT, decimal
+/// or "0x" hex), from the pairs a real machine has shown. Both "" for any
+/// other pair: never guessed.
+struct Model {
+    std::string name, product_code;
+};
+Model modelOf(const std::string& device_type, const std::string& extended_type);
 
 /// The firmware version configuration_set's JSON names (dev.fwversion), "" when none.
 std::string firmwareOf(const std::string& configuration_json);

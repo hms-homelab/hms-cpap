@@ -122,6 +122,9 @@ PrismaStore::State PrismaStore::load() const {
             Machine mc;
             mc.serial = serial;
             mc.device_type = m["device_type"].asString();
+            mc.extended_type = m["extended_type"].asString();
+            mc.model_name = m["model_name"].asString();
+            mc.product_code = m["product_code"].asString();
             mc.firmware = m["firmware"].asString();
             mc.firmware_before = m["firmware_before"].asString();
             mc.firmware_changed_at = m["firmware_changed_at"].asInt64();
@@ -150,6 +153,9 @@ bool PrismaStore::save(const State& s) const {
     for (const auto& [serial, m] : s.machines) {
         Json::Value& o = j["machines"][serial];
         o["device_type"] = m.device_type;
+        o["extended_type"] = m.extended_type;
+        o["model_name"] = m.model_name;
+        o["product_code"] = m.product_code;
         o["firmware"] = m.firmware;
         o["firmware_before"] = m.firmware_before;
         o["firmware_changed_at"] = static_cast<Json::Int64>(m.firmware_changed_at);
@@ -161,6 +167,16 @@ bool PrismaStore::save(const State& s) const {
     Json::StreamWriterBuilder w;
     w["indentation"] = " ";
     return writeAtomic(jsonPath(), Json::writeString(w, j) + "\n", true);
+}
+
+void PrismaStore::noteIdentity(State& s, const prisma::Identity& id) {
+    if (id.serial.empty()) return;
+    auto& m = s.machines[id.serial];
+    m.serial = id.serial;
+    if (!id.device_type.empty()) m.device_type = id.device_type;
+    if (!id.extended_type.empty()) m.extended_type = id.extended_type;
+    if (!id.model_name.empty()) m.model_name = id.model_name;
+    if (!id.product_code.empty()) m.product_code = id.product_code;
 }
 
 bool PrismaStore::noteFirmware(const std::string& serial, const std::string& firmware, long long now) const {

@@ -519,11 +519,11 @@ void PrismaBleReader::doPair() {
     }
 
     // Who it is, and its firmware (SDD-085 3.5).
-    std::string serial, device_type, firmware;
+    std::string serial, firmware;
+    prisma::Identity ident;
     if (auto id = ask(*c, "device_ident_get", t_.answer_ms, none); id && id->name != "nack") {
-        const auto ident = prisma::parseIdentity(id->text());
+        ident = prisma::parseIdentity(id->text());
         serial = ident.serial;
-        device_type = ident.device_type;
     }
     if (auto cfg = ask(*c, "configuration_get", t_.answer_ms, none); cfg && cfg->name != "nack")
         firmware = prisma::firmwareOf(prisma::trimPadding(cfg->payload));
@@ -538,11 +538,7 @@ void PrismaBleReader::doPair() {
     p.serial = serial;
     p.key_pem = key->pem();
     st.paired = p;
-    if (!serial.empty()) {
-        auto& m = st.machines[serial];
-        m.serial = serial;
-        if (!device_type.empty()) m.device_type = device_type;
-    }
+    PrismaStore::noteIdentity(st, ident);   // serial, types, model, article number
     if (!store_.save(st)) return setPair(PairState::Failed, "paired, but the pairing could not be saved");
     if (!serial.empty() && !firmware.empty()) store_.noteFirmware(serial, firmware, nowS());
     {
@@ -747,13 +743,18 @@ void PrismaBleReader::linkOnce() {
     std::string firmware;
     if (auto id = ask(*c, "device_ident_get", t_.answer_ms, none); id && id->name != "nack") {
         const auto ident = prisma::parseIdentity(id->text());
-        if (!ident.serial.empty() && ident.serial != serial) {
-            serial = ident.serial;
+        if (!ident.serial.empty()) {
             auto now = store_.load();
-            if (now.paired) now.paired->serial = serial;
-            now.machines[serial].serial = serial;
-            if (!ident.device_type.empty()) now.machines[serial].device_type = ident.device_type;
-            store_.save(now);
+            const auto it = now.machines.find(ident.serial);
+            // A swapped machine under the same bond, or one paired before its
+            // model was read from its types: write what the answer says.
+            const bool unnamed = it == now.machines.end() || it->second.model_name.empty();
+            if (ident.serial != serial || (unnamed && !ident.model_name.empty())) {
+                serial = ident.serial;
+                if (now.paired) now.paired->serial = serial;
+                PrismaStore::noteIdentity(now, ident);
+                store_.save(now);
+            }
         }
     }
     if (serial.empty()) serial = "unknown";
