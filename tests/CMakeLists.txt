@@ -194,6 +194,8 @@ set(TEST_SOURCES
     clients/test_PrismaCaptureReplay.cpp
     services/test_PrismaNight.cpp
     services/test_PrismaStatistics.cpp
+    # Parser SDD-015 W10: the Bluetooth night written as card files.
+    services/test_PrismaCardTree.cpp
     web/test_PrismaBleApi.cpp
     # SDD-085 section 8: the summary-only night in the night list, per engine.
     database/test_PrismaNightBackends.cpp

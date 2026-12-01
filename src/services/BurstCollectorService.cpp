@@ -41,6 +41,7 @@
 #include "services/SetupService.h"
 #include "services/Ds2ReadTime.h"
 #include "services/PrismaNightImport.h"
+#include "services/PrismaCardTree.h"
 #include "services/SefamCardMirror.h"
 #include "services/BmcCardMirror.h"
 #include "services/PhilipsCardMirror.h"
@@ -833,6 +834,9 @@ void BurstCollectorService::initPrismaBle() {
         std::cout << "prisma Bluetooth: summary-only night " << night["sleep_day"].asString() << " ("
                   << night["usage_hours"].asDouble() << " h of therapy)" << std::endl;
         prisma_import_due_ = true;   // into the night list, on the worker
+        // Parser SDD-015 W10: and as card files for OSCAR and SleepHQ.
+        std::lock_guard<std::mutex> lk(prisma_mtx_);
+        prisma_tree_due_.insert(night["sleep_day"].asString());
     });
     // Nights written before hms-cpap stopped go into the night list too.
     prisma_import_due_ = true;
@@ -904,6 +908,62 @@ void BurstCollectorService::importPrismaNights() {
     } catch (const std::exception& e) {
         std::cerr << "prisma Bluetooth: night list import failed (non-fatal): " << e.what() << std::endl;
     }
+    writePrismaTrees();
+}
+
+void BurstCollectorService::writePrismaTrees() {
+    auto reader = getPrismaReader();
+    if (!reader || !app_config_) return;
+    std::set<std::string> due;
+    {
+        std::lock_guard<std::mutex> lk(prisma_mtx_);
+        due.swap(prisma_tree_due_);
+    }
+    if (due.empty()) return;
+    const auto st = reader->store().load();
+    const std::string serial = st.paired ? st.paired->serial : "";
+    const std::string root = prisma_tree::treeRoot(app_config_->archive_dir);
+    const bool therapy_on = reader->linkStatus().therapy == "therapy";
+    for (const auto& day : due) {
+        if (serial.empty() || day.empty()) continue;
+        // The card wins: a night with card sessions, or card files of this
+        // machine and day in the card or archive folder.
+        bool card = cardNightAnywhere(serial, day);
+        if (!card && db_service_) {
+            try {
+                card = night_facts::hasSessions(*db_service_, device_id_, day);
+            } catch (const std::exception&) {
+            }
+        }
+        const auto r = prisma_tree::writeNight(reader->store(), serial, day, root, therapy_on, card,
+                                               prisma_tree::hostOffsetMs());
+        for (const auto& w : r.warnings) std::cout << "prisma files: " << day << ": " << w << std::endl;
+        if (r.outcome == prisma_tree::Outcome::TherapyOn) {
+            std::lock_guard<std::mutex> lk(prisma_mtx_);
+            prisma_tree_due_.insert(day);   // the stop's own night event brings it back
+            continue;
+        }
+        if (r.outcome != prisma_tree::Outcome::Written) {
+            std::cout << "prisma files: " << day << " not written (" << prisma_tree::outcomeName(r.outcome)
+                      << (r.error.empty() ? "" : ": " + r.error) << ")" << std::endl;
+            continue;
+        }
+        std::cout << "prisma files: the Bluetooth night " << day << " written to " << r.night_dir << " ("
+                  << r.files.size() << " files)" << std::endl;
+        std::string compact_day;
+        for (char c : day)
+            if (c != '-') compact_day.push_back(c);
+        // The bundle (statistic.psstat) is what SleepHQ reads a day from: send
+        // once it is there, not at every run.
+        if (std::find(r.files.begin(), r.files.end(), "statistic.psstat") != r.files.end())
+            SleepHqExportService::getInstance().exportPrismaTree(
+                root, cpapdash::parser::PrismaCardWriter::serialFolder(serial), compact_day);
+    }
+}
+
+bool BurstCollectorService::cardNightAnywhere(const std::string& serial, const std::string& sleep_day) const {
+    if (!app_config_) return false;
+    return prisma_tree::cardNightExists({app_config_->local_dir, app_config_->archive_dir}, serial, sleep_day);
 }
 
 void BurstCollectorService::prismaOnNightEnded() {

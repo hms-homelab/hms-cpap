@@ -22,8 +22,9 @@ namespace hms_cpap::prisma_night {
  *     confirmed) and breath rate: median, 95th percentile, maximum.
  *
  * No AHI, no events, no waveforms: the card stays the full source. The night
- * is labelled summary_only, kept beside the raw values, and never exported
- * to OSCAR (it has no files OSCAR could read). Pure: runs in, JSON out.
+ * is labelled summary_only and kept beside the raw values. Parser SDD-015
+ * (W10) writes the same runs as reduced card files for OSCAR and SleepHQ
+ * (services/PrismaCardTree.h). Pure: runs in, JSON out.
  */
 
 inline constexpr const char* kSource = "ble-prisma";

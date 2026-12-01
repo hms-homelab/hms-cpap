@@ -831,7 +831,14 @@ private:
     std::atomic<long long> prisma_next_read_at_{0};
     /// SDD-085 section 8: summary-only nights to write into the night list.
     std::atomic<bool> prisma_import_due_{false};
+    /// Parser SDD-015 W10: sleep days ("YYYY-MM-DD") whose Bluetooth night is
+    /// to be written as card files (OSCAR) and sent to SleepHQ. Under prisma_mtx_.
+    std::set<std::string> prisma_tree_due_;
     void importPrismaNights();
+    /// On the worker: the due nights written and exported; one still in
+    /// therapy stays due.
+    void writePrismaTrees();
+    bool cardNightAnywhere(const std::string& serial, const std::string& sleep_day) const;
     void initPrismaBle();
     /// On the worker: another source said a night ended; read unless a mask is on.
     void prismaOnNightEnded();

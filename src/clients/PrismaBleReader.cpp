@@ -1,5 +1,7 @@
 #include "clients/PrismaBleReader.h"
 
+#include <iterator>
+
 #include "health/Health.h"
 #include "services/PrismaNight.h"
 #include "services/PrismaStatistics.h"
@@ -848,6 +850,9 @@ void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
         {"statistic_durations_get", t_.answer_ms},
         {"configuration_get", t_.answer_ms},
         {"device_log_info_get", t_.answer_ms},
+        // Parser SDD-015 W6: the machine's own clock, so the night's files
+        // carry its wall time (the only place the machine states it).
+        {"base_datetime_get", t_.answer_ms},
     };
     bool storage_failed = false;
     bool refused_bundle = false;
@@ -893,7 +898,7 @@ void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
             if (!fw.empty()) store_.noteFirmware(serial, fw, r.at);
         }
     }
-    r.ok = errors.empty() && r.files == 4;
+    r.ok = errors.empty() && r.files == static_cast<int>(std::size(reads));
     r.code = r.ok              ? "ok"
              : c.lost          ? "link_lost"
              : storage_failed  ? "storage"

@@ -22,8 +22,8 @@ namespace hms_cpap::prisma_import {
  * the machine's leak figure in leak_raw_50/95/max: its unit is not
  * confirmed, so the L/min columns (leak_50/95/max) stay NULL and nothing that
  * labels or rates leak in L/min ever reads it. There are no cpap_sessions and no session
- * files, so nothing about it reaches the OSCAR or SleepHQ export, which read
- * session files only.
+ * files; the night reaches OSCAR and SleepHQ as reduced card files written
+ * beside it (parser SDD-015 W10, services/PrismaCardTree.h), never as sessions.
  *
  * The card stays the full source: a night that has sessions is never
  * written, and a row another source owns is never touched. When the card's

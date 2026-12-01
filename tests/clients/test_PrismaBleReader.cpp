@@ -342,7 +342,7 @@ TEST_F(PrismaReader, TheAfterNightReadStoresTheAnswersRaw) {
     ASSERT_TRUE(waitFor([&] { return r->lastRead().has_value(); }));
     const auto lr = *r->lastRead();
     EXPECT_TRUE(lr.ok) << lr.error;
-    EXPECT_EQ(lr.files, 4);
+    EXPECT_EQ(lr.files, 5);   // + base_datetime (parser SDD-015 W6)
     const fs::path raw = dir_ / "prisma" / "00000001" / "raw";
     int files = 0;
     bool bundle = false;
@@ -354,11 +354,11 @@ TEST_F(PrismaReader, TheAfterNightReadStoresTheAnswersRaw) {
             bundle = s.rfind("{\"configuration\"", 0) == 0;
         }
     }
-    EXPECT_EQ(files, 4);
+    EXPECT_EQ(files, 5);
     EXPECT_TRUE(bundle);
     const auto st = r->store().load();
     EXPECT_GT(st.machines.at("00000001").last_read_at, 0);
-    EXPECT_EQ(st.machines.at("00000001").last_files, 4);
+    EXPECT_EQ(st.machines.at("00000001").last_files, 5);
     // Only reads, acks and the pairing steps ever went out.
     for (const auto& name : t_->machine->sent()) EXPECT_TRUE(prisma::allowed(name)) << name;
     r->stop();

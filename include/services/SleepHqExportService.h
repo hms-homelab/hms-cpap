@@ -97,6 +97,24 @@ public:
     bool exportFolder(const std::string& date_folder,
                       const std::string& datalog_dir, const std::string& root_dir);
 
+    /// Parser SDD-015 (W10): a prisma night read only over Bluetooth, written as
+    /// the card files a prisma SMART max writes, under `tree_root` (the
+    /// archive folder's prisma/). The night's files keep their card path as
+    /// the import path; config.pscfg, statistic.psstat and any
+    /// Upload_*.pscloud go at the import root. Empty when the night has no run
+    /// files. `serial_folder` is the 10-digit folder, `day` YYYYMMDD.
+    static std::vector<ExportFile> collectPrismaTreeFiles(const std::string& tree_root,
+                                                          const std::string& serial_folder,
+                                                          const std::string& day);
+
+    /// Uploads that night as one import, once per distinct content (an
+    /// unchanged tree is not sent twice). Off when SleepHQ or auto export on
+    /// a completed night is off. hms-cpap uploads file by file, so there is no
+    /// part name to mark (W8): the event files' own comment line says
+    /// Bluetooth.
+    bool exportPrismaTree(const std::string& tree_root, const std::string& serial_folder,
+                          const std::string& day);
+
     // Test hooks: replace the real upload (hook runs inline on the sweep
     // caller's thread) and reset all debounce state.
     void setExportHookForTest(std::function<bool(const std::string&)> hook);

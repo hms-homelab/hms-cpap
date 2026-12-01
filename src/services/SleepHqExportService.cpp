@@ -559,4 +559,77 @@ bool SleepHqExportService::exportFolder(const std::string& date_folder,
     return true;
 }
 
+// ── parser SDD-015: a Bluetooth prisma night's card files ──────────────────
+
+std::vector<SleepHqExportService::ExportFile> SleepHqExportService::collectPrismaTreeFiles(
+    const std::string& tree_root, const std::string& serial_folder, const std::string& day) {
+    namespace fs = std::filesystem;
+    std::vector<ExportFile> out;
+    if (tree_root.empty() || serial_folder.empty() || day.empty()) return out;
+    std::error_code ec;
+    const fs::path night = fs::path(tree_root) / serial_folder / day;
+    if (!fs::is_directory(night, ec)) return out;
+    std::vector<ExportFile> runs;
+    for (const auto& e : fs::recursive_directory_iterator(night, ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        const fs::path rel = fs::relative(e.path(), tree_root, ec);
+        runs.push_back({e.path().filename().string(), rel.parent_path().generic_string(), e.path().string()});
+    }
+    if (runs.empty()) return out;
+    std::sort(runs.begin(), runs.end(), [](const ExportFile& a, const ExportFile& b) {
+        return a.import_path + "/" + a.name < b.import_path + "/" + b.name;
+    });
+    for (const auto& e : fs::directory_iterator(tree_root, ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        const std::string n = e.path().filename().string();
+        const bool pscloud = n.rfind("Upload_", 0) == 0 && e.path().extension() == ".pscloud";
+        if (n == "config.pscfg" || n == "statistic.psstat" || pscloud)
+            out.push_back({n, "", e.path().string()});
+    }
+    std::sort(out.begin(), out.end(), [](const ExportFile& a, const ExportFile& b) { return a.name < b.name; });
+    out.insert(out.end(), runs.begin(), runs.end());
+    return out;
+}
+
+bool SleepHqExportService::exportPrismaTree(const std::string& tree_root, const std::string& serial_folder,
+                                            const std::string& day) {
+    namespace fs = std::filesystem;
+    if (!sleephqReady(config_) || !config_->sleephq.auto_on_session) return true;
+    const auto files = collectPrismaTreeFiles(tree_root, serial_folder, day);
+    if (files.empty()) return false;
+    std::map<std::string, std::uintmax_t> snap;
+    std::error_code ec;
+    for (const auto& f : files) snap[f.import_path + "/" + f.name] = fs::file_size(f.local_path, ec);
+    const std::string key = "prisma:" + serial_folder + "/" + day;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        auto it = exported_.find(key);
+        if (it != exported_.end() && it->second == snap) return true;
+    }
+    if (export_hook_) {
+        const bool ok = export_hook_(key);
+        if (ok) { std::lock_guard<std::mutex> lk(mu_); exported_[key] = snap; }
+        return ok;
+    }
+    SleepHqClient client(config_->sleephq.client_id, config_->sleephq.client_secret);
+    std::string err;
+    if (!client.connect(err)) { std::cerr << "[sleephq] connect failed: " << err << std::endl; return false; }
+    const std::string import_id = client.createImport(err);
+    if (import_id.empty()) { std::cerr << "[sleephq] createImport failed: " << err << std::endl; return false; }
+    for (const auto& f : files) {
+        if (!client.uploadFile(import_id, f.name, f.import_path, f.local_path, err)) {
+            std::cerr << "[sleephq] " << err << std::endl;
+            return false;
+        }
+    }
+    if (!client.processFiles(import_id, err)) { std::cerr << "[sleephq] " << err << std::endl; return false; }
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        exported_[key] = snap;
+    }
+    std::cout << "[sleephq] exported the Bluetooth prisma night " << day << ": " << files.size()
+              << " files (import " << import_id << ")" << std::endl;
+    return true;
+}
+
 } // namespace hms_cpap
