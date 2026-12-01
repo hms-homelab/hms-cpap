@@ -52,6 +52,12 @@ struct PrismaTimeouts {
  * on the next connection, never while therapy runs. WHEN to ask is the
  * caller's (the SDD-064 rule, in BurstCollectorService).
  *
+ * Amendment A (2026-12-01): the machine drops Bluetooth in standby, soon
+ * after therapy stops, so the read also runs by itself the moment therapy
+ * goes on -> idle on the held link: sd2cloud first, then the durations.
+ * The bundle's per-day statistics become the night's provisional
+ * "machine_statistics".
+ *
  * Only allow-listed reads ever go out (prisma::allowed).
  */
 class PrismaBleReader {
@@ -136,7 +142,7 @@ public:
     /// nothing is paired or a pairing runs.
     bool requestRead(const std::string& why);
     /// A read is waiting or running.
-    bool readPending() const { return read_requested_.load() || reading_.load(); }
+    bool readPending() const { return read_requested_.load() || stop_pull_due_.load() || reading_.load(); }
 
     struct ReadResult {
         bool ok = false;
@@ -182,8 +188,10 @@ private:
     std::shared_ptr<ble::ITransport> transport();
     bool radioReady(std::string* why);
     std::optional<ble::Device> find(bool any, int timeout_ms);
+    /// `bond_in_link_ms` > 0 (pairing only): the OS bond is made inside this
+    /// connection when there is none (ConnectOptions::bond_in_link_ms).
     std::unique_ptr<Conn> open(const ble::Device& dev, const prisma::PrismaKey& key, std::string* why,
-                               ble::LinkError* err);
+                               ble::LinkError* err, int bond_in_link_ms = 0);
     void setPair(PairState s, const std::string& error = "");
     void setLink(LinkState s, const std::string& detail = "");
     void dispatch(Conn& c, const prisma::Message& m, const std::string& serial);
@@ -222,6 +230,11 @@ private:
 
     std::atomic<bool> read_requested_{false};
     std::atomic<bool> reading_{false};
+    /// Amendment A: therapy went on -> idle on the held link. The machine
+    /// drops Bluetooth soon after (standby), so the bundle is asked for at
+    /// once, on the same link; if that link is gone first, the next one does
+    /// it. An event, never a timer.
+    std::atomic<bool> stop_pull_due_{false};
     std::string read_why_;
 
     // The therapy run being recorded (the reader's thread only).

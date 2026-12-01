@@ -223,15 +223,16 @@ std::optional<Message> Joiner::add(const Frame& f) {
         open_.reset();
         return m;
     }
-    // A new message closes any part-message left open (it will not complete).
-    open_.reset();
     Message m;
     m.name = f.name;
     m.mid = f.mid;
     m.payload = f.payload;
     m.crc_ok = f.crc_ok;
     m.is_signed = f.is_signed;
+    // A whole message passes, and a part-message left open stays open: its
+    // continuations carry no header, so nothing else can claim them.
     if (f.complete) return m;
+    // A new part-message replaces one left open (that one will not complete).
     want_ = f.payload_len;
     open_ = std::move(m);
     return std::nullopt;

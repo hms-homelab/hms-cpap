@@ -94,7 +94,10 @@ TEST_F(PrismaReader, PairsWithTheCodeAndKeepsItsOwnKey) {
     EXPECT_FALSE(r->paired());
     pairOk(*r);
     EXPECT_TRUE(r->paired());
-    EXPECT_TRUE(t_->just_works_asked);   // the OS bond is Just Works
+    // Amendment A: the OS bond is made inside the link that carries the code,
+    // never as a step of its own.
+    EXPECT_EQ(t_->bonds_in_link, 1);
+    EXPECT_EQ(t_->pair_calls, 0);
     const auto p = r->pairedMachine();
     ASSERT_TRUE(p.has_value());
     EXPECT_EQ(p->address, t_->device.address);
@@ -109,6 +112,31 @@ TEST_F(PrismaReader, PairsWithTheCodeAndKeepsItsOwnKey) {
     EXPECT_EQ(perms & (fs::perms::group_all | fs::perms::others_all), fs::perms::none);
 #endif
     EXPECT_EQ(count("app_passkey_set"), 1);
+}
+
+TEST_F(PrismaReader, ABondMadeOnALinkOfItsOwnIsNotUsed) {
+    // What failed on Windows: a bond made first and the link closed; the
+    // machine had dropped it. The pairing never goes that way.
+    auto r = reader();
+    pairOk(*r);
+    EXPECT_EQ(t_->pair_calls, 0);
+    EXPECT_GT(t_->last_options.bond_in_link_ms, 0);   // the pairing link asked for it
+    // The reconnect, on the bond, asks for no bond in its link.
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r); }));
+    EXPECT_EQ(t_->last_options.bond_in_link_ms, 0);
+    EXPECT_EQ(t_->bonds_in_link, 1);
+    r->stop();
+}
+
+TEST_F(PrismaReader, AnOldBondTheMachineDroppedIsReplacedInTheLink) {
+    // Windows Settings (or an earlier pair()) left a bond the machine dropped.
+    t_->os_bond = true;
+    t_->machine->link_bond = false;
+    auto r = reader();
+    pairOk(*r);
+    EXPECT_EQ(t_->unpair_calls, 1);
+    EXPECT_EQ(t_->bonds_in_link, 1);
 }
 
 TEST_F(PrismaReader, AWrongCodeIsRefused) {
@@ -291,6 +319,85 @@ TEST_F(PrismaReader, AReadWaitsForTherapyToEnd) {
     t_->machine->push("therapy_set", "idle");
     ASSERT_TRUE(waitFor([&] { return r->lastRead().has_value(); }));
     EXPECT_EQ(count("sd2cloud_get"), 1);
+    r->stop();
+}
+
+// Amendment A: the machine drops Bluetooth in standby soon after a stop, so
+// the stop itself asks for the bundle, at once, on the held link.
+TEST_F(PrismaReader, TheStopPullsTheBundleAndTheCountersWithNoOneAsking) {
+    auto r = reader();
+    pairOk(*r);
+    // A synthetic day for the night of the run below (wall time = the clock).
+    const long long wall = kT0 + 14 * 3600;   // 2030-01-02 02:00
+    t_->machine->statistics = R"({"version":"0.0.0","use":{"1":20,"4":22},"days":[{"day":{"5":)" +
+                              std::to_string(wall) + R"(,"6":20,"47":20,"50":22,"17":1,"18":0,"10":[1200]}}]})";
+    std::vector<Json::Value> nights;
+    std::mutex nm;
+    r->setNightListener([&](const Json::Value& n) {
+        std::lock_guard<std::mutex> lk(nm);
+        nights.push_back(n);
+    });
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r); }));
+    auto& m = *t_->machine;
+    m.push("therapy_set", "therapy");
+    ASSERT_TRUE(waitFor([&] { return r->linkStatus().therapy == "therapy"; }));
+    EXPECT_EQ(count("sd2cloud_get"), 0);   // never while therapy runs
+    clock_->store(wall);
+    m.push("onlinevalues_set", "ML,1;SSRT,0;SSR,0;LFM,0;TBF,1;BF,12;P,400");
+    clock_->store(wall + 1200);
+    m.push("therapy_set", "idle");
+    ASSERT_TRUE(waitFor([&] { return r->lastRead().has_value(); }));
+    EXPECT_TRUE(r->lastRead()->ok) << r->lastRead()->error;
+    EXPECT_FALSE(r->readPending());
+    EXPECT_EQ(count("sd2cloud_get"), 1);
+    EXPECT_EQ(count("statistic_durations_get"), 1);
+    // The bundle first, then the counters.
+    const auto sent = m.sent();
+    const auto b = std::find(sent.begin(), sent.end(), "sd2cloud_get");
+    const auto d = std::find(sent.begin(), sent.end(), "statistic_durations_get");
+    EXPECT_LT(b - sent.begin(), d - sent.begin());
+    for (const auto& name : sent) EXPECT_TRUE(prisma::allowed(name)) << name;
+    // The night carries the machine's day, provisional, and no AHI.
+    ASSERT_TRUE(waitFor([&] {
+        std::lock_guard<std::mutex> lk(nm);
+        return !nights.empty() && nights.back().isMember("machine_statistics");
+    }));
+    Json::Value n;
+    {
+        std::lock_guard<std::mutex> lk(nm);
+        n = nights.back();
+    }
+    EXPECT_TRUE(n["machine_statistics"]["provisional"].asBool());
+    EXPECT_EQ(n["machine_statistics"]["therapy_minutes"].asInt(), 20);
+    EXPECT_EQ(n["machine_statistics"]["powered_minutes"].asInt(), 22);
+    EXPECT_FALSE(n.isMember("ahi"));
+    EXPECT_FALSE(r->store().statistics("00000001", "2030-01-01").isNull());
+    r->stop();
+}
+
+TEST_F(PrismaReader, AStopReadLostWithItsLinkIsDoneOnTheNextLink) {
+    auto r = reader();
+    pairOk(*r);
+    auto& m = *t_->machine;
+    std::atomic<bool> dropped{false};
+    auto t = t_;
+    m.on_read = [&dropped, t](const std::string& name) {
+        if (name != "sd2cloud_get" || dropped.exchange(true)) return false;
+        t->drop();   // the machine went to standby before answering
+        return true;
+    };
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r); }));
+    m.push("therapy_set", "therapy");
+    ASSERT_TRUE(waitFor([&] { return r->linkStatus().therapy == "therapy"; }));
+    const int before = t_->connects;
+    m.push("therapy_set", "idle");
+    ASSERT_TRUE(waitFor([&] { return dropped.load(); }));
+    // The next link (the machine woken) reads it, with nobody asking again.
+    ASSERT_TRUE(waitFor([&] { return t_->connects > before && r->lastRead().has_value() && r->lastRead()->ok; }));
+    EXPECT_EQ(count("sd2cloud_get"), 2);
+    EXPECT_FALSE(r->readPending());
     r->stop();
 }
 

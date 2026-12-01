@@ -2,6 +2,7 @@
 
 #include "health/Health.h"
 #include "services/PrismaNight.h"
+#include "services/PrismaStatistics.h"
 
 #include <algorithm>
 #include <deque>
@@ -23,15 +24,6 @@ ble::GattSpec linkSpec() {
     s.notify_uuid = ble::normalizeUuid(prisma::kDataFromMachine);
     s.side_write_uuid = ble::normalizeUuid(prisma::kCreditsToMachine);
     s.side_notify_uuid = ble::normalizeUuid(prisma::kCreditsFromMachine);
-    return s;
-}
-
-/// The protected pair alone: subscribing to it is what makes an OS that
-/// pairs on demand (macOS) bond.
-ble::GattSpec bondSpec() {
-    ble::GattSpec s;
-    s.write_uuid = ble::normalizeUuid(prisma::kCreditsToMachine);
-    s.notify_uuid = ble::normalizeUuid(prisma::kCreditsFromMachine);
     return s;
 }
 
@@ -197,7 +189,8 @@ std::optional<ble::Device> PrismaBleReader::find(bool any, int timeout_ms) {
 }
 
 std::unique_ptr<PrismaBleReader::Conn> PrismaBleReader::open(const ble::Device& dev, const prisma::PrismaKey& key,
-                                                             std::string* why, ble::LinkError* err) {
+                                                             std::string* why, ble::LinkError* err,
+                                                             int bond_in_link_ms) {
     auto c = std::make_unique<Conn>();
     auto q = c->q;
     ble::LinkHandlers h;
@@ -216,7 +209,9 @@ std::unique_ptr<PrismaBleReader::Conn> PrismaBleReader::open(const ble::Device& 
         q->dropped = true;
         q->cv.notify_all();
     };
-    auto r = transport()->connect(dev, linkSpec(), h, ble::ConnectOptions{});
+    ble::ConnectOptions o;
+    o.bond_in_link_ms = bond_in_link_ms;
+    auto r = transport()->connect(dev, linkSpec(), h, o);
     if (!r.link) {
         *why = r.detail;
         *err = r.error;
@@ -299,6 +294,10 @@ void PrismaBleReader::dispatch(Conn& c, const prisma::Message& m, const std::str
     if (m.name == "therapy_set") {
         const auto t = prisma::parseTherapy(m.text());
         if (t == prisma::Therapy::Unknown || t == therapy_) return;
+        // Amendment A: the stop is the read's moment (the machine goes to
+        // standby and drops Bluetooth soon after). Done by the link loop
+        // right after this message, on this link.
+        if (t == prisma::Therapy::Idle && therapy_ == prisma::Therapy::On) stop_pull_due_ = true;
         therapy_ = t;
         live_->therapy(t);
         std::function<void(prisma::Therapy)> cb;
@@ -336,7 +335,8 @@ void PrismaBleReader::closeRun(const std::string& serial, long long at, const st
 }
 
 void PrismaBleReader::rebuildNight(const std::string& serial, const std::string& sleep_day) {
-    const auto night = prisma_night::summarize(serial, sleep_day, store_.runs(serial, sleep_day), nowS());
+    const auto night = prisma_night::summarize(serial, sleep_day, store_.runs(serial, sleep_day), nowS(),
+                                               store_.statistics(serial, sleep_day));
     if (night.isNull()) return;
     if (!store_.writeNight(serial, night)) {
         std::cerr << kTag << "could not write the night of " << sleep_day << std::endl;
@@ -428,7 +428,6 @@ void PrismaBleReader::doPair() {
         setPair(PairState::RadioOff, why);
         return;
     }
-    auto t = transport();
     std::cout << kTag << "pairing: looking for a prisma (Bluetooth on at the machine)" << std::endl;
     auto dev = find(true, t_.scan_ms);
     if (cancelled()) return setPair(PairState::Cancelled);
@@ -440,32 +439,28 @@ void PrismaBleReader::doPair() {
     }
     std::cout << kTag << "pairing with " << dev->name << " (" << dev->address << ")" << std::endl;
 
-    // The OS bond, Just Works: no code at this step.
-    if (!t->bonded(*dev).value_or(false)) {
-        ble::PairHandlers h;
-        h.just_works = true;
-        const auto r = t->pair(*dev, bondSpec(), h, t_.pair_ms);
-        if (cancelled()) return setPair(PairState::Cancelled);
-        switch (r.outcome) {
-            case ble::PairOutcome::Paired: break;
-            case ble::PairOutcome::Unsupported: return setPair(PairState::Unsupported, r.detail);
-            case ble::PairOutcome::TimedOut: return setPair(PairState::TimedOut, r.detail);
-            case ble::PairOutcome::Rejected:
-            case ble::PairOutcome::Failed: return setPair(PairState::Failed, r.detail);
-        }
-    }
-    setPair(PairState::Connecting);
-
+    // Amendment A: the OS bond (Just Works, no code at this step) is made
+    // INSIDE the connection that then carries the machine's code and the key.
+    // A bond made on its own link first, which then closed, the machine drops
+    // (proven on Windows 2026-12-01: only the in-link bond held).
     auto key = prisma::PrismaKey::generate();
     if (!key) return setPair(PairState::Failed, "could not make a key");
 
     std::unique_ptr<Conn> c;
     for (int attempt = 0; attempt < 3 && !c; ++attempt) {
         ble::LinkError err = ble::LinkError::None;
-        c = open(*dev, *key, &why, &err);
+        c = open(*dev, *key, &why, &err, t_.pair_ms);
+        if (c) setPair(PairState::Connecting);
         if (cancelled()) {
             if (c) c->close();
             return setPair(PairState::Cancelled);
+        }
+        if (!c && err == ble::LinkError::Notify && transport()->bonded(*dev).value_or(false)) {
+            // An OS bond the machine no longer holds (it drops one whose
+            // link closed before the code): let it go, the next attempt
+            // bonds again inside its link.
+            std::cerr << kTag << "pairing: the machine refused this computer's old bond; removing it" << std::endl;
+            transport()->unpair(*dev);
         }
         if (!c) {
             std::cerr << kTag << "pairing: connect attempt " << (attempt + 1) << " failed (" << why << ")" << std::endl;
@@ -670,6 +665,15 @@ void PrismaBleReader::linkOnce() {
     setLink(LinkState::Looking);
     auto dev = find(false, t_.scan_ms);
     if (interrupted()) return setLink(LinkState::Off);
+    if (!dev && !st.paired->id.empty()) {
+        // Amendment A: a prisma in standby stops advertising, yet a direct
+        // connect to its bonded address still reaches it (2026-12-01).
+        ble::Device d;
+        d.id = st.paired->id;
+        d.address = st.paired->address;
+        d.name = st.paired->name;
+        dev = d;
+    }
     if (!dev) {
         health::model().deviceAway("prisma_ble", health_id);
         return setLink(LinkState::Away, st.paired->name + " was not advertising (off, out of range, or held by "
@@ -680,6 +684,7 @@ void PrismaBleReader::linkOnce() {
     auto c = open(*dev, *key, &why, &err);
     if (!c) {
         std::cerr << kTag << "could not connect: " << why << std::endl;
+        health::model().deviceAway("prisma_ble", health_id);
         return setLink(LinkState::Away, err == ble::LinkError::Notify
                                              ? "the machine refused the subscription (" + why + ")"
                                              : "could not connect: " + why);
@@ -760,8 +765,9 @@ void PrismaBleReader::linkOnce() {
             break;
         }
         for (const auto& m : c->s->takeMessages()) dispatch(*c, m, serial);
-        // D2: never while therapy runs.
-        if (read_requested_.load() && therapy_ != prisma::Therapy::On) doRead(*c, serial);
+        // D2: never while therapy runs. Amendment A: the stop asks by itself.
+        if ((read_requested_.load() || stop_pull_due_.load()) && therapy_ != prisma::Therapy::On)
+            doRead(*c, serial);
         if (c->lost) break;
     }
     const bool lost = c->lost;
@@ -802,16 +808,19 @@ std::optional<PrismaBleReader::ReadResult> PrismaBleReader::lastRead() const {
 void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
     reading_ = true;
     read_requested_ = false;
+    const bool at_stop = stop_pull_due_.exchange(false);
+    if (at_stop) std::cout << kTag << "therapy stopped: reading the night's bundle now" << std::endl;
     ReadResult r;
     r.at = nowS();
     std::vector<std::string> errors;
     // D1: the bundle (configuration and per-day statistics), the
     // configuration, the two duration counters and the log's info, kept as
-    // they came for later decoding.
+    // they came for later decoding. Amendment A: the bundle and the counters
+    // first, they are what the stop is read for before the machine sleeps.
     const std::pair<const char*, int> reads[] = {
         {"sd2cloud_get", t_.bundle_ms},
-        {"configuration_get", t_.answer_ms},
         {"statistic_durations_get", t_.answer_ms},
+        {"configuration_get", t_.answer_ms},
         {"device_log_info_get", t_.answer_ms},
     };
     bool storage_failed = false;
@@ -833,6 +842,19 @@ void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
             continue;
         }
         ++r.files;
+        if (m->name == "sd2cloud_set") {
+            // Amendment A: the machine's own days, provisional, beside the
+            // raw bundle; each day's night is written again with them.
+            if (const auto b = prisma_stats::decode(prisma::trimPadding(m->payload))) {
+                for (const auto& d : b->days) {
+                    if (d.sleep_day.empty()) continue;
+                    if (!store_.writeStatistics(serial, d.sleep_day, prisma_stats::toJson(d))) continue;
+                    rebuildNight(serial, d.sleep_day);
+                }
+            } else {
+                errors.push_back("the bundle's statistics could not be read");
+            }
+        }
         if (m->name == "configuration_set") {
             const std::string fw = prisma::firmwareOf(prisma::trimPadding(m->payload));
             if (!fw.empty()) store_.noteFirmware(serial, fw, r.at);
@@ -840,6 +862,9 @@ void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
     }
     r.ok = errors.empty() && r.files == 4;
     r.code = r.ok ? "ok" : c.lost ? "link_lost" : storage_failed ? "storage" : "protocol";
+    // The stop's read lost with its link: the next link (the machine woken)
+    // does it, without anyone asking again.
+    if (at_stop && c.lost && r.files == 0) stop_pull_due_ = true;
     if (!r.ok) {
         if (c.lost && std::find(errors.begin(), errors.end(), c.error) == errors.end()) errors.push_back(c.error);
         for (size_t i = 0; i < errors.size(); ++i) r.error += (i ? "; " : "") + errors[i];
@@ -893,6 +918,7 @@ bool PrismaBleReader::forget() {
         last_read_.reset();
     }
     read_requested_ = false;
+    stop_pull_due_ = false;
     if (was_linking) start();
     return removed;
 }

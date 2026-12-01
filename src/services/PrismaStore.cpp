@@ -313,6 +313,26 @@ bool PrismaStore::writeNight(const std::string& serial, const Json::Value& night
                        Json::writeString(w, night) + "\n", false);
 }
 
+bool PrismaStore::writeStatistics(const std::string& serial, const std::string& sleep_day,
+                                  const Json::Value& day) const {
+    if (sleep_day.size() != 10) return false;
+    Json::StreamWriterBuilder w;
+    w["indentation"] = " ";
+    return writeAtomic((fs::path(machineDir(serial)) / "stats" / (sleep_day + ".json")).string(),
+                       Json::writeString(w, day) + "\n", false);
+}
+
+Json::Value PrismaStore::statistics(const std::string& serial, const std::string& sleep_day) const {
+    if (sleep_day.size() != 10) return Json::Value(Json::nullValue);
+    std::ifstream in(fs::path(machineDir(serial)) / "stats" / (sleep_day + ".json"));
+    if (!in) return Json::Value(Json::nullValue);
+    Json::Value j;
+    Json::CharReaderBuilder b;
+    std::string errs;
+    if (!Json::parseFromStream(b, in, &j, &errs) || !j.isObject()) return Json::Value(Json::nullValue);
+    return j;
+}
+
 std::vector<std::string> PrismaStore::serials() const {
     std::vector<std::string> out;
     std::error_code ec;
