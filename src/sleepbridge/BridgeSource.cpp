@@ -48,7 +48,10 @@ bool holdsPrismaCard(const std::string& dir) {
     if (dir.empty() || fs::exists(fs::path(dir) / "DATALOG", ec) || fs::exists(fs::path(dir) / "STR.edf", ec))
         return false;
     const fs::path root(dir);
-    if (fs::is_regular_file(root / "config.pscfg", ec) || fs::is_regular_file(root / "therapy.pdat", ec))
+    // A prisma LINE card can hold only its config.pcfg for a while: the bridge
+    // writes therapy.pdat once every sector of it has been read.
+    if (fs::is_regular_file(root / "config.pscfg", ec) || fs::is_regular_file(root / "config.pcfg", ec) ||
+        fs::is_regular_file(root / "therapy.pdat", ec))
         return true;
     auto digits = [](const std::string& s, size_t n) {
         return s.size() == n && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });

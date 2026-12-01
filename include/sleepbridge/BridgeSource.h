@@ -52,7 +52,8 @@ bool holdsSefamCard(const std::string& dir);
 /// SDD-086 P12 (D2): [dir] holds a Löwenstein prisma card, known by its files
 /// as Sefam and Philips are: config.pscfg at the root, a SMART max's
 /// <10 digits>/<YYYYMMDD>/<run>/signal_NNN.wmedf, or the Prisma Line's
-/// therapy.pdat. A ResMed card (DATALOG/, STR.edf) is not walked.
+/// therapy.pdat or config.pcfg (a Line card can hold only its config.pcfg
+/// until therapy.pdat is whole). A ResMed card (DATALOG/, STR.edf) is not walked.
 bool holdsPrismaCard(const std::string& dir);
 
 /// {"t":"sleepbridge","event":<event>,"sender":<sender>,"status":<status>}.

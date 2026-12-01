@@ -552,6 +552,12 @@ TEST(PrismaRecognition, ACardIsKnownByItsFiles) {
     std::ofstream(t.path / "line" / "therapy.pdat") << "x";
     EXPECT_TRUE(sleepbridge::holdsPrismaCard((t.path / "line").string()));
 
+    // A Line card whose therapy.pdat has not been written yet: only its
+    // config.pcfg.
+    fs::create_directories(t.path / "line_cfg");
+    std::ofstream(t.path / "line_cfg" / "config.pcfg") << "x";
+    EXPECT_TRUE(sleepbridge::holdsPrismaCard((t.path / "line_cfg").string()));
+
     // A ResMed card is never walked for one.
     fs::create_directories(t.path / "resmed" / "DATALOG");
     std::ofstream(t.path / "resmed" / "config.pscfg") << "x";
