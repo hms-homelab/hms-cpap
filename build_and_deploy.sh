@@ -962,6 +962,11 @@ fail_with_log() {
         echo "$explained"
         echo "(Check everything at once: $0 --validate-deps)"
     fi
+    # CMake reports its first error long before the end of its log.
+    if grep -q '^CMake Error' "$2" 2>/dev/null; then
+        echo "---- first CMake error in $2 ----"
+        { grep -A10 -m1 '^CMake Error' "$2" || true; } | head -11
+    fi
     echo "---- last 40 lines of $2 ----"
     tail -40 "$2" || true
     echo "---- full log: $2 ----"

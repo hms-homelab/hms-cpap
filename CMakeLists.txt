@@ -159,7 +159,12 @@ elseif(APPLE)
         find_package(jsoncpp CONFIG REQUIRED)
     endif()
 else()
-    find_package(jsoncpp REQUIRED)
+    # Drogon 1.9.11 and later load jsoncpp's config file themselves, as the
+    # newer Homebrew formulas above do, and Debian 12's jsoncpp config fails
+    # when loaded twice ("JsonCpp::JsonCpp ... already exists").
+    if(NOT TARGET jsoncpp_lib)
+        find_package(jsoncpp REQUIRED)
+    endif()
 endif()
 find_package(CURL REQUIRED)
 find_package(OpenSSL REQUIRED)
