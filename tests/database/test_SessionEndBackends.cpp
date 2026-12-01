@@ -315,6 +315,24 @@ TEST_P(SessionEndBackendTest, OpenSessionsBeforeACutoffComeBackWithTheirSpans) {
     EXPECT_TRUE(openSessionsStartedBefore(*db_, "nobody_" + device_, cutoff_eve).empty());
 }
 
+// Issue #163: a block whose BRPs hold only the header is stored with a span of
+// 0, and the settled-night sweep closes it at its start. On every engine the
+// span reads back as 0 and an end equal to the start is written.
+TEST_P(SessionEndBackendTest, ABlockWithNoRecordsClosesAtItsStart) {
+    const auto start = local(2099, 3, 10, 22, 32);
+    ASSERT_TRUE(db_->saveSession(makeSession(start, 0)));
+
+    const auto open = openSessionsStartedBefore(*db_, device_, start);
+    ASSERT_EQ(open.size(), 1u) << engineName(GetParam());
+    EXPECT_EQ(open[0].duration_seconds, 0) << engineName(GetParam());
+
+    ASSERT_TRUE(db_->markSessionCompletedAt(device_, start, start + seconds(open[0].duration_seconds)))
+        << engineName(GetParam());
+    EXPECT_NE(storedEnd().find("2099-03-10 22:32:00"), std::string::npos)
+        << engineName(GetParam()) << ": session_end is " << storedEnd();
+    EXPECT_TRUE(openSessionsStartedBefore(*db_, device_, start).empty()) << engineName(GetParam());
+}
+
 INSTANTIATE_TEST_SUITE_P(
     Engines, SessionEndBackendTest,
     ::testing::Values(Engine::SQLite, Engine::MySQL, Engine::Postgres),

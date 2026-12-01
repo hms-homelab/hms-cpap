@@ -3915,7 +3915,7 @@ TEST(BurstLocalSweep, ASettledOpenLocalNightClosesOnItsOwnData) {
     };
     const auto settled = now - hours(24 * 6);      // past the 5-day window
     const auto young   = now - hours(24 * 3);      // inside it: still the checkpoint path's
-    const auto no_span = now - hours(24 * 7);      // settled, but nothing the data knows
+    const auto no_span = now - hours(24 * 7);      // settled, a block with no records (#163)
     save(settled, 7 * 3600);
     save(young, 6 * 3600);
     save(no_span, 0);
@@ -3926,7 +3926,7 @@ TEST(BurstLocalSweep, ASettledOpenLocalNightClosesOnItsOwnData) {
 
     // A card's night as much as a local folder's.
     svc.setSourceForTest("ezshare");
-    EXPECT_EQ(svc.closeSettledOpenNightsForTest(now), 1);
+    EXPECT_EQ(svc.closeSettledOpenNightsForTest(now), 2);
     EXPECT_EQ(svc.closeSettledOpenNightsForTest(now), 0) << "a closed night stays as it was";
 
     // And a local folder's.
@@ -3936,16 +3936,16 @@ TEST(BurstLocalSweep, ASettledOpenLocalNightClosesOnItsOwnData) {
     EXPECT_EQ(svc.closeSettledOpenNightsForTest(now), 1);
 
     const auto open = openSessionsStartedBefore(*db, "sweep_dev", now);
-    ASSERT_EQ(open.size(), 2u) << "the young night and the one with no span stay open";
-    EXPECT_EQ(open[0].start, no_span);
-    EXPECT_EQ(open[1].start, young);
+    ASSERT_EQ(open.size(), 1u) << "only the young night stays open";
+    EXPECT_EQ(open[0].start, young);
 
-    // Closed at start + duration, not at the moment of the sweep.
+    // Closed at start + duration, not at the moment of the sweep: the one
+    // with no span at its start.
     const auto p = sql::param(1, db->dbType());
     auto rows = db->executeQuery(
         "SELECT session_start, session_end FROM cpap_sessions WHERE device_id = " + p +
         " AND session_end IS NOT NULL ORDER BY session_start", {"sweep_dev"});
-    ASSERT_EQ(rows.size(), 2u);
+    ASSERT_EQ(rows.size(), 3u);
     const auto endText = [](system_clock::time_point end) {
         const std::time_t t = system_clock::to_time_t(end);
         std::tm tm{};
@@ -3954,8 +3954,9 @@ TEST(BurstLocalSweep, ASettledOpenLocalNightClosesOnItsOwnData) {
         std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &tm);
         return std::string(buf);
     };
-    EXPECT_EQ(rows[0]["session_end"].asString().substr(0, 19), endText(settled_local + seconds(5 * 3600)));
-    EXPECT_EQ(rows[1]["session_end"].asString().substr(0, 19), endText(settled + seconds(7 * 3600)));
+    EXPECT_EQ(rows[0]["session_end"].asString().substr(0, 19), endText(no_span));
+    EXPECT_EQ(rows[1]["session_end"].asString().substr(0, 19), endText(settled_local + seconds(5 * 3600)));
+    EXPECT_EQ(rows[2]["session_end"].asString().substr(0, 19), endText(settled + seconds(7 * 3600)));
 
     // svc holds the database too: let go of it, or the file is still open at
     // the remove, which Windows refuses.
@@ -6062,6 +6063,84 @@ void Issue136RestartTest::run(bool wipe) {
     EXPECT_GT(row->announced, 0);
 
     third.reset();
+    db.reset();
+    fs::remove(path);
+}
+
+// ── Issue #163 ──────────────────────────────────────────────────────────────
+//
+// The card as reported: an old folder split in two, its first block two short
+// mask-ons before bed whose BRPs hold only the header, then the night. Since
+// #158 a split folder's blocks are stored on a card, so the first block is
+// stored with a span of 0 and no end. The folder is history (not one of the
+// card's two newest), so it is listed once and only the settled-night sweep
+// can close it, and the sweep left every session with no span open: the night
+// read Live for good.
+TEST_F(BurstOrchestrationTest, Issue163_ASettledBlockWithNoRecordsDoesNotKeepItsNightLive) {
+    namespace fs = std::filesystem;
+    using namespace std::chrono;
+    const std::string device = "i163_" + std::to_string(::getpid());
+    const auto path = (fs::temp_directory_path() / (device + ".db")).string();
+    fs::remove(path);
+    auto db = std::make_shared<SQLiteDatabase>(path);
+    ASSERT_TRUE(db->connect());
+
+    const std::string tal = std::string("+0\x14\x14", 4) + '\0' + '\0';
+    auto fake = std::make_unique<FakeDataSource>();
+    auto put = [&](const std::string& folder, const std::string& stamp, int records) {
+        const std::string brp = edfBytes(stamp, "Flow.40ms", false, records, 25);
+        const std::string eve = edfBytes(stamp, "EDF Annotations", true, 1, 3, tal);
+        // A header-only BRP is listed as the 1 KB it is on the card.
+        fake->folder_files[folder].push_back(
+            mkEntry(stamp + "_BRP.edf", std::max(1, static_cast<int>(brp.size() / 1024))));
+        fake->folder_files[folder].push_back(mkEntry(stamp + "_EVE.edf", 0));
+        fake->bytes[stamp + "_BRP.edf"] = brp;
+        fake->bytes[stamp + "_EVE.edf"] = eve;
+    };
+    fake->date_folders = {"20261005", "20261012", "20261013"};
+    put("20261005", "20261005_223227", 0);            // header only
+    put("20261005", "20261005_230258", 0);            // header only
+    put("20261005", "20261006_001402", 60);           // the night, 71 min after
+    put("20261005", "20261006_004808", 30 * 60);
+    put("20261012", "20261012_220000", 30 * 60);      // the card's two newest nights
+    put("20261013", "20261013_220000", 30 * 60);
+
+    long long now = kSdd054T0;
+    auto discovery = std::make_unique<SessionDiscoveryService>(*fake);
+    setenv("CPAP_DEVICE_ID", device.c_str(), 1);
+    auto publisher = std::make_unique<DataPublisherService>(std::shared_ptr<hms::MqttClient>{}, db);
+    auto svc = std::make_unique<BurstCollectorService>(60);
+    unsetenv("CPAP_DEVICE_ID");
+    svc->injectDependenciesForTest(db, std::move(fake), std::move(publisher), std::move(discovery));
+    svc->setSourceForTest("ezshare");
+    onSdd054Clock(*svc, now);
+
+    // The first burst stores every block; the checkpoints after it list only
+    // the newest folders again.
+    for (long long m : {0, 1, 6, 36, 66, 70}) {
+        now = kSdd054T0 + m * kSdd054Min;
+        svc->runBurstCycleForTest();
+    }
+
+    const auto block = wall::point(*wall::parseText("2026-10-05 22:32:27"));
+    const auto night = wall::point(*wall::parseText("2026-10-06 00:14:02"));
+    ASSERT_TRUE(db->sessionExists(device, block)) << "the block with no records was not stored";
+    ASSERT_TRUE(db->sessionExists(device, night)) << "the night was not stored";
+
+    EXPECT_EQ(nightStateOn(db, device, "2026-10-05"), "complete")
+        << "a settled block with no records keeps its night Live";
+    for (const auto& open : openSessionsStartedBefore(*db, device, night + hours(1)))
+        ADD_FAILURE() << "still open: " << wall::text(open.start) << " (" << open.duration_seconds << " s)";
+
+    // It ends where it starts: its span is the 0 it was stored with, never
+    // the moment the sweep ran.
+    const auto rows = db->executeQuery(
+        "SELECT session_end FROM cpap_sessions WHERE device_id = ? AND session_start = ?",
+        {device, wall::text(block)});
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0]["session_end"].asString().substr(0, 19), wall::text(block));
+
+    svc.reset();
     db.reset();
     fs::remove(path);
 }

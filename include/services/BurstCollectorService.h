@@ -988,7 +988,9 @@ private:
      * days old was too young then and too old to be rediscovered, so it stayed
      * Live for good (ticket 129, after a restart re-imported 9/13 to 9/15).
      * A card's night needs it too: one the walk back imported is listed once
-     * (SDD-054), so nothing else closes it. Returns how many it closed.
+     * (SDD-054), so nothing else closes it. A span of 0 (a block whose BRPs
+     * hold only the header) closes at its start (#163). Returns how many it
+     * closed.
      */
     int closeSettledOpenNights(std::chrono::system_clock::time_point now);
 

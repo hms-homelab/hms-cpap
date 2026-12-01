@@ -4495,8 +4495,11 @@ int BurstCollectorService::closeSettledOpenNights(std::chrono::system_clock::tim
     // The starts are the machine's clock: so is the cutoff (SDD-074 D7).
     const auto machine_now = machine_clocks::nowWall(device_id_, now);
     for (const auto& s : openSessionsStartedBefore(*db_service_, device_id_, machine_now - kLocalSettledAfter)) {
-        // Nothing the data knows, no invented end (SDD-037).
-        if (s.duration_seconds <= 0) continue;
+        // Issue #163: a span of 0 closes too, at its start. A block whose BRPs
+        // hold only the header has no records, so it ends where it starts, and
+        // the sweep is the only close a settled night gets (a folder past its
+        // checkpoints is not listed again). Skipping it kept its night Live
+        // for good. Still never the clock (SDD-037).
         if (db_service_->markSessionCompletedAt(device_id_, s.start,
                                                 s.start + std::chrono::seconds(s.duration_seconds))) {
             ++closed;
