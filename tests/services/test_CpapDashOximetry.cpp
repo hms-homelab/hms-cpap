@@ -153,6 +153,17 @@ TEST(CpapDashOximetryContract, PSeriesFilesAreCardFramesAndTheFixtures) {
               fixture("file_ready_pseries_waveform_range.json"));
 }
 
+// ingest SDD-067 D6: a DreamStation 2 record read over Bluetooth, under
+// DS2/<serial>/, source ble-ds2, the same bytes ingest's reader is pinned to.
+TEST(CpapDashOximetryContract, ADs2BluetoothRecordFrameIsTheFixture) {
+    const auto h = cdstream::cardHeadersFor("P0/0000001E.B01", {cdstream::CardKind::Ds2Ble, ""},
+                                            "XTEST00000001Z");
+    ASSERT_TRUE(h);
+    EXPECT_EQ(cdstream::fileReadyFrame(820, *h, 0, 166, 1, 166, "5d41402abc4b2a76b9719d911017c592",
+                                       "XTEST00000001Z", card_feed::kSourceBleDs2),
+              fixture("file_ready_ds2_ble_record.json"));
+}
+
 TEST(CpapDashOximetryContract, PSeriesFilesAreSentAndTheOpenWaveformGoesAsARange) {
     for (const char* ok : {"P-SERIES/1A2B3C4D/PROP.BIN", "P-SERIES/1A2B3C4D/LOG.SEQ",
                            "P-SERIES/1A2B3C4D/P0/0000001E.B01", "P-SERIES/1A2B3C4D/P12/0000001E.B05"})
