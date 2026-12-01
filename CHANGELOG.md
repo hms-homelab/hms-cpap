@@ -5,6 +5,53 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.5.4] - 2026-12-01
+
+### Added
+- **A Löwenstein prisma night is read as it is written** (SDD-086 P8, P10).
+  Each run file keeps where the last read stopped, in a new table on SQLite,
+  MySQL and PostgreSQL, and a run is parsed again on its first sight, when a
+  minute completes, when a named event lands, or when its file starts over.
+  A run already stored is no longer done, so the night in progress is no
+  longer frozen at the size it had at the first look. Through a Sleep Bridge,
+  the run's growth is the mask on, its new events go to the live MQTT topics,
+  and each parse publishes the night as it stands. Checked against files
+  built from the format, not yet against a machine's live night.
+- **A prisma night closes on the machine's own stop write** (SDD-086 P9). The
+  night completes, and its local summary and listeners run, when the machine
+  writes `statistic.psstat` after the run, never on a timer; a run that grows
+  after that is open again and the next stop completes it again. A card with
+  no `statistic.psstat` is read as a copy, as before.
+- **`--reparse` on a prisma card** (SDD-086 P15). A dry run lists the runs of
+  the nights in the range, each parsed again beside what is stored; with
+  `--apply` the nights' rows are written to `<data_dir>/backups/` first and
+  the nights are stored again.
+
+### Fixed
+- **An AirCurve or AirSense day keeps only its active therapy's pressures**
+  (SDD-086 P3, P4). A ResMed STR lists every therapy profile's settings on
+  every day, and an AirSense 11's STR the ASV ones too, so an AirSense 11
+  AutoSet day could be read as ASV and keep bi-level pressures it never ran,
+  and an AirCurve night read over Bluetooth in ASV, ASVAuto, S/T or Timed kept
+  every profile's bi-level pressures beside its own. Each day's pressures now
+  come from the therapy it ran: on a card, its Mode read in the family the
+  machine's own identity names (an AutoSet or CPAP keeps none); through a
+  Mule & Miner, the therapy the machine's settings history names for that
+  day. The STR.edf itself is unchanged, so OSCAR reads it as before.
+- **A Sleep Bridge in a prisma is read as a prisma** (SDD-086 P12). Its folder
+  is known by the card's files, so "Use this bridge" sets the Löwenstein
+  format instead of ResMed, and the bridge card says "Löwenstein Prisma".
+- **A prisma SMART max has its serial** (SDD-086 P11). It writes no
+  `device.xml`; the 10-digit folder holding its nights is its serial (leading
+  zeros kept), and `config.pscfg` goes with each run to the parser.
+- **A prisma event whose meaning is open is never said live** (SDD-086 P13).
+- **build_and_deploy.sh installs what is missing** (#161). One requirements
+  list, checked before building; a plain run installs what is missing and
+  stops only on a conflict, `--validate-deps` (or `--check`) only checks.
+  Drogon 1.9.11 or later is used when installed, else upstream 1.9.14 is
+  built into `~/.local/opt/hms-cpap-deps` (never Ubuntu's 1.8.7), and CMake
+  loads jsoncpp once when Drogon already did.
+
 ## [7.5.3] - 2026-11-30
 
 ### Fixed
