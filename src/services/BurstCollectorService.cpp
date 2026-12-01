@@ -4,6 +4,7 @@
 #include "utils/TimeCompat.h"
 #include "utils/OximetryDevice.h"
 #include "utils/MachineClocks.h"
+#include "utils/ActiveTherapy.h"
 #include <cpapdash/parser/WallClock.h>
 #include "services/BurstCollectorService.h"
 #include "services/InsightsEngine.h"
@@ -2359,6 +2360,16 @@ bool BurstCollectorService::processSTRFile() {
             std::cerr << "STR: No therapy days found" << std::endl;
             return false;
         }
+        // SDD-086 P3, P4: each day keeps its active therapy's pressures, read
+        // in the family the machine's identity names (and, for a folder an
+        // AirSense 11's Bluetooth writes, the therapy its settings history
+        // names), as CpapDash's ingest reads the same STR.
+        if (const int n = keepActiveTherapyAt(
+                all_records, cpap_source_ == "local" ? local_source_dir_ : std::string(),
+                installIdentity(local_source_dir_, ConfigManager::get("CPAP_ARCHIVE_DIR", ""),
+                                AppConfig::dataDir()));
+            n > 0)
+            std::cout << "STR: " << n << " day(s) keep only their active therapy's pressures" << std::endl;
 
         // Persist the FULL STR history. saveSTRDailyRecords is a single-transaction
         // idempotent upsert (ON CONFLICT(device_id,record_date) DO UPDATE), so

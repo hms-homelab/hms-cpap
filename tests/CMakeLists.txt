@@ -101,6 +101,7 @@ set(TEST_SOURCES
     utils/test_ArchiveRecordCount.cpp
     utils/test_CardLayout.cpp
     utils/test_MachineIdentity.cpp
+    utils/test_ActiveTherapy.cpp
     utils/test_DeviceIdMigration.cpp
     utils/test_NightQuiet.cpp
     services/test_SessionEndOnMqtt.cpp

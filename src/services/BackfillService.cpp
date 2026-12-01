@@ -4,6 +4,7 @@
 #include "services/NightLanded.h"
 #include "services/RemovedNights.h"
 #include "utils/MachineZone.h"
+#include "utils/ActiveTherapy.h"
 #include "services/SleepHqExportService.h"
 #include "parsers/CpapdashBridge.h"
 #include "utils/CardLayout.h"
@@ -621,6 +622,8 @@ bool BackfillService::processSTRFile(std::vector<STRDailyRecord>* parsed) {
             spdlog::warn("BackfillService: STR.edf has no therapy days");
             return false;
         }
+        // SDD-086 P3, P4: the active therapy's pressures, as the burst reads them.
+        keepActiveTherapyAt(records, config_.local_dir, readIdentification(config_.local_dir));
         // SDD-029: never the removed nights' summary rows.
         // Issue #74: and an STR-only night it closed is announced.
         night_landed::saveStrDaysAndAnnounce(*db_,

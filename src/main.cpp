@@ -72,6 +72,7 @@
 #include "utils/AppConfig.h"
 #include "utils/DeviceIdMigration.h"
 #include "utils/MachineIdentity.h"
+#include "utils/ActiveTherapy.h"
 #include "utils/WebUploadDir.h"
 #include "utils/CardResidue.h"
 #include "utils/CardImport.h"
@@ -331,6 +332,11 @@ int runBackfill(const std::string& filepath) {
     if (records.empty()) {
         std::cerr << "STR Backfill: No therapy days found in " << filepath << std::endl;
         return 1;
+    }
+    {
+        // SDD-086 P3, P4: each day's active therapy's pressures only.
+        const std::string root = std::filesystem::path(filepath).parent_path().string();
+        hms_cpap::keepActiveTherapyAt(records, root, hms_cpap::readIdentification(root));
     }
     std::cout << "STR Backfill: Found " << records.size() << " therapy days" << std::endl;
 

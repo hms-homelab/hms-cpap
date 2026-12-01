@@ -1,8 +1,10 @@
 #pragma once
 
 #include <cpapdash/parser/AirSense11Summary.h>
+#include <cpapdash/parser/TherapyProfile.h>
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -77,6 +79,14 @@ bool keepSummary(const std::string& root, const std::string& from, const std::ve
 /// (a later pull wins a day both carry), from the layout of the machine's
 /// product code and its Identification.json, by the rules above.
 StrResult writeStrFromSummaries(const std::string& root, const std::string& layout_dir);
+
+/// SDD-086 P4: the therapy each kept Summary day ran, by its STR day (days
+/// since 1970-01-01 on the machine's calendar), where the settings record the
+/// day took (the rule above) is a mule's settings history record: its active
+/// profile names the therapy, ST, Timed, ASV and ASVAuto included, which the
+/// STR's Mode never says for those. A day whose settings came from the
+/// settings file, or with nothing in force, is not in the map.
+std::map<int64_t, cpapdash::parser::ResMedTherapy> bluetoothTherapies(const std::string& root);
 
 /// The machine's offset east of UTC in minutes, from the kept Summaries (the
 /// machine's noon as an instant); 0 and false when none tells.

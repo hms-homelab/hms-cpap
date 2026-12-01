@@ -4,12 +4,14 @@
 #include "services/NightLanded.h"
 #include "services/RemovedNights.h"
 #include "utils/MachineClocks.h"
+#include "utils/ActiveTherapy.h"
 
 #include <cpapdash/parser/AirSense11Summary.h>
 #include <cpapdash/parser/WallClock.h>
 
 #include <algorithm>
 #include <ctime>
+#include <filesystem>
 #include <iostream>
 #include <map>
 
@@ -134,7 +136,10 @@ AirSense11Pull::Result AirSense11Pull::pullNow() {
         const std::string path = str_path_();
         if (!path.empty()) {
             cpapdash::parser::WallClockLabels labels;   // SDD-074 D4
-            const auto str = EDFParser::parseSTRFile(path, device_id_);
+            auto str = EDFParser::parseSTRFile(path, device_id_);
+            // SDD-086 P3, P4: each day's active therapy's pressures only.
+            const std::string root = std::filesystem::path(path).parent_path().string();
+            keepActiveTherapyAt(str, root, readIdentification(root));
             if (const int n = withStrSettings(used, str); n > 0)
                 std::cout << "AirSense11: settings on " << n << " day(s), from the machine's STR" << std::endl;
         }
