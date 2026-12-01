@@ -84,6 +84,7 @@ struct Machine {
     mutable std::mutex rm;
     std::atomic<int> unsigned_requests{0};
     std::atomic<int> bad_signatures{0};
+    std::atomic<int> bundle_refusals{0};   // sd2cloud_get nacked during therapy
 
     std::vector<std::string> sent() const {
         std::lock_guard<std::mutex> lk(rm);
@@ -180,6 +181,11 @@ struct Machine {
             ++bad_signatures;   // silence, as observed
             return;
         }
+        if (f->name == "sd2cloud_get" && therapy == "therapy") {
+            ++bundle_refusals;
+            send(machineFrame(f->mid, "nack", {}));   // served only when idle (2026-12-01)
+            return;
+        }
         send(machineFrame(f->mid, "ack", {}));
         if (!answer_reads) return;
         const std::string base = f->name.substr(0, f->name.size() - 4);   // "_get" off
@@ -208,6 +214,10 @@ struct Transport : ble::ITransport {
     bool just_works_asked = false;
     int bonds_in_link = 0;               // connects that made the OS bond inside the link
     ble::ConnectOptions last_options;
+    /// Amendment A, a machine in low power: the next connects' ATT MTUs (23
+    /// is a weak link), and connects that find no characteristics.
+    std::vector<uint16_t> next_mtus;
+    int fail_connects = 0;
     ble::GattSpec last_spec;
     std::mutex lm;
     ble::LinkHandlers current;   // the live link's handlers, for pushes
@@ -233,7 +243,8 @@ struct Transport : ble::ITransport {
             if (!piece.empty()) machine->reader_grants += piece[0];
             return r;
         }
-        uint16_t mtu() const override { return 23; }   // 20-byte pieces
+        uint16_t link_mtu = 128;   // a full link; 23 is a weak one
+        uint16_t mtu() const override { return link_mtu; }
         bool connected() const override { return up; }
         void close() override {
             up = false;
@@ -267,7 +278,17 @@ struct Transport : ble::ITransport {
             r.detail = "Insufficient Authentication";
             return r;
         }
+        if (fail_connects > 0) {
+            --fail_connects;
+            r.error = ble::LinkError::NoCharacteristics;
+            r.detail = "the characteristics were not found";
+            return r;
+        }
         auto l = std::make_unique<Link>();
+        if (!next_mtus.empty()) {
+            l->link_mtu = next_mtus.front();
+            next_mtus.erase(next_mtus.begin());
+        }
         l->machine = machine;
         l->owner = this;
         machine->deliver = h.notify;
