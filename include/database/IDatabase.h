@@ -664,7 +664,7 @@ public:
         long long position{0};       ///< signal: whole records read; events: bytes consumed
         long long done{0};           ///< signal: complete minutes; events: RespEvents kept
         long long file_size{0};      ///< the file when it was read: with the mtime, whether it moved
-        long long file_mtime_ns{0};
+        long long file_mtime_ns{0};  ///< the file clock's own ticks (ns on Linux and macOS, 100 ns on Windows)
         bool closed{false};          ///< the run's session was closed on the machine's stop write
     };
 

@@ -35,7 +35,11 @@ FileSig sigOf(const std::string& path) {
     if (ec) return s;
     s.exists   = true;
     s.size     = static_cast<long long>(size);
-    s.mtime_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
+    // The file clock's own ticks, never converted: its epoch and unit are
+    // the platform's (libstdc++ counts nanoseconds from 2174, so they are
+    // negative; MSVC counts 100 ns from 1601, which overflows in nanoseconds).
+    // Only compared with each other on the same machine.
+    s.mtime_ns = static_cast<long long>(t.time_since_epoch().count());
     return s;
 }
 
@@ -204,7 +208,8 @@ Look look(IDatabase& db, PrismaIngestion& ing, const std::string& device_id,
         }
 
         const bool grew = changed && (first || sig.grew > 0 || evt.grew > 0 || sig.restarted || evt.restarted);
-        const long long last_growth = std::max(ss.mtime_ns, es.exists ? es.mtime_ns : 0LL);
+        // No floor at 0: a file clock's ticks can be negative (see sigOf).
+        const long long last_growth = es.exists ? std::max(ss.mtime_ns, es.mtime_ns) : ss.mtime_ns;
         // The stop write at or after the run's last growth; a card that
         // writes none closes every run as it is parsed (the rule it had).
         const bool stopped = !stop.exists || stop.mtime_ns >= last_growth;
