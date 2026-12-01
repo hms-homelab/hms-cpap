@@ -29,7 +29,7 @@ LOG_DIR="$BUILD_DIR/logs"
 
 # Drogon before 1.9.11 left a fragmented WebSocket message's later frames in
 # the buffer, so a Sleep Bridge's hello went unanswered (fixed upstream in
-# 1.9.11; third_party/drogon/ carries the fix for the Dockerfile's 1.9.0).
+# 1.9.11; the Dockerfile and CI build the same upstream $DROGON_TAG).
 # apt's libdrogon-dev is 1.8.7 (Ubuntu 24.04) or absent (Debian 12), so it is
 # never used: a Drogon 1.9.11 or later already installed is used as it is
 # (Homebrew's, or an earlier run's), and otherwise upstream $DROGON_TAG is built

@@ -2133,9 +2133,9 @@ int main(int argc, char** argv) {
                 //
                 //   setCustomErrorHandler has an overload taking the request in
                 //   Drogon 1.9.13, which is what Homebrew ships, and NOT in
-                //   1.9.0, which is what Debian trixie ships and therefore what
-                //   the Docker image builds against. That one only showed up in
-                //   the container build.
+                //   1.9.0, which is what Debian trixie ships and what the
+                //   Docker image built against then. That one only showed up
+                //   in the container build.
                 //
                 // The rule is the ordinary SPA one: a path with no file
                 // extension that is not an API route is a client-side route, so

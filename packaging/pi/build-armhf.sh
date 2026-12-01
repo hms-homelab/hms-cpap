@@ -49,7 +49,7 @@ say "tools"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
-    g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf cmake make git patch \
+    g++-arm-linux-gnueabihf binutils-arm-linux-gnueabihf cmake make git \
     ca-certificates curl gnupg mmdebstrap qemu-user file pkg-config >/dev/null
 
 say "1. the Raspberry Pi OS archive key"
@@ -83,20 +83,17 @@ for d in lib bin sbin; do
 done
 
 say "2b. Drogon, from source, into the sysroot"
-# The same Drogon the Dockerfile builds: v1.9.0 with the patches in
-# third_party/drogon/ (its WebSocket reader stopped at the first fragment of a
-# message, so a Sleep Bridge's hello was never answered), static, without the
-# ORM. Raspberry Pi OS's libdrogon-dev is the unpatched one and left the
-# package lists with the Dockerfile's, so the Pi build cross-compiles the
-# source against the sysroot and installs it there, where find_package(Drogon)
-# looks. Kept with the sysroot: the marker makes a cached sysroot reusable.
-if [ ! -f "$SYSROOT/.drogon-complete" ]; then
+# The same Drogon the Dockerfile builds: upstream v1.9.14, static, without the
+# ORM. Drogon before 1.9.11 stopped reading a WebSocket message at its first
+# fragment, so a Sleep Bridge's hello was never answered; Raspberry Pi OS's
+# libdrogon-dev is older and left the package lists with the Dockerfile's, so
+# the Pi build cross-compiles the source against the sysroot and installs it
+# there, where find_package(Drogon) looks. Kept with the sysroot: the marker
+# names the version, so a sysroot cached with another Drogon is rebuilt.
+if [ "$(cat "$SYSROOT/.drogon-complete" 2>/dev/null)" != "v1.9.14" ]; then
     rm -rf "$WORK/drogon"
-    git clone -q --depth 1 --branch v1.9.0 --recurse-submodules --shallow-submodules \
+    git clone -q --depth 1 --branch v1.9.14 --recurse-submodules --shallow-submodules \
         https://github.com/drogonframework/drogon.git "$WORK/drogon"
-    for p in "$SRC"/third_party/drogon/*.patch; do
-        patch -d "$WORK/drogon" -p1 --forward < "$p"
-    done
     cmake -S "$WORK/drogon" -B "$WORK/drogon/build" \
         -DCMAKE_TOOLCHAIN_FILE="$SRC/cmake/arm-toolchain.cmake" \
         -DRASPBIAN_SYSROOT="$SYSROOT" \
@@ -105,7 +102,7 @@ if [ ! -f "$SYSROOT/.drogon-complete" ]; then
         -DBUILD_TESTING=OFF
     cmake --build "$WORK/drogon/build" -j"$(nproc)"
     DESTDIR="$SYSROOT" cmake --install "$WORK/drogon/build"
-    touch "$SYSROOT/.drogon-complete"
+    echo v1.9.14 > "$SYSROOT/.drogon-complete"
 fi
 [ -f "$SYSROOT/usr/local/lib/cmake/Drogon/DrogonConfig.cmake" ] || die "Drogon did not land in the sysroot"
 
