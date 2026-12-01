@@ -425,6 +425,18 @@ bool PostgresDatabase::clearCpapDashSent(const std::string& root) {
     return db_->clearCpapDashSent(root);
 }
 
+std::vector<IDatabase::PrismaCursor> PostgresDatabase::prismaCursors(const std::string& device_id) {
+    return db_->prismaCursors(device_id);
+}
+
+bool PostgresDatabase::upsertPrismaCursor(const std::string& device_id, const PrismaCursor& c) {
+    return db_->upsertPrismaCursor(device_id, c);
+}
+
+int PostgresDatabase::deletePrismaCursors(const std::string& device_id, const std::string& night) {
+    return db_->deletePrismaCursors(device_id, night);
+}
+
 
 } // namespace hms_cpap
 

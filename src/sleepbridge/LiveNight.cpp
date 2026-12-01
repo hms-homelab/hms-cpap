@@ -10,7 +10,10 @@
 #include <cctype>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
+#include <vector>
 
 namespace hms_cpap::sleepbridge {
 
@@ -51,6 +54,74 @@ bool isLunaData(const std::string& path) {
 }
 
 bool isLunaEvents(const std::string& path) { return rootExtension(path) == ".evt"; }
+
+bool allDigits(const std::string& s) {
+    return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+}
+
+/// SDD-086 P10: a SMART max run file, "<10 digits>/<YYYYMMDD>/<run>/<name>":
+/// its name when it is one, "" otherwise.
+std::string prismaRunName(const std::string& path) {
+    std::vector<std::string> segs;
+    size_t start = 0;
+    while (true) {
+        const size_t slash = path.find('/', start);
+        segs.push_back(path.substr(start, slash == std::string::npos ? std::string::npos : slash - start));
+        if (slash == std::string::npos) break;
+        start = slash + 1;
+    }
+    if (segs.size() != 4 || segs[0].size() != 10 || !allDigits(segs[0]) || segs[1].size() != 8 ||
+        !allDigits(segs[1]) || !allDigits(segs[2]))
+        return {};
+    return segs[3];
+}
+
+/// "signal_NNN.wmedf" / "event_NNN.xml": NNN, "" for any other name.
+std::string prismaNumber(const std::string& name, const char* prefix, const char* ext) {
+    const std::string pre(prefix), suf(ext);
+    if (name.size() <= pre.size() + suf.size() || name.rfind(pre, 0) != 0 || !endsWith(name, ext)) return {};
+    const std::string n = name.substr(pre.size(), name.size() - pre.size() - suf.size());
+    return allDigits(n) ? n : std::string();
+}
+
+/// The run's signal file, growing: the prisma treating.
+bool isPrismaSignal(const std::string& path) {
+    return !prismaNumber(prismaRunName(path), "signal_", ".wmedf").empty();
+}
+
+/// The run's event file: its new RespEvents are the live events.
+bool isPrismaEvents(const std::string& path) {
+    return !prismaNumber(prismaRunName(path), "event_", ".xml").empty();
+}
+
+/// The event file's signal, beside it ("" when the path is not an event file).
+std::string prismaSignalOf(const std::string& events_path) {
+    const std::string n = prismaNumber(prismaRunName(events_path), "event_", ".xml");
+    if (n.empty()) return {};
+    return events_path.substr(0, events_path.rfind('/') + 1) + "signal_" + n + ".wmedf";
+}
+
+/// SDD-086 P9: the machine's stop write, at the card root.
+bool isPrismaStop(const std::string& path) { return path == "statistic.psstat"; }
+
+#ifdef CPAPDASH_WITH_LOWENSTEIN
+/// The live label of a prisma event, as liveEventType reads it.
+const char* prismaDescription(EventType t) {
+    switch (t) {
+        case EventType::OBSTRUCTIVE:     return "Obstructive apnea";
+        case EventType::CENTRAL:
+        case EventType::CLEAR_AIRWAY:    return "Central apnea";
+        case EventType::HYPOPNEA:        return "Hypopnea";
+        case EventType::APNEA:           return "Apnea";
+        case EventType::RERA:            return "RERA";
+        case EventType::CSR:             return "Cheyne-Stokes respiration";
+        case EventType::FLOW_LIMITATION: return "Flow limitation";
+        case EventType::VIBRATORY_SNORE: return "Vibratory snore";
+        case EventType::LARGE_LEAK:      return "Large leak";
+        default:                         return "";
+    }
+}
+#endif
 
 #ifdef CPAPDASH_WITH_BMC
 /// A Luna session's start as a ResMed names a session file: YYYYMMDD_HHMMSS,
@@ -139,6 +210,20 @@ void LiveNight::setMask(bool on) {
     mask_on_ = on;
     if (sink_.mask) sink_.mask(on);
     if (!sink_.mask_change) return;
+    if (isPrismaSignal(therapy_file_)) {
+        // SDD-086 P10: the run's session, named for its date folder and run;
+        // its start for on, the end of its last record for off.
+        const std::string run = therapy_file_.substr(11, therapy_file_.rfind('/') - 11);
+        Clock::time_point occurred = last_therapy_write_;
+        if (const auto it = prisma_start_.find(therapy_file_); it != prisma_start_.end()) {
+            occurred = it->second;
+            if (!on)
+                occurred += std::chrono::milliseconds(static_cast<int64_t>(
+                    prisma_records_[therapy_file_] * prisma_record_s_[therapy_file_] * 1000));
+        }
+        sink_.mask_change(on, run, occurred);
+        return;
+    }
 #ifdef CPAPDASH_WITH_BMC
     if (isLunaData(therapy_file_)) {
         // SDD-058 D1: the newest session on the card, from its own packets:
@@ -186,11 +271,28 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
             if (isEventFile(p)) readEvents(p, /*report=*/false);
         if (luna_data || luna_events)
             readLunaEvents(true, computed_events_, /*report=*/false);
+        // SDD-086 P10: a prisma's files are read so they are known, not said.
+        for (const auto& p : paths)
+            if (isPrismaSignal(p)) readPrismaSignal(p);
+        for (const auto& p : paths)
+            if (isPrismaEvents(p)) readPrismaEvents(p, /*report=*/false);
         return;
     }
     bool therapy = false, str = false;
+    // SDD-086 P9, P10: the prisma's stop write, and whether it came after
+    // the step's last write of a run's signal.
+    bool prisma_stop = false, prisma_stop_last = false;
     for (const auto& p : paths) {
-        if (isLunaData(p)) {
+        if (isPrismaSignal(p)) {
+            if (!readPrismaSignal(p)) continue;   // its header is still being written
+            therapy = true;
+            prisma_stop_last = false;
+            // The newest run's signal: date, run and number sort in time.
+            if (therapy_file_.empty() || !isPrismaSignal(therapy_file_) || p > therapy_file_) therapy_file_ = p;
+        } else if (isPrismaStop(p)) {
+            prisma_stop = true;
+            prisma_stop_last = true;
+        } else if (isLunaData(p)) {
             // SDD-058 D1: the Luna's one data file growing is the machine
             // treating; the session is found in its packets.
             therapy = true;
@@ -214,9 +316,14 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
         if (isEventFile(p)) readEvents(p, /*report=*/true);
     if (luna_events || (luna_data && computed_events_))
         readLunaEvents(luna_events, luna_data && computed_events_, /*report=*/true);
+    for (const auto& p : paths)
+        if (isPrismaEvents(p)) readPrismaEvents(p, /*report=*/true);
     if (total_ != before && sink_.counts) sink_.counts(counts_, total_);
     // The STR written after therapy is the machine closing the session.
     if (str && !therapy && mask_on_) setMask(false);
+    // SDD-086 P9: a prisma's stop write after its last signal write.
+    if (prisma_stop && (prisma_stop_last || !therapy) && mask_on_ && isPrismaSignal(therapy_file_))
+        setMask(false);
 }
 
 void LiveNight::onDelivered(Clock::time_point now) { last_delivery_ = now; }
@@ -263,6 +370,59 @@ void LiveNight::readEvents(const std::string& path, bool report) {
         this->report(std::move(e));
     }
     seen = annotations.size();
+}
+
+bool LiveNight::readPrismaSignal(const std::string& path) {
+#ifdef CPAPDASH_WITH_LOWENSTEIN
+    std::ifstream in((std::filesystem::path(root_) / path).string(), std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto& records = prisma_records_[path];
+    std::optional<cpapdash::parser::PrismaSignalTail> t;
+    {
+        cpapdash::parser::WallClockLabels labels;   // SDD-074 D4: the header's start as a label
+        t = cpapdash::parser::PrismaParser::parseSignalTail(reinterpret_cast<const uint8_t*>(bytes.data()),
+                                                            bytes.size(), records);
+    }
+    if (!t) return false;
+    records = t->records;
+    prisma_start_[path]    = instantOf(t->start);
+    prisma_record_s_[path] = t->record_seconds;
+    return true;
+#else
+    (void)path;
+    return false;
+#endif
+}
+
+void LiveNight::readPrismaEvents(const std::string& path, bool report_new) {
+#ifdef CPAPDASH_WITH_LOWENSTEIN
+    namespace p = cpapdash::parser;
+    // Its times count from the signal's start: no signal header, it waits.
+    const std::string signal = prismaSignalOf(path);
+    if (!prisma_start_.count(signal) && !readPrismaSignal(signal)) return;
+    std::ifstream in((std::filesystem::path(root_) / path).string(), std::ios::binary);
+    const std::string xml((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto& consumed = prisma_consumed_[path];
+    const auto t = p::PrismaParser::parseEventTail(xml, consumed, prisma_start_[signal]);
+    consumed = t.consumed;
+    if (!report_new) return;
+    for (const auto& ev : t.events) {
+        // SDD-086 P13 (D5): a meaning-open id is stored with the night by the
+        // burst, never said live.
+        if (ev.event_type == EventType::OTHER) continue;
+        LiveEvent e;
+        e.description = prismaDescription(ev.event_type);
+        e.type        = liveEventType(e.description);
+        if (e.type.empty()) continue;
+        e.at          = ev.timestamp;
+        e.duration_s  = ev.duration_seconds;
+        e.file        = path;
+        report(std::move(e));
+    }
+#else
+    (void)path;
+    (void)report_new;
+#endif
 }
 
 void LiveNight::report(LiveEvent e) {

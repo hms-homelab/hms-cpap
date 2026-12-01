@@ -318,7 +318,9 @@ TEST(SleepBridgeSetup, UseThisBridgeSetsItsFolderAndItsCardsFormat) {
     // A card learned on a computer names "sefam" for an S.Box card (the
     // upload page's own name for it).
     EXPECT_EQ(formatForBrand("sefam"), "sefam");
-    EXPECT_EQ(formatForBrand("lowenstein"), "");
+    // SDD-086 P12 (D2): a Löwenstein card is read as one now.
+    EXPECT_EQ(formatForBrand("lowenstein"), "lowenstein");
+    EXPECT_EQ(formatForBrand("Dräger"), "");
 }
 
 // A Sefam card rebuilt by a bridge in an S.Box: the rebuild names ResMed and

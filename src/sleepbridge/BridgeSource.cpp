@@ -36,7 +36,44 @@ std::string formatForBrand(const std::string& brand) {
         return "philips";
     // A Sefam card learned on a computer (the upload page's name for it).
     if (b.find("sefam") != std::string::npos) return "sefam";
+    // SDD-086 P12: a Löwenstein prisma, spelled with or without the umlaut.
+    if (b.find("lowenstein") != std::string::npos || b.find("l\xc3\xb6wenstein") != std::string::npos ||
+        b.find("l\xc3\x96wenstein") != std::string::npos || b.find("prisma") != std::string::npos)
+        return "lowenstein";
     return {};
+}
+
+bool holdsPrismaCard(const std::string& dir) {
+    std::error_code ec;
+    if (dir.empty() || fs::exists(fs::path(dir) / "DATALOG", ec) || fs::exists(fs::path(dir) / "STR.edf", ec))
+        return false;
+    const fs::path root(dir);
+    if (fs::is_regular_file(root / "config.pscfg", ec) || fs::is_regular_file(root / "therapy.pdat", ec))
+        return true;
+    auto digits = [](const std::string& s, size_t n) {
+        return s.size() == n && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+    };
+    auto anyDigits = [](const std::string& s) {
+        return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+    };
+    // <10 digits>/<YYYYMMDD>/<run>/signal_NNN.wmedf: one look per level, the
+    // first date and run that hold a signal answer.
+    for (fs::directory_iterator s(root, ec), end; !ec && s != end; s.increment(ec)) {
+        if (!s->is_directory(ec) || !digits(s->path().filename().string(), 10)) continue;
+        for (fs::directory_iterator d(s->path(), ec); !ec && d != end; d.increment(ec)) {
+            if (!d->is_directory(ec) || !digits(d->path().filename().string(), 8)) continue;
+            for (fs::directory_iterator r(d->path(), ec); !ec && r != end; r.increment(ec)) {
+                if (!r->is_directory(ec) || !anyDigits(r->path().filename().string())) continue;
+                for (fs::directory_iterator f(r->path(), ec); !ec && f != end; f.increment(ec)) {
+                    const std::string n = f->path().filename().string();
+                    if (n.rfind("signal_", 0) == 0 && n.size() > 13 &&
+                        n.compare(n.size() - 6, 6, ".wmedf") == 0 && anyDigits(n.substr(7, n.size() - 13)))
+                        return true;
+                }
+            }
+        }
+    }
+    return false;
 }
 
 bool holdsSefamCard(const std::string& dir) {
@@ -86,6 +123,8 @@ std::optional<BridgeSource> bridgeSource(const Json::Value& status, const std::s
         // (through OSCAR when encrypted), never as the ResMed default.
         if (s.format.empty() && holdsPhilipsCard(s.local_dir)) s.format = "philips";
         if (s.format.empty() && holdsSefamCard(s.local_dir)) s.format = "sefam";
+        // SDD-086 P12 (D2): a prisma's card, by its files.
+        if (s.format.empty() && holdsPrismaCard(s.local_dir)) s.format = "lowenstein";
         if (s.format.empty() && status["learned_card"].isObject())
             s.format = formatForBrand(status["learned_card"].get("brand", "").asString());
         s.format_known = !s.format.empty();

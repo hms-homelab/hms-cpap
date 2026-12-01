@@ -518,6 +518,23 @@ CREATE TABLE IF NOT EXISTS cpap_removed_nights (
     PRIMARY KEY (device_id, night)
 );
 
+-- SDD-086 D4: where the read of a growing prisma run stopped, per run file.
+CREATE TABLE IF NOT EXISTS cpap_prisma_cursors (
+    device_id      VARCHAR(64)  NOT NULL,
+    run            VARCHAR(128) NOT NULL,
+    file           VARCHAR(16)  NOT NULL,
+    night          VARCHAR(8)   NOT NULL,
+    session_start  VARCHAR(19)  NOT NULL DEFAULT '',
+    position       BIGINT       NOT NULL DEFAULT 0,
+    done           BIGINT       NOT NULL DEFAULT 0,
+    file_size      BIGINT       NOT NULL DEFAULT 0,
+    file_mtime_ns  BIGINT       NOT NULL DEFAULT 0,
+    closed         INT          NOT NULL DEFAULT 0,
+    updated_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (device_id, run, file)
+);
+CREATE INDEX IF NOT EXISTS idx_prisma_cursors_night ON cpap_prisma_cursors(device_id, night);
+
 INSERT INTO cleaning_task_types
     (task_key, label, applies_to_type_key, default_interval_days, is_system)
 VALUES

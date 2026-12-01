@@ -21,6 +21,7 @@ export function formatLabel(format: string | undefined | null): string | null {
   if (format === 'bmc') return 'BMC / React Health Luna';
   if (format === 'philips') return 'Philips DreamStation';   // SDD-080 D1
   if (format === 'sefam') return 'Sefam S.Box';
+  if (format === 'lowenstein') return 'Löwenstein Prisma';   // SDD-086 P12, as Settings names it
   return format ? format : null;
 }
 

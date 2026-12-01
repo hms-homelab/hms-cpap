@@ -822,6 +822,26 @@ void SQLiteDatabase::createSchema() {
         )
     )");
 
+    // SDD-086 D4: where the read of a growing prisma run stopped, per run
+    // file. removeNight drops a night's rows with it.
+    exec(R"(
+        CREATE TABLE IF NOT EXISTS cpap_prisma_cursors (
+            device_id      TEXT    NOT NULL,
+            run            TEXT    NOT NULL,
+            file           TEXT    NOT NULL,
+            night          TEXT    NOT NULL,
+            session_start  TEXT    NOT NULL DEFAULT '',
+            position       INTEGER NOT NULL DEFAULT 0,
+            done           INTEGER NOT NULL DEFAULT 0,
+            file_size      INTEGER NOT NULL DEFAULT 0,
+            file_mtime_ns  INTEGER NOT NULL DEFAULT 0,
+            closed         INTEGER NOT NULL DEFAULT 0,
+            updated_at     TEXT DEFAULT (datetime('now','localtime')),
+            PRIMARY KEY (device_id, run, file)
+        )
+    )");
+    exec("CREATE INDEX IF NOT EXISTS idx_prisma_cursors_night ON cpap_prisma_cursors(device_id, night)");
+
     // Report jobs. ReportGeneratorService and BaseReportGenerator have always
     // read and written this table and nothing ever declared it, so every PDF
     // request died on a missing relation in the database log and never in front
@@ -1850,9 +1870,12 @@ IDatabase::RemoveNightResult SQLiteDatabase::removeNight(const std::string& devi
         "DELETE FROM cpap_summaries WHERE device_id = ? AND period = 'daily'"
         "  AND range_start = ? AND range_end = ?",
         {device_id, day, day});
+    // SDD-086 D4: the night's prisma run cursors go with it.
+    r.prisma_cursors = run("DELETE FROM cpap_prisma_cursors WHERE device_id = ? AND night = ?",
+                           {device_id, night});
 
     if (rec < 0 || files < 0 || r.sessions < 0 || r.daily < 0 || r.oximetry < 0 ||
-        r.ledger < 0 || r.summaries < 0) {
+        r.ledger < 0 || r.summaries < 0 || r.prisma_cursors < 0) {
         std::cerr << "SQLite: removeNight " << night << " failed: " << sqlite3_errmsg(db_)
                   << ", rolled back" << std::endl;
         exec("ROLLBACK");
@@ -4819,6 +4842,85 @@ bool SQLiteDatabase::clearCpapDashSent(const std::string& root) {
         return false;
     }
     return true;
+}
+
+// ── SDD-086 D4: prisma run cursors ──────────────────────────────────────────
+
+std::vector<IDatabase::PrismaCursor> SQLiteDatabase::prismaCursors(const std::string& device_id) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    std::vector<PrismaCursor> out;
+    if (!db_) return out;
+    StmtGuard g;
+    if (sqlite3_prepare_v2(db_,
+                           "SELECT run, file, night, session_start, position, done, file_size, file_mtime_ns,"
+                           " closed FROM cpap_prisma_cursors WHERE device_id = ? ORDER BY run, file",
+                           -1, &g.stmt, nullptr) != SQLITE_OK)
+        return out;
+    bind_text(g.stmt, 1, device_id);
+    while (sqlite3_step(g.stmt) == SQLITE_ROW) {
+        PrismaCursor c;
+        c.run           = col_text(g.stmt, 0);
+        c.file          = col_text(g.stmt, 1);
+        c.night         = col_text(g.stmt, 2);
+        c.session_start = col_text(g.stmt, 3);
+        c.position      = sqlite3_column_int64(g.stmt, 4);
+        c.done          = sqlite3_column_int64(g.stmt, 5);
+        c.file_size     = sqlite3_column_int64(g.stmt, 6);
+        c.file_mtime_ns = sqlite3_column_int64(g.stmt, 7);
+        c.closed        = sqlite3_column_int(g.stmt, 8) != 0;
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+bool SQLiteDatabase::upsertPrismaCursor(const std::string& device_id, const PrismaCursor& c) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (!db_ || device_id.empty() || c.run.empty() || c.file.empty()) return false;
+    const char* sql = R"(
+        INSERT INTO cpap_prisma_cursors
+            (device_id, run, file, night, session_start, position, done, file_size, file_mtime_ns,
+             closed, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
+        ON CONFLICT(device_id, run, file) DO UPDATE SET
+            night         = excluded.night,
+            session_start = excluded.session_start,
+            position      = excluded.position,
+            done          = excluded.done,
+            file_size     = excluded.file_size,
+            file_mtime_ns = excluded.file_mtime_ns,
+            closed        = excluded.closed,
+            updated_at    = excluded.updated_at
+    )";
+    StmtGuard g;
+    if (sqlite3_prepare_v2(db_, sql, -1, &g.stmt, nullptr) != SQLITE_OK) return false;
+    bind_text(g.stmt, 1, device_id);
+    bind_text(g.stmt, 2, c.run);
+    bind_text(g.stmt, 3, c.file);
+    bind_text(g.stmt, 4, c.night);
+    bind_text(g.stmt, 5, c.session_start);
+    sqlite3_bind_int64(g.stmt, 6, c.position);
+    sqlite3_bind_int64(g.stmt, 7, c.done);
+    sqlite3_bind_int64(g.stmt, 8, c.file_size);
+    sqlite3_bind_int64(g.stmt, 9, c.file_mtime_ns);
+    sqlite3_bind_int(g.stmt, 10, c.closed ? 1 : 0);
+    if (sqlite3_step(g.stmt) != SQLITE_DONE) {
+        std::cerr << "SQLite: upsertPrismaCursor error: " << sqlite3_errmsg(db_) << std::endl;
+        return false;
+    }
+    return true;
+}
+
+int SQLiteDatabase::deletePrismaCursors(const std::string& device_id, const std::string& night) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (!db_) return -1;
+    StmtGuard g;
+    if (sqlite3_prepare_v2(db_, "DELETE FROM cpap_prisma_cursors WHERE device_id = ? AND night = ?", -1,
+                           &g.stmt, nullptr) != SQLITE_OK)
+        return -1;
+    bind_text(g.stmt, 1, device_id);
+    bind_text(g.stmt, 2, night);
+    if (sqlite3_step(g.stmt) != SQLITE_DONE) return -1;
+    return sqlite3_changes(db_);
 }
 
 } // namespace hms_cpap

@@ -26,5 +26,6 @@ test('the card format is named, or not known yet', () => {
   assert.equal(formatLabel('resmed'), 'ResMed');
   assert.equal(formatLabel('bmc'), 'BMC / React Health Luna');
   assert.equal(formatLabel('sefam'), 'Sefam S.Box');
+  assert.equal(formatLabel('lowenstein'), 'Löwenstein Prisma');   // SDD-086 P12
   assert.equal(formatLabel(''), null);
 });

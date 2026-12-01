@@ -307,6 +307,17 @@ sequence numbers:
 Point `local_dir` at either the SD root (containing the serial folder) or the
 serial folder itself; HMS-CPAP detects this layout automatically.
 
+A SMART max names no serial in a `device.xml`; the 10-digit folder is its
+serial (leading zeros kept). When its files grow in the folder (a Sleep
+Bridge's rebuild), a night is read as it is written (SDD-086; built from the
+format, not yet run against a machine here): each run file is read from where the last read stopped, and the
+run is parsed again on its first sight, when a minute completes or a named
+event lands. The night closes when the machine writes `statistic.psstat`
+after the run, never on a timer; a run that grows after that is open again.
+A Sleep Bridge in a SMART max is known by these files, so "Use this bridge"
+sets the Löwenstein format. A card with no `statistic.psstat` at its root is
+read as a copy: each run is complete as it is parsed.
+
 **Prisma Line** writes ZIP archives:
 ```
 therapy.pdat              # ZIP containing the directory tree above
@@ -616,6 +627,16 @@ hms_cpap --reparse /path/to/DATALOG 2025-08-15
 ```
 
 This is the CLI equivalent of the "Import History" button in the web UI Settings page.
+
+On a Löwenstein prisma card's root (SDD-086), `--reparse` is a dry run: it
+lists the runs of the nights in the range, each parsed again beside what is
+stored for it. Add `--apply` to store them again; the rows of those nights
+are written to `<data_dir>/backups/reparse-prisma-*.json` first.
+
+```bash
+hms_cpap --reparse /path/to/prisma-card 2026-11-01 2026-11-30           # lists
+hms_cpap --reparse /path/to/prisma-card 2026-11-01 2026-11-30 --apply   # stores again
+```
 
 ### Backfill STR Daily Summaries
 

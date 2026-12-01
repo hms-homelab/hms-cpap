@@ -36,6 +36,18 @@
 // `computed_events` on, which it is not until SDD-058 D6's proof passes
 // (kComputedEventsOpen).
 //
+// A Löwenstein prisma SMART max (SDD-086 P10, P13) writes its run as
+// <10 digits>/<YYYYMMDD>/<run>/signal_NNN.wmedf and event_NNN.xml. The signal
+// growing is the mask on, the session named for its date folder and run; the
+// event file is read from where the last read stopped (the parser's
+// parseEventTail) and each new event with a name is a live event, timed from
+// the signal header's start. The RespEventIDs whose meaning is open (330,
+// 1230, 1240, 1241) are stored by the burst and never said here. The
+// machine's stop write, statistic.psstat, after therapy is the mask off, as
+// the STR is a ResMed's: in a step that also grew the signal, only when it
+// comes after the signal in the step's writes. The quiet rule stays the
+// stall guard it is for every source.
+//
 // Nothing here stores or counts for the night's record: the burst cycle
 // parses the files and owns the numbers. This is the live view, pushed as
 // it happens, to the house's MQTT and the log.
@@ -115,6 +127,13 @@ private:
     /// SDD-058 D1: the Luna card's new apneas, the machine's (when its .evt
     /// was written) and the computed ones (when on and the .000 grew).
     void readLunaEvents(bool machine, bool computed, bool report);
+    /// SDD-086 P10: a prisma run's signal, read past the records already
+    /// read (its start and record length, for the mask's moments and the
+    /// events' times). False while its header is not readable.
+    bool readPrismaSignal(const std::string& path);
+    /// SDD-086 P10, P13: a prisma event file's new events, past the bytes
+    /// already consumed; waits while its signal has no header.
+    void readPrismaEvents(const std::string& path, bool report);
     void report(LiveEvent e);
 
     std::string                 root_;
@@ -131,6 +150,13 @@ private:
     Clock::time_point           last_delivery_{};
     std::string                 therapy_file_;   // the newest therapy write, card-relative
     std::map<std::string, size_t> seen_;      // annotations already reported, per file
+    // SDD-086 P10: per prisma signal, the records read, its start (the
+    // machine's clock read on the real one) and its record length; per event
+    // file, the bytes consumed.
+    std::map<std::string, long long>          prisma_records_;
+    std::map<std::string, Clock::time_point>  prisma_start_;
+    std::map<std::string, double>             prisma_record_s_;
+    std::map<std::string, size_t>             prisma_consumed_;
     std::map<std::string, int>    counts_;
     int                           total_{0};
 };

@@ -913,6 +913,26 @@ bool DatabaseService::connect() {
                         PRIMARY KEY (device_id, night)
                     )
                 )");
+                // SDD-086 D4: where the read of a growing prisma run stopped,
+                // per run file. removeNight drops a night's rows with it.
+                txn.exec(R"(
+                    CREATE TABLE IF NOT EXISTS cpap_prisma_cursors (
+                        device_id      VARCHAR(64)  NOT NULL,
+                        run            VARCHAR(128) NOT NULL,
+                        file           VARCHAR(16)  NOT NULL,
+                        night          VARCHAR(8)   NOT NULL,
+                        session_start  VARCHAR(19)  NOT NULL DEFAULT '',
+                        position       BIGINT       NOT NULL DEFAULT 0,
+                        done           BIGINT       NOT NULL DEFAULT 0,
+                        file_size      BIGINT       NOT NULL DEFAULT 0,
+                        file_mtime_ns  BIGINT       NOT NULL DEFAULT 0,
+                        closed         INT          NOT NULL DEFAULT 0,
+                        updated_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (device_id, run, file)
+                    )
+                )");
+                txn.exec("CREATE INDEX IF NOT EXISTS idx_prisma_cursors_night"
+                         " ON cpap_prisma_cursors(device_id, night)");
                 // Report jobs. ReportGeneratorService and BaseReportGenerator have
                 // always read and written this table, but nothing ever created it,
                 // so every PDF request died on
@@ -2842,6 +2862,10 @@ IDatabase::RemoveNightResult DatabaseService::removeNight(const std::string& dev
             "DELETE FROM cpap_summaries WHERE device_id = $1 AND period = 'daily'"
             "  AND range_start = $2::date AND range_end = $2::date",
             device_id, day).affected_rows());
+        // SDD-086 D4: the night's prisma run cursors go with it.
+        r.prisma_cursors = static_cast<int>(work.exec_params(
+            "DELETE FROM cpap_prisma_cursors WHERE device_id = $1 AND night = $2",
+            device_id, night).affected_rows());
         work.commit();
         r.ok = true;
     } catch (const std::exception& e) {
@@ -4732,6 +4756,83 @@ bool DatabaseService::clearCpapDashSent(const std::string& root) {
     } catch (const std::exception& e) {
         std::cerr << "clearCpapDashSent error: " << e.what() << std::endl;
         return false;
+    }
+}
+
+// ── SDD-086 D4: prisma run cursors ──────────────────────────────────────────
+
+std::vector<IDatabase::PrismaCursor> DatabaseService::prismaCursors(const std::string& device_id) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    std::vector<PrismaCursor> out;
+    if (!ensureConnection()) return out;
+    try {
+        pqxx::work txn(*conn_);
+        auto rows = txn.exec_params(
+            "SELECT run, file, night, session_start, position, done, file_size, file_mtime_ns, closed"
+            " FROM cpap_prisma_cursors WHERE device_id = $1 ORDER BY run, file",
+            device_id);
+        txn.commit();
+        for (const auto& r : rows) {
+            PrismaCursor c;
+            c.run           = r[0].as<std::string>("");
+            c.file          = r[1].as<std::string>("");
+            c.night         = r[2].as<std::string>("");
+            c.session_start = r[3].as<std::string>("");
+            c.position      = r[4].as<long long>(0);
+            c.done          = r[5].as<long long>(0);
+            c.file_size     = r[6].as<long long>(0);
+            c.file_mtime_ns = r[7].as<long long>(0);
+            c.closed        = r[8].as<int>(0) != 0;
+            out.push_back(std::move(c));
+        }
+    } catch (const std::exception& e) {
+        std::cerr << "prismaCursors error: " << e.what() << std::endl;
+    }
+    return out;
+}
+
+bool DatabaseService::upsertPrismaCursor(const std::string& device_id, const PrismaCursor& c) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (device_id.empty() || c.run.empty() || c.file.empty()) return false;
+    if (!ensureConnection()) return false;
+    try {
+        pqxx::work txn(*conn_);
+        txn.exec_params(R"(
+            INSERT INTO cpap_prisma_cursors
+                (device_id, run, file, night, session_start, position, done, file_size,
+                 file_mtime_ns, closed, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+            ON CONFLICT (device_id, run, file) DO UPDATE SET
+                night         = EXCLUDED.night,
+                session_start = EXCLUDED.session_start,
+                position      = EXCLUDED.position,
+                done          = EXCLUDED.done,
+                file_size     = EXCLUDED.file_size,
+                file_mtime_ns = EXCLUDED.file_mtime_ns,
+                closed        = EXCLUDED.closed,
+                updated_at    = CURRENT_TIMESTAMP
+        )", device_id, c.run, c.file, c.night, c.session_start, c.position, c.done, c.file_size,
+            c.file_mtime_ns, c.closed ? 1 : 0);
+        txn.commit();
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "upsertPrismaCursor error: " << e.what() << std::endl;
+        return false;
+    }
+}
+
+int DatabaseService::deletePrismaCursors(const std::string& device_id, const std::string& night) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (!ensureConnection()) return -1;
+    try {
+        pqxx::work txn(*conn_);
+        const auto r = txn.exec_params("DELETE FROM cpap_prisma_cursors WHERE device_id = $1 AND night = $2",
+                                       device_id, night);
+        txn.commit();
+        return static_cast<int>(r.affected_rows());
+    } catch (const std::exception& e) {
+        std::cerr << "deletePrismaCursors error: " << e.what() << std::endl;
+        return -1;
     }
 }
 

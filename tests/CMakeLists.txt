@@ -206,6 +206,7 @@ set(TEST_SOURCES
     services/test_AirSense11Pull.cpp
     services/test_sleep_stage_classifier.cpp
     services/test_PrismaIngestion.cpp
+    services/test_PrismaRuns.cpp
     services/test_SefamIngestion.cpp
     services/test_BmcIngestion.cpp
     services/test_LunaComputedEvents.cpp
