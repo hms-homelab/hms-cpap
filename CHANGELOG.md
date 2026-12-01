@@ -5,7 +5,26 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [7.5.4] - 2026-12-01
+## [7.5.5] - 2026-12-01
+
+### Fixed
+- **A night no longer stays Live for good when a block has no records**
+  (#163). Since 7.5.1 imports split folders (#158), a short mask-on whose
+  BRP files hold only their header is stored as its own 0-length session,
+  and the settled-night sweep skipped every 0-length session. Such a block
+  now closes at its own start, and nights an earlier version left Live close
+  on the first sync after the update.
+- **A Löwenstein prisma Line card is recognised from config.pcfg alone**, so
+  a Sleep Bridge on a prisma20A is known as a prisma before its therapy.pdat
+  has arrived.
+- **A prisma Line card's files are read again when they change** (size and
+  time), each reader in its own folder instead of one shared cache.
+- **A clearer message while a prisma Line card waits for therapy.pdat**,
+  instead of "no events/signals found".
+
+### Added
+- **The Löwenstein prisma20A is on the supported machines list.**
+
 
 ### Added
 - **A Löwenstein prisma night is read as it is written** (SDD-086 P8, P10).
