@@ -22,9 +22,13 @@ namespace hms_cpap::prisma_stats {
  *   5           the day's start, local wall time written as an epoch
  *   6 (= 47)    therapy minutes (use.1 agreed)
  *   50          powered / mask minutes (use.4 agreed)
- *   17, 18      event counts: one RERA and one hypopnea on the card that
- *               night, which field is which is unproven
- *   16, 19, 20  further event counts (apnea candidates), zero that night
+ *   18          RERA count: matched the card for the whole night (10 = 10)
+ *               and counted the night's first RERA by the 03:32 pull
+ *   16          6 = the card's unnamed RespEventID 1008 count (candidate)
+ *   17, 19, 20  unresolved: 17 = 1 against 3 card hypopneas, 19 = 27 with no
+ *               card counterpart, 20 = 0
+ *
+ * therapy minutes (6) matched the card's 165 minutes exactly.
  *   10          a 20-bin pressure histogram in SECONDS per bin (bin 0, the
  *               minimum pressure, grew by 84 over 1.5 minutes of therapy)
  *   21          a 33-bin histogram, meaning unknown
@@ -32,6 +36,7 @@ namespace hms_cpap::prisma_stats {
  *
  * Over those 1.5 minutes 6/47 and use.1 went 32 -> 35 and 50 and use.4
  * 37 -> 40 (minutes, rounding), and 17/18 stayed 1/1 with no new event.
+ * Everything but therapy minutes and 18 stays provisional until more nights.
  */
 
 struct Day {
