@@ -1,10 +1,12 @@
 #pragma once
 
 #include "parsers/CpapdashBridge.h"
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
-#include <optional>
-#include <chrono>
 
 namespace hms_cpap {
 
@@ -31,6 +33,14 @@ public:
     static std::optional<std::string> safeZipEntryName(const std::string& raw);
 
     explicit PrismaIngestion(const std::string& data_dir);
+    /// Removes this instance's extraction folder.
+    ~PrismaIngestion();
+    PrismaIngestion(const PrismaIngestion&) = delete;
+    PrismaIngestion& operator=(const PrismaIngestion&) = delete;
+
+    /// Where this instance extracts a Prisma Line's therapy.pdat and
+    /// config.pcfg: a folder of its own, never one shared with another reader.
+    const std::string& cacheDir() const { return cache_dir_; }
 
     bool initialize();
 
@@ -64,6 +74,20 @@ private:
     std::string config_dir_;
     bool is_zip_mode_ = false;
     bool initialized_ = false;
+    std::string cache_dir_;
+    /// A container's mtime and size when it was last extracted: a change in
+    /// either extracts it again.
+    struct Extracted {
+        bool done = false;
+        std::filesystem::file_time_type mtime{};
+        std::uintmax_t size = 0;
+    };
+    Extracted therapy_extracted_;
+    Extracted config_extracted_;
+    /// Extract [zip] into [dest] unless it is unchanged since the last time.
+    /// True when [dest] holds its current contents.
+    bool extractIfChanged(const std::filesystem::path& zip, const std::string& dest, Extracted& seen,
+                          const char* name);
 
     // Newer Prisma firmware (e.g. SMART max fw 3.17) drops the split events/ +
     // signals/ trees and instead nests everything under

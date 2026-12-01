@@ -2,7 +2,13 @@
 #include "utils/MachineZone.h"
 #include "utils/TimeCompat.h"
 #include "miniz.h"
+#include <atomic>
 #include <cctype>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 #include <filesystem>
 #include <iostream>
 #include <regex>
@@ -45,8 +51,54 @@ static std::optional<PrismaSessionFile> buildSessionFile(
     return sf;
 }
 
+namespace {
+
+// A folder per instance: two readers (a card upload tries several folders, a
+// collector and an upload can run together) used to extract into the same
+// <tmp>/prisma_cache and read each other's card.
+std::string newCacheDir() {
+    static std::atomic<unsigned long long> next{0};
+#ifdef _WIN32
+    const unsigned long long pid = static_cast<unsigned long long>(_getpid());
+#else
+    const unsigned long long pid = static_cast<unsigned long long>(::getpid());
+#endif
+    return (fs::temp_directory_path() /
+            ("prisma_cache_" + std::to_string(pid) + "_" + std::to_string(next.fetch_add(1))))
+        .string();
+}
+
+}  // namespace
+
 PrismaIngestion::PrismaIngestion(const std::string& data_dir)
-    : data_dir_(data_dir), therapy_dir_(data_dir), config_dir_(data_dir) {}
+    : data_dir_(data_dir), therapy_dir_(data_dir), config_dir_(data_dir), cache_dir_(newCacheDir()) {}
+
+PrismaIngestion::~PrismaIngestion() {
+    std::error_code ec;
+    fs::remove_all(cache_dir_, ec);
+}
+
+bool PrismaIngestion::extractIfChanged(const fs::path& zip, const std::string& dest, Extracted& seen,
+                                       const char* name) {
+    std::error_code ec;
+    const auto mtime = fs::last_write_time(zip, ec);
+    if (ec) return false;
+    const auto size = fs::file_size(zip, ec);
+    if (ec) return false;
+    // Unchanged in both: what was extracted is still the card's.
+    if (seen.done && seen.mtime == mtime && seen.size == size && fs::is_directory(dest, ec)) return true;
+
+    std::cout << "PrismaIngestion: extracting " << name << (seen.done ? " (changed on the card)" : "")
+              << "..." << std::endl;
+    seen.done = false;
+    fs::remove_all(dest, ec);
+    fs::create_directories(dest, ec);
+    if (!extractZip(zip.string(), dest)) return false;
+    seen.done = true;
+    seen.mtime = mtime;
+    seen.size = size;
+    return true;
+}
 
 std::optional<std::string> PrismaIngestion::safeZipEntryName(const std::string& raw) {
     std::string name = raw;
@@ -107,38 +159,20 @@ bool PrismaIngestion::detectAndExtractZips() {
         return false;
 
     is_zip_mode_ = true;
-    std::string cache_base = (fs::temp_directory_path() / "prisma_cache").string();
 
+    // Extracted again whenever the container's mtime or size moved: a Sleep
+    // Bridge rewrites therapy.pdat as the machine adds a night, and a config
+    // changed on the machine rewrites config.pcfg. The folders the tree was
+    // found in stay where they are, so an initialised reader keeps its root.
     if (fs::exists(therapy_zip)) {
-        std::string therapy_cache = cache_base + "/therapy";
-
-        bool needs_extract = !fs::exists(therapy_cache);
-        if (!needs_extract) {
-            auto zip_time = fs::last_write_time(therapy_zip);
-            for (const auto& entry : fs::recursive_directory_iterator(therapy_cache)) {
-                if (entry.is_regular_file()) {
-                    needs_extract = (entry.last_write_time() < zip_time);
-                    break;
-                }
-            }
-        }
-
-        if (needs_extract) {
-            std::cout << "PrismaIngestion: extracting therapy.pdat..." << std::endl;
-            fs::remove_all(therapy_cache);
-            fs::create_directories(therapy_cache);
-            if (!extractZip(therapy_zip.string(), therapy_cache)) return false;
-        }
-        therapy_dir_ = therapy_cache;
+        const std::string therapy_cache = cache_dir_ + "/therapy";
+        if (!extractIfChanged(therapy_zip, therapy_cache, therapy_extracted_, "therapy.pdat")) return false;
+        if (!initialized_) therapy_dir_ = therapy_cache;
     }
 
     if (fs::exists(config_zip)) {
-        std::string config_cache = cache_base + "/config";
-        if (!fs::exists(config_cache)) {
-            std::cout << "PrismaIngestion: extracting config.pcfg..." << std::endl;
-            fs::create_directories(config_cache);
-            if (!extractZip(config_zip.string(), config_cache)) return false;
-        }
+        const std::string config_cache = cache_dir_ + "/config";
+        if (!extractIfChanged(config_zip, config_cache, config_extracted_, "config.pcfg")) return false;
         config_dir_ = config_cache;
     }
 
@@ -250,6 +284,8 @@ std::vector<PrismaSessionFile> PrismaIngestion::discoverSessions(
     std::vector<PrismaSessionFile> sessions;
 
     if (!initialized_ && !initialize()) return sessions;
+    // A Line card's containers, extracted again when they changed.
+    if (is_zip_mode_ && !detectAndExtractZips()) return sessions;
 
     std::string last_date;
     if (last_session_start) {

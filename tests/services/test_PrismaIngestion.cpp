@@ -45,16 +45,13 @@ protected:
     void SetUp() override {
         tmp_dir = "/tmp/prisma_ingestion_test_" + std::to_string(getpid());
         fs::create_directories(tmp_dir);
-        // ZIP mode extracts into a shared cache dir keyed only by temp path;
-        // start each test from a clean slate so caching behaviour is testable.
-        fs::remove_all(fs::temp_directory_path() / "prisma_cache");
+        // ZIP mode extracts into a folder per reader, removed with the reader.
     }
 
     void TearDown() override {
         std::error_code ec;
         fs::remove_all(tmp_dir, ec);
         fs::remove_all(fs::temp_directory_path() / "prisma_staged", ec);
-        fs::remove_all(fs::temp_directory_path() / "prisma_cache", ec);
     }
 
     void createRawTree() {
@@ -452,30 +449,115 @@ TEST_F(PrismaIngestionTest, ZipModeTherapyOnlyNoConfig) {
     EXPECT_EQ(sessions[0].sequence_number, 500);
 }
 
-// Re-running initialize() on a fresh instance must reuse the extraction cache
-// (no re-extract) and still discover the same sessions deterministically.
-TEST_F(PrismaIngestionTest, ZipModeReusesExtractionCache) {
+// Each reader extracts into a folder of its own, removed with it. Two readers
+// on two cards (a card upload tries several folders) used to share
+// <tmp>/prisma_cache and read each other's nights.
+TEST_F(PrismaIngestionTest, ZipModeEachReaderHasItsOwnCache) {
+    const std::string other = tmp_dir + "/other";
+    fs::create_directories(other);
     ASSERT_TRUE(buildZip(tmp_dir + "/therapy.pdat", {
         {"mnt/flash/data/therapy/events/20260601/event_000500.xml", "<desc></desc>"},
         {"mnt/flash/data/therapy/signals/20260601/signal_000500.wmedf", "dummy"},
     }));
+    ASSERT_TRUE(buildZip(other + "/therapy.pdat", {
+        {"mnt/flash/data/therapy/events/20260702/event_000700.xml", "<desc></desc>"},
+        {"mnt/flash/data/therapy/signals/20260702/signal_000700.wmedf", "dummy"},
+    }));
 
+    std::string first_cache;
     {
         PrismaIngestion first(tmp_dir);
+        PrismaIngestion second(other);
         ASSERT_TRUE(first.initialize());
-        EXPECT_EQ(first.discoverSessions(std::nullopt).size(), 1u);
+        ASSERT_TRUE(second.initialize());
+        EXPECT_NE(first.cacheDir(), second.cacheDir());
+        const auto a = first.discoverSessions(std::nullopt);
+        const auto b = second.discoverSessions(std::nullopt);
+        ASSERT_EQ(a.size(), 1u);
+        ASSERT_EQ(b.size(), 1u);
+        EXPECT_EQ(a[0].sequence_number, 500);
+        EXPECT_EQ(b[0].sequence_number, 700);
+        EXPECT_EQ(a[0].signal_path.rfind(first.cacheDir(), 0), 0u) << a[0].signal_path;
+        first_cache = first.cacheDir();
+        ASSERT_TRUE(fs::is_directory(first_cache));
     }
+    EXPECT_FALSE(fs::exists(first_cache)) << "the reader's folder outlived it";
+}
 
-    // Cache now exists; a second instance must reuse it and still work.
-    std::string therapy_cache =
-        (fs::temp_directory_path() / "prisma_cache" / "therapy").string();
-    ASSERT_TRUE(fs::is_directory(therapy_cache));
+namespace {
+// A therapy.pdat holding one run, [seq], on [date].
+std::vector<std::pair<std::string, std::string>> oneRun(const std::string& date, const std::string& seq) {
+    return {{"mnt/flash/data/therapy/events/" + date + "/event_" + seq + ".xml", "<desc></desc>"},
+            {"mnt/flash/data/therapy/signals/" + date + "/signal_" + seq + ".wmedf", "dummy"}};
+}
+}  // namespace
 
-    PrismaIngestion second(tmp_dir);
-    ASSERT_TRUE(second.initialize());
-    auto sessions = second.discoverSessions(std::nullopt);
+// A Sleep Bridge rewrites therapy.pdat as the machine adds a night: a reader
+// that has extracted it once extracts it again when its size changed.
+TEST_F(PrismaIngestionTest, ZipModeATherapyPdatThatGrewIsExtractedAgain) {
+    const std::string pdat = tmp_dir + "/therapy.pdat";
+    ASSERT_TRUE(buildZip(pdat, oneRun("20260601", "000500")));
+    PrismaIngestion ingestion(tmp_dir);
+    ASSERT_TRUE(ingestion.initialize());
+    ASSERT_EQ(ingestion.discoverSessions(std::nullopt).size(), 1u);
+
+    auto two = oneRun("20260601", "000500");
+    for (auto& e : oneRun("20260602", "000501")) two.push_back(e);
+    const auto before = fs::last_write_time(pdat);
+    ASSERT_TRUE(buildZip(pdat, two));
+    fs::last_write_time(pdat, before);   // the size alone moved
+    const auto sessions = ingestion.discoverSessions(std::nullopt);
+    ASSERT_EQ(sessions.size(), 2u) << "the grown therapy.pdat was not read again";
+    EXPECT_EQ(sessions[1].sequence_number, 501);
+}
+
+// Same size, written again: the mtime alone moved, and that is a change too.
+TEST_F(PrismaIngestionTest, ZipModeATherapyPdatRewrittenAtTheSameSizeIsExtractedAgain) {
+    const std::string pdat = tmp_dir + "/therapy.pdat";
+    ASSERT_TRUE(buildZip(pdat, oneRun("20260601", "000500")));
+    PrismaIngestion ingestion(tmp_dir);
+    ASSERT_TRUE(ingestion.initialize());
+    ASSERT_EQ(ingestion.discoverSessions(std::nullopt).at(0).sequence_number, 500);
+
+    const auto size = fs::file_size(pdat);
+    const auto before = fs::last_write_time(pdat);
+    ASSERT_TRUE(buildZip(pdat, oneRun("20260601", "000600")));
+    ASSERT_EQ(fs::file_size(pdat), size) << "the fixture must keep the size";
+    fs::last_write_time(pdat, before + std::chrono::seconds(10));
+    const auto sessions = ingestion.discoverSessions(std::nullopt);
     ASSERT_EQ(sessions.size(), 1u);
-    EXPECT_EQ(sessions[0].sequence_number, 500);
+    EXPECT_EQ(sessions[0].sequence_number, 600) << "the rewritten therapy.pdat was not read again";
+}
+
+// Unchanged in both: not extracted again.
+TEST_F(PrismaIngestionTest, ZipModeAnUnchangedTherapyPdatIsNotExtractedAgain) {
+    ASSERT_TRUE(buildZip(tmp_dir + "/therapy.pdat", oneRun("20260601", "000500")));
+    PrismaIngestion ingestion(tmp_dir);
+    ASSERT_TRUE(ingestion.initialize());
+    ASSERT_EQ(ingestion.discoverSessions(std::nullopt).size(), 1u);
+    // A marker in the extracted tree survives only if nothing is extracted.
+    const auto marker = fs::path(ingestion.cacheDir()) / "therapy" / "marker";
+    std::ofstream(marker) << "x";
+    EXPECT_EQ(ingestion.discoverSessions(std::nullopt).size(), 1u);
+    EXPECT_TRUE(fs::exists(marker)) << "an unchanged therapy.pdat was extracted again";
+}
+
+// config.pcfg is extracted again when it changed: the serial device.xml gives.
+TEST_F(PrismaIngestionTest, ZipModeAConfigPcfgThatChangedIsExtractedAgain) {
+    ASSERT_TRUE(buildZip(tmp_dir + "/therapy.pdat", oneRun("20260601", "000500")));
+    const std::string pcfg = tmp_dir + "/config.pcfg";
+    ASSERT_TRUE(buildZip(pcfg, {{"mnt/flash/conf/device.xml", "<DeviceSerialNumber value=\"11\"/>"}}));
+    PrismaIngestion ingestion(tmp_dir);
+    ASSERT_TRUE(ingestion.initialize());
+    ingestion.discoverSessions(std::nullopt);
+
+    const auto before = fs::last_write_time(pcfg);
+    ASSERT_TRUE(buildZip(pcfg, {{"mnt/flash/conf/device.xml", "<DeviceSerialNumber value=\"22222\"/>"}}));
+    fs::last_write_time(pcfg, before + std::chrono::seconds(10));
+    ingestion.discoverSessions(std::nullopt);
+    std::ifstream in(ingestion.deviceXmlPath());
+    const std::string xml((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_NE(xml.find("22222"), std::string::npos) << xml;
 }
 
 // A corrupt/non-ZIP therapy.pdat triggers ZIP mode but extraction fails; with no
