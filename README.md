@@ -160,17 +160,48 @@ add-on above.
 
 ### Linux (build from source)
 
-On Ubuntu 24.04, first the build tools and libraries:
+What the build needs, and why. `build_and_deploy.sh` carries the same list
+and checks all of it before building anything (`./build_and_deploy.sh --check`
+prints it with what is installed).
+
+| Requirement | Minimum | Needed for | When | apt package (Debian / Ubuntu) |
+|---|---|---|---|---|
+| CMake | 3.16 | configures the build | always | `cmake` |
+| C++ compiler | C++17, with `<filesystem>` | compiles hms-cpap | always | `build-essential` |
+| C compiler | | llama.cpp's ggml (the local sleep model) | always | `build-essential` |
+| make | | runs the build | always | `build-essential` |
+| git | | CMake downloads the parser, cpapdash-ds2-ble, miniz, hms-shared and llama.cpp | always | `git` |
+| CA certificates | | those downloads are HTTPS | always | `ca-certificates` |
+| time zone database | | the machine's time zone, at run time and in the tests | always | `tzdata` |
+| Drogon | | the web server and web UI | always | `libdrogon-dev` (not in Debian 12: build it from source, as the Dockerfile does) |
+| jsoncpp | | JSON for the API and config | always | `libjsoncpp-dev` |
+| libcurl | | HTTP client | always | `libcurl4-openssl-dev` |
+| OpenSSL | | TLS and hashing | always | `libssl-dev` |
+| SQLite | | the default database | always | `libsqlite3-dev` |
+| libpq | | PostgreSQL support (on by default) | always | `libpq-dev` |
+| libpqxx | | PostgreSQL support (on by default) | always | `libpqxx-dev` |
+| libharu | | PDF reports | always | `libhpdf-dev` |
+| nlohmann/json | | JSON | always | `nlohmann-json3-dev` |
+| spdlog | | logging | always | `libspdlog-dev` |
+| Paho MQTT C | | MQTT (Home Assistant) | always | `libpaho-mqtt-dev` |
+| Paho MQTT C++ | | MQTT (Home Assistant) | always | `libpaho-mqttpp-dev` |
+| GoogleTest, GoogleMock | | the unit tests the script runs | always | `libgtest-dev libgmock-dev` |
+| uuid, zlib, Brotli, hiredis, yaml-cpp, MariaDB client | | asked for by the distribution's Drogon package | Linux | `uuid-dev zlib1g-dev libbrotli-dev libhiredis-dev libyaml-cpp-dev libmariadb-dev` |
+| Node.js | 20.19, 22.12 or 24 | builds the web UI | not with `--skip-fe` | NodeSource, not Ubuntu's `nodejs` (18, too old) |
+| npm | 8 | installs the web UI's packages | not with `--skip-fe` | comes with Node.js |
+| sdbus-c++ | | direct Bluetooth LE (BlueZ) | only with `-DBUILD_WITH_BLE=ON` | `libsdbus-c++-dev` |
+| MySQL / MariaDB client | | MySQL support | only with `-DBUILD_WITH_MYSQL=ON` | `libmariadb-dev` |
+| gnuplot | | the charts in PDF reports | optional, at run time | `gnuplot` |
+
+On Ubuntu 24.04 that is:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y build-essential cmake git pkg-config ca-certificates curl \
-  libcurl4-openssl-dev libpq-dev libpqxx-dev libssl-dev \
-  libjsoncpp-dev libpaho-mqtt-dev libpaho-mqttpp-dev \
-  nlohmann-json3-dev libspdlog-dev libsqlite3-dev \
-  libdrogon-dev libgtest-dev libgmock-dev \
-  uuid-dev libmariadb-dev libhiredis-dev libbrotli-dev \
-  libyaml-cpp-dev zlib1g-dev libhpdf-dev gnuplot
+sudo apt-get install -y cmake build-essential git ca-certificates tzdata \
+  libdrogon-dev libjsoncpp-dev libcurl4-openssl-dev libssl-dev \
+  libsqlite3-dev libpq-dev libpqxx-dev libhpdf-dev nlohmann-json3-dev \
+  libspdlog-dev libpaho-mqtt-dev libpaho-mqttpp-dev libgtest-dev libgmock-dev \
+  uuid-dev zlib1g-dev libbrotli-dev libhiredis-dev libyaml-cpp-dev libmariadb-dev
 ```
 
 Then Node.js 22 for the web UI. Ubuntu 24.04's own `nodejs` package is
@@ -178,6 +209,7 @@ version 18, which is too old (the web UI needs 20.19, 22.12 or later), so take
 it from NodeSource (or nodejs.org, or nvm) instead:
 
 ```bash
+sudo apt-get install -y curl
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs
 node --version   # v22.x
@@ -192,9 +224,12 @@ cd hms-cpap
 ./build_and_deploy.sh --deploy   # the same, then installs the binary
 ```
 
-The script checks the tools first and says what is missing. When a step
-fails it prints the end of that step's log; the full logs are in
-`build/logs/`.
+The script checks everything in the table first. If something is missing or
+too old it lists it all at once, with the `apt-get install` line that fixes
+it, and builds nothing. `--skip-fe` builds the backend only and needs no
+Node.js. When a step still fails because something is missing, the script
+names it ("Missing dependency: ...") above the end of that step's log; the
+full logs are in `build/logs/`.
 
 Or without the script, backend only: `mkdir build && cd build && cmake .. && make -j$(nproc) && ./hms_cpap`.
 
