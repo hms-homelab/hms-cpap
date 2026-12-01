@@ -560,6 +560,31 @@ TEST_F(PrismaIngestionTest, ZipModeAConfigPcfgThatChangedIsExtractedAgain) {
     EXPECT_NE(xml.find("22222"), std::string::npos) << xml;
 }
 
+// A Line card with only its config.pcfg (a Sleep Bridge writes therapy.pdat
+// once all of it is read) is waiting, said in words, not a broken card. Its
+// nights come once therapy.pdat lands.
+TEST_F(PrismaIngestionTest, ZipModeConfigPcfgWithoutTherapyPdatWaitsAndSaysSo) {
+    ASSERT_TRUE(buildZip(tmp_dir + "/config.pcfg",
+                         {{"mnt/flash/conf/device.xml", "<DeviceSerialNumber value=\"11\"/>"}}));
+    PrismaIngestion ingestion(tmp_dir);
+    ::testing::internal::CaptureStdout();
+    ::testing::internal::CaptureStderr();
+    EXPECT_FALSE(ingestion.initialize());
+    const std::string out = ::testing::internal::GetCapturedStdout();
+    const std::string err = ::testing::internal::GetCapturedStderr();
+    EXPECT_TRUE(ingestion.waitingForTherapy());
+    EXPECT_NE(out.find("config.pcfg found, no therapy.pdat yet; the card's nights arrive once "
+                       "therapy.pdat is complete"),
+              std::string::npos)
+        << out;
+    EXPECT_EQ(err.find("no events/signals"), std::string::npos) << err;
+
+    ASSERT_TRUE(buildZip(tmp_dir + "/therapy.pdat", oneRun("20260601", "000500")));
+    EXPECT_FALSE(ingestion.waitingForTherapy());
+    ASSERT_TRUE(ingestion.initialize());
+    EXPECT_EQ(ingestion.discoverSessions(std::nullopt).size(), 1u);
+}
+
 // A corrupt/non-ZIP therapy.pdat triggers ZIP mode but extraction fails; with no
 // usable events/signals tree, initialize() must fail.
 TEST_F(PrismaIngestionTest, ZipModeCorruptArchiveFailsInit) {

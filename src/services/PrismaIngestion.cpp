@@ -78,6 +78,12 @@ PrismaIngestion::~PrismaIngestion() {
     fs::remove_all(cache_dir_, ec);
 }
 
+bool PrismaIngestion::waitingForTherapy() const {
+    std::error_code ec;
+    return fs::is_regular_file(fs::path(data_dir_) / "config.pcfg", ec) &&
+           !fs::exists(fs::path(data_dir_) / "therapy.pdat", ec);
+}
+
 bool PrismaIngestion::extractIfChanged(const fs::path& zip, const std::string& dest, Extracted& seen,
                                        const char* name) {
     std::error_code ec;
@@ -215,6 +221,12 @@ bool PrismaIngestion::initialize() {
         combined_layout_ = true;
         std::cout << "PrismaIngestion: combined-layout mode, root at "
                   << combined_root_ << std::endl;
+    } else if (waitingForTherapy()) {
+        // Not a broken card: a Line card's therapy.pdat lands after its
+        // config.pcfg (a Sleep Bridge writes it once it is whole).
+        std::cout << "PrismaIngestion: config.pcfg found, no therapy.pdat yet; the card's nights "
+                     "arrive once therapy.pdat is complete" << std::endl;
+        return false;
     } else {
         std::cerr << "PrismaIngestion: no events/signals or combined date tree found in "
                   << data_dir_ << std::endl;

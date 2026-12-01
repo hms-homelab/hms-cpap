@@ -42,6 +42,10 @@ public:
     /// config.pcfg: a folder of its own, never one shared with another reader.
     const std::string& cacheDir() const { return cache_dir_; }
 
+    /// A Prisma Line card that holds config.pcfg but no therapy.pdat yet (a
+    /// Sleep Bridge writes therapy.pdat once every sector of it is read).
+    bool waitingForTherapy() const;
+
     bool initialize();
 
     std::vector<PrismaSessionFile> discoverSessions(

@@ -2938,6 +2938,9 @@ bool BurstCollectorService::executeBurstCycle() {
     if (prisma_ingestion_) {
         // ===== LOWENSTEIN PRISMA MODE =====
         if (!prisma_ingestion_->initialize()) {
+            // A Line card whose therapy.pdat has not landed yet is waiting,
+            // not failing: PrismaIngestion said so (SDD-054 D7).
+            if (prisma_ingestion_->waitingForTherapy()) return true;
             std::cerr << "CPAP: Lowenstein data initialization failed" << std::endl;
             return false;
         }
