@@ -33,7 +33,14 @@ std::optional<double> percentile(std::vector<double> v, double p);
 
 /// The night of `sleep_day` from its runs. `now` closes a run still open
 /// (its last value heard). Null when no run has a second of therapy.
+///
+/// Amendment A: `machine_stats` (prisma_stats::toJson, or null) is the
+/// machine's own day, pulled at the therapy stop. It is carried as
+/// "machine_statistics", provisional, and never turned into an AHI. With no
+/// run heard live (the link was not up during therapy), its therapy minutes
+/// make the usage (usage_from "machine_statistics").
 Json::Value summarize(const std::string& serial, const std::string& sleep_day,
-                      const std::vector<PrismaStore::Run>& runs, long long now);
+                      const std::vector<PrismaStore::Run>& runs, long long now,
+                      const Json::Value& machine_stats = Json::Value(Json::nullValue));
 
 }  // namespace hms_cpap::prisma_night

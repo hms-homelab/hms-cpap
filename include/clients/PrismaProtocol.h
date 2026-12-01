@@ -135,7 +135,10 @@ struct Message {
 };
 
 /// Joins a multipart answer: a first frame short of its payload_len, then
-/// continuation frames until the length is reached (cut to it).
+/// continuation frames until the length is reached (cut to it). Amendment A:
+/// sd2cloud_set came as 3 frames for 3345 payload bytes on 2026-12-01. A
+/// whole message arriving between the parts passes without closing the open
+/// one; a new first-part replaces it.
 class Joiner {
 public:
     /// The message, once whole. A continuation with nothing open is dropped.

@@ -165,6 +165,66 @@ TEST(PrismaMultipart, AContinuationWithNothingOpenIsDropped) {
     EXPECT_FALSE(j.open());
 }
 
+// Amendment A: the bundle pulled at a therapy stop came as one 3345-byte
+// payload in three frames, the last padded with NULs. Synthetic content, the
+// same shape.
+TEST(PrismaMultipart, AThreeFrameBundleJoinsThroughTheSessionAndIsAckedOnce) {
+    std::string json = R"({"configuration":"{}","statistics":"{\"version\":\"0.0.0\",\"days\":[]}",)"
+                       R"("signature":"AAAA","certificate":"-----BEGIN TEST-----\nZmFrZQ==\n-----END TEST-----"})";
+    json.append(1500, ' ');
+    Bytes payload = str(json);
+    payload.resize(3345, 0);   // NUL-padded to the length the header states
+    const auto parts = machineMultipart(8, "sd2cloud_set", payload, 1290);
+    ASSERT_EQ(parts.size(), 3u);
+    for (size_t i = 1; i < parts.size(); ++i) {
+        const auto f = parseFrame(parts[i]);
+        ASSERT_TRUE(f.has_value());
+        EXPECT_TRUE(f->continuation);
+        EXPECT_TRUE(f->crc_ok);
+    }
+
+    auto key = PrismaKey::generate();
+    ASSERT_TRUE(key.has_value());
+    Session s(*key, 20);
+    s.begin();
+    s.onCredits(Bytes{142});
+    Bytes stream;
+    for (const auto& p : parts) stream.insert(stream.end(), p.begin(), p.end());
+    for (size_t i = 0; i < stream.size(); i += 20)   // as ATT packets come
+        s.onData(Bytes(stream.begin() + static_cast<long>(i),
+                       stream.begin() + static_cast<long>(std::min(stream.size(), i + 20))));
+    const auto msgs = s.takeMessages();
+    ASSERT_EQ(msgs.size(), 1u);
+    EXPECT_EQ(msgs[0].name, "sd2cloud_set");
+    EXPECT_EQ(msgs[0].mid, 8u);
+    EXPECT_EQ(msgs[0].parts, 3);
+    EXPECT_TRUE(msgs[0].crc_ok);
+    EXPECT_EQ(msgs[0].payload.size(), 3345u);
+    EXPECT_EQ(trimPadding(msgs[0].payload), json.substr(0, json.find_last_not_of(' ') + 1));
+    EXPECT_EQ(s.crcFailures(), 0);
+    // One ack, for the whole message, not one per frame.
+    Bytes out;
+    for (const auto& d : s.take().data) out.insert(out.end(), d.begin(), d.end());
+    EXPECT_EQ(out, ackFrame(8));
+}
+
+TEST(PrismaMultipart, AWholeMessageBetweenThePartsPassesAndTheJoinGoesOn) {
+    std::string payload(700, 'z');
+    const auto parts = machineMultipart(10, "sd2cloud_set", str(payload), 300);
+    ASSERT_EQ(parts.size(), 3u);
+    Joiner j;
+    EXPECT_FALSE(j.add(*parseFrame(parts[0])).has_value());
+    const auto between = j.add(*parseFrame(machineFrame(11, "humidifier_set", str("disconnected"))));
+    ASSERT_TRUE(between.has_value());
+    EXPECT_EQ(between->name, "humidifier_set");
+    EXPECT_TRUE(j.open());
+    EXPECT_FALSE(j.add(*parseFrame(parts[1])).has_value());
+    const auto m = j.add(*parseFrame(parts[2]));
+    ASSERT_TRUE(m.has_value());
+    EXPECT_EQ(m->text(), payload);
+    EXPECT_EQ(m->parts, 3);
+}
+
 TEST(PrismaAllowList, OnlyReadsAckAndThePairingStepsAreBuilt) {
     for (const char* name : {"therapy_start", "therapy_stop", "update_upload_set", "update_ready_get",
                              "app_random_token_set", "configuration_set", "base_datetime_set", "device_log_get",

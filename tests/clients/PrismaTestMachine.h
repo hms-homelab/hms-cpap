@@ -70,6 +70,11 @@ struct Machine {
     std::mutex m;
     std::string code = "4321";          // on its screen while pairing
     bool bond_known = false;            // it holds this reader's bond
+    /// SDD-085 amendment A: the machine keeps a link-layer bond only when the
+    /// link that made it stays up for the code. A bond made on a link that
+    /// closed first (a separate pair() step) it has dropped: the next
+    /// connection's protected subscription is refused, as on Windows.
+    bool link_bond = true;
     Bytes registered_key;               // the key registered under the code
     std::string serial = "00000001";
     std::string firmware = "9.99.0001";
@@ -91,6 +96,19 @@ struct Machine {
     int reader_grants = 0;               // credits the reader granted, in total
     bool answer_reads = true;
     size_t multipart_part = 300;
+    /// The bundle's statistics (JSON text, sent as a JSON string inside it).
+    std::string statistics = R"({"days":[]})";
+    /// Called with a signed read's name after its ack; true: it is not answered.
+    std::function<bool(const std::string&)> on_read;
+
+    static std::string escaped(const std::string& s) {
+        std::string o;
+        for (char c : s) {
+            if (c == '"' || c == '\\') o.push_back('\\');
+            o.push_back(c);
+        }
+        return o;
+    }
     std::function<void(const Bytes&)> deliver;   // to the reader's data notify
     std::function<void(const Bytes&)> credit;    // to the reader's credits indicate
 
@@ -165,8 +183,13 @@ struct Machine {
         send(machineFrame(f->mid, "ack", {}));
         if (!answer_reads) return;
         const std::string base = f->name.substr(0, f->name.size() - 4);   // "_get" off
+        if (on_read) {
+            auto hook = on_read;
+            if (hook(f->name)) return;   // the hook took it (e.g. dropped the link)
+        }
         if (f->name == "sd2cloud_get") {
-            std::string bundle = R"({"configuration":"{}","statistics":"{\"days\":[]}","signature":"c2ln"})";
+            std::string bundle = R"({"configuration":"{}","statistics":")" + escaped(statistics) +
+                                 R"(","signature":"c2ln"})";
             bundle.append(400, ' ');   // long enough for three parts
             for (const auto& part : machineMultipart(f->mid, "sd2cloud_set", str(bundle), multipart_part)) send(part);
             return;
@@ -183,6 +206,8 @@ struct Transport : ble::ITransport {
     bool os_bond = false;
     int pair_calls = 0, unpair_calls = 0, connects = 0;
     bool just_works_asked = false;
+    int bonds_in_link = 0;               // connects that made the OS bond inside the link
+    ble::ConnectOptions last_options;
     ble::GattSpec last_spec;
     std::mutex lm;
     ble::LinkHandlers current;   // the live link's handlers, for pushes
@@ -227,10 +252,21 @@ struct Transport : ble::ITransport {
         return r;
     }
     ble::ConnectResult connect(const ble::Device&, const ble::GattSpec& spec, ble::LinkHandlers h,
-                               const ble::ConnectOptions&) override {
+                               const ble::ConnectOptions& o) override {
         ++connects;
         last_spec = spec;
+        last_options = o;
         ble::ConnectResult r;
+        if (!os_bond && o.bond_in_link_ms > 0) {
+            os_bond = true;
+            machine->link_bond = true;
+            r.bonded_in_link = true;
+            ++bonds_in_link;
+        } else if (!os_bond || !machine->link_bond) {
+            r.error = ble::LinkError::Notify;
+            r.detail = "Insufficient Authentication";
+            return r;
+        }
         auto l = std::make_unique<Link>();
         l->machine = machine;
         l->owner = this;
@@ -248,6 +284,7 @@ struct Transport : ble::ITransport {
         ++pair_calls;
         just_works_asked = h.just_works;
         os_bond = true;
+        machine->link_bond = false;   // that link closed before the code: dropped
         return {ble::PairOutcome::Paired, ""};
     }
     std::optional<bool> bonded(const ble::Device&) override { return os_bond; }
@@ -255,6 +292,7 @@ struct Transport : ble::ITransport {
         ++unpair_calls;
         os_bond = false;
         machine->bond_known = false;
+        machine->link_bond = false;
         return true;
     }
     /// The link drops (the machine went out of reach).

@@ -29,7 +29,7 @@ std::optional<double> percentile(std::vector<double> v, double p) {
 }
 
 Json::Value summarize(const std::string& serial, const std::string& sleep_day,
-                      const std::vector<PrismaStore::Run>& runs, long long now) {
+                      const std::vector<PrismaStore::Run>& runs, long long now, const Json::Value& machine_stats) {
     Json::Value night(Json::objectValue);
     night["sleep_day"] = sleep_day;
     night["serial"] = serial;
@@ -64,8 +64,17 @@ Json::Value summarize(const std::string& serial, const std::string& sleep_day,
             if (s.v.breath_rate) rate.push_back(*s.v.breath_rate);
         }
     }
+    const bool have_stats = machine_stats.isObject();
+    std::string usage_from = "live_runs";
+    if (usage <= 0 && have_stats && machine_stats["therapy_minutes"].isInt() &&
+        machine_stats["therapy_minutes"].asInt() > 0) {
+        usage = static_cast<long long>(machine_stats["therapy_minutes"].asInt()) * 60;
+        usage_from = "machine_statistics";
+    }
     if (usage <= 0) return Json::Value(Json::nullValue);
     night["runs"] = list;
+    night["usage_from"] = usage_from;
+    if (have_stats) night["machine_statistics"] = machine_stats;
     night["usage_seconds"] = static_cast<Json::Int64>(usage);
     night["usage_hours"] = round2(static_cast<double>(usage) / 3600.0);
     night["pressure_hpa"] = figure(pressure);

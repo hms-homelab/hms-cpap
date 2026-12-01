@@ -98,6 +98,12 @@ public:
     // ── nights (D4) ──────────────────────────────────────────────────────
 
     bool writeNight(const std::string& serial, const Json::Value& night) const;
+
+    /// Amendment A: one day of the machine's own statistics (prisma_stats::toJson),
+    /// at <serial>/stats/<day>.json. The bundle it came from stays in raw/.
+    bool writeStatistics(const std::string& serial, const std::string& sleep_day, const Json::Value& day) const;
+    /// That day's statistics, null when none were read.
+    Json::Value statistics(const std::string& serial, const std::string& sleep_day) const;
     /// The newest `limit` nights of every machine, newest first.
     std::vector<Json::Value> nights(int limit) const;
     std::vector<std::string> serials() const;
