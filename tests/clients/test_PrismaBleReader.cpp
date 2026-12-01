@@ -316,6 +316,7 @@ TEST_F(PrismaReader, AReadWaitsForTherapyToEnd) {
     EXPECT_EQ(count("sd2cloud_get"), 0);
     EXPECT_TRUE(r->readPending());
     clock_->fetch_add(60);
+    t_->machine->therapy = "idle";
     t_->machine->push("therapy_set", "idle");
     ASSERT_TRUE(waitFor([&] { return r->lastRead().has_value(); }));
     EXPECT_EQ(count("sd2cloud_get"), 1);
@@ -398,6 +399,110 @@ TEST_F(PrismaReader, AStopReadLostWithItsLinkIsDoneOnTheNextLink) {
     ASSERT_TRUE(waitFor([&] { return t_->connects > before && r->lastRead().has_value() && r->lastRead()->ok; }));
     EXPECT_EQ(count("sd2cloud_get"), 2);
     EXPECT_FALSE(r->readPending());
+    r->stop();
+}
+
+// Amendment A: the prisma goes to low power even during therapy. A held link
+// holds, but the first links to a sleeping machine are weak or bare.
+TEST_F(PrismaReader, AWeakLinkIsMadeAgainUntilAFullOne) {
+    auto r = reader();
+    pairOk(*r);
+    const int before = t_->connects;
+    t_->next_mtus = {23, 23, 128};
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r); }));
+    EXPECT_EQ(t_->connects - before, 3);
+    r->stop();
+}
+
+TEST_F(PrismaReader, AWeakLinkIsTakenAfterAFewTries) {
+    auto r = reader();
+    pairOk(*r);
+    const int before = t_->connects;
+    t_->next_mtus = std::vector<uint16_t>(10, 23);
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r); }));
+    EXPECT_EQ(t_->connects - before, 6);   // five refused, the sixth taken
+    r->stop();
+}
+
+TEST_F(PrismaReader, ALinkWithoutItsCharacteristicsIsTriedAgainSoon) {
+    PrismaTimeouts to;
+    to.scan_ms = 50;
+    to.machine_ms = 1000;
+    to.code_ms = 3000;
+    to.answer_ms = 1000;
+    to.bundle_ms = 2000;
+    to.reconnect_ms = 50;
+    to.not_found_ms = 60000;   // a failed connect must not wait this long
+    PrismaBleReader r(dir_.string(), "", t_, to);
+    pairOk(r);
+    t_->fail_connects = 2;
+    r.start();
+    ASSERT_TRUE(waitFor([&] { return connected(r); }));
+    EXPECT_EQ(t_->fail_connects, 0);
+    r.stop();
+}
+
+TEST_F(PrismaReader, AMachineThatDoesNotAdvertiseIsReachedAtItsBondedAddress) {
+    auto r = reader();
+    pairOk(*r);
+    t_->advertising = false;   // low power
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r); }));
+    r->stop();
+}
+
+TEST_F(PrismaReader, AStopMissedWhileTheLinkWasDownIsReadAtTheNextIdleLink) {
+    auto r = reader();
+    pairOk(*r);
+    auto& m = *t_->machine;
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r); }));
+    m.therapy = "therapy";
+    m.push("therapy_set", "therapy");
+    ASSERT_TRUE(waitFor([&] { return r->linkStatus().therapy == "therapy"; }));
+    // The link drops during therapy; the next one still finds therapy on.
+    int before = t_->connects;
+    t_->drop();
+    ASSERT_TRUE(waitFor([&] { return t_->connects > before && connected(*r) && r->linkStatus().therapy == "therapy"; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_EQ(count("sd2cloud_get"), 0);   // never during therapy
+    EXPECT_TRUE(r->readPending());
+    // It drops again, the stop happens unheard, the next link finds it idle.
+    m.therapy = "idle";
+    before = t_->connects;
+    t_->drop();
+    ASSERT_TRUE(waitFor([&] { return t_->connects > before && r->lastRead().has_value(); }));
+    EXPECT_TRUE(r->lastRead()->ok) << r->lastRead()->error;
+    EXPECT_EQ(count("sd2cloud_get"), 1);
+    EXPECT_EQ(m.bundle_refusals, 0);
+    EXPECT_FALSE(r->readPending());
+    r->stop();
+}
+
+TEST_F(PrismaReader, ABundleRefusedInTherapyIsReadAtTheStopNotBefore) {
+    auto r = reader();
+    pairOk(*r);
+    auto& m = *t_->machine;
+    r->start();
+    ASSERT_TRUE(waitFor([&] { return connected(*r) && r->linkStatus().therapy == "idle"; }));
+    // Therapy started without the reader hearing it: the bundle is refused.
+    m.therapy = "therapy";
+    ASSERT_TRUE(r->requestRead("test"));
+    ASSERT_TRUE(waitFor([&] { return r->lastRead().has_value(); }));
+    EXPECT_FALSE(r->lastRead()->ok);
+    EXPECT_EQ(r->lastRead()->code, "in_therapy");
+    EXPECT_EQ(m.bundle_refusals, 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(count("sd2cloud_get"), 1);   // no asking again before the stop
+    m.push("therapy_set", "therapy");
+    ASSERT_TRUE(waitFor([&] { return r->linkStatus().therapy == "therapy"; }));
+    m.therapy = "idle";
+    m.push("therapy_set", "idle");
+    ASSERT_TRUE(waitFor([&] { return r->lastRead().has_value() && r->lastRead()->ok; }));
+    EXPECT_EQ(count("sd2cloud_get"), 2);
+    EXPECT_EQ(m.bundle_refusals, 1);
     r->stop();
 }
 

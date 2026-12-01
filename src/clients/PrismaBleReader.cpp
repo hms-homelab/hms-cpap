@@ -640,7 +640,10 @@ void PrismaBleReader::run() {
             s = link_.state;
         }
         if (s == LinkState::PairAgain) continue;
-        waitOrWake(s == LinkState::Away || s == LinkState::RadioOff ? t_.not_found_ms : t_.reconnect_ms);
+        const bool quick = quick_retry_;
+        quick_retry_ = false;
+        waitOrWake(!quick && (s == LinkState::Away || s == LinkState::RadioOff) ? t_.not_found_ms
+                                                                                 : t_.reconnect_ms);
     }
     live_->connected(false);
 }
@@ -685,10 +688,25 @@ void PrismaBleReader::linkOnce() {
     if (!c) {
         std::cerr << kTag << "could not connect: " << why << std::endl;
         health::model().deviceAway("prisma_ble", health_id);
+        // Amendment A: a machine in low power often gives a link without its
+        // characteristics, or none, before a full one: try again soon.
+        quick_retry_ = true;
         return setLink(LinkState::Away, err == ble::LinkError::Notify
                                              ? "the machine refused the subscription (" + why + ")"
                                              : "could not connect: " + why);
     }
+    // Amendment A: the first link to a machine in low power is often a weak
+    // one (20-byte writes) that drops within seconds, while a full one
+    // (125-byte writes) holds all night. A weak link is let go and made
+    // again, a few times; then whatever comes is taken.
+    if (const uint16_t mtu = c->link->mtu(); mtu > 0 && mtu < kFullLinkMtu && weak_links_ < kWeakLinksRefused) {
+        ++weak_links_;
+        c->close();
+        quick_retry_ = true;
+        std::cerr << kTag << "a weak link (ATT MTU " << mtu << "): making it again" << std::endl;
+        return setLink(LinkState::Away, "a weak link (ATT MTU " + std::to_string(mtu) + "); trying again");
+    }
+    weak_links_ = 0;
 
     // The machine opens; the bond known means no code, and the key it was
     // paired with is sent again.
@@ -765,14 +783,21 @@ void PrismaBleReader::linkOnce() {
             break;
         }
         for (const auto& m : c->s->takeMessages()) dispatch(*c, m, serial);
-        // D2: never while therapy runs. Amendment A: the stop asks by itself.
-        if ((read_requested_.load() || stop_pull_due_.load()) && therapy_ != prisma::Therapy::On)
+        // D2: never while therapy runs, nor while its state is not known: the
+        // machine refuses sd2cloud during therapy (nack, 2026-12-01).
+        // Amendment A: the stop asks by itself.
+        if ((read_requested_.load() || stop_pull_due_.load()) && therapy_ == prisma::Therapy::Idle)
             doRead(*c, serial);
         if (c->lost) break;
     }
     const bool lost = c->lost;
     const std::string err_text = c->error;
     c->close();
+    // Amendment A: the link went during therapy, so its stop will not be
+    // heard here. The bundle stays on the machine (read 10 min after a stop
+    // once): the next link that finds it idle reads it, never during therapy.
+    if (lost && therapy_ == prisma::Therapy::On) stop_pull_due_ = true;
+    if (lost) quick_retry_ = true;
     if (run_start_) closeRun(serial, run_last_ ? run_last_ : nowS(), "link_lost");
     therapy_ = prisma::Therapy::Unknown;
     live_->connected(false);
@@ -824,6 +849,7 @@ void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
         {"device_log_info_get", t_.answer_ms},
     };
     bool storage_failed = false;
+    bool refused_bundle = false;
     for (const auto& [name, ms] : reads) {
         if (c.lost || interrupted()) break;
         auto m = ask(c, name, ms, serial);
@@ -833,6 +859,12 @@ void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
         }
         if (m->name == "nack") {
             errors.push_back(std::string("the machine refused ") + name);
+            // It serves the bundle only when idle: a refusal means therapy
+            // runs after all, and the next stop reads it (no retry before).
+            if (std::string(name) == "sd2cloud_get") {
+                errors.back() += " (therapy running?); it is read again at the stop";
+                refused_bundle = true;
+            }
             continue;
         }
         if (!m->crc_ok) errors.push_back(std::string("a damaged frame in ") + m->name);
@@ -861,7 +893,11 @@ void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
         }
     }
     r.ok = errors.empty() && r.files == 4;
-    r.code = r.ok ? "ok" : c.lost ? "link_lost" : storage_failed ? "storage" : "protocol";
+    r.code = r.ok              ? "ok"
+             : c.lost          ? "link_lost"
+             : storage_failed  ? "storage"
+             : refused_bundle  ? "in_therapy"
+                               : "protocol";
     // The stop's read lost with its link: the next link (the machine woken)
     // does it, without anyone asking again.
     if (at_stop && c.lost && r.files == 0) stop_pull_due_ = true;

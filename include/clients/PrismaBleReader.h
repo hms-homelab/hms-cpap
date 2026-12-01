@@ -146,7 +146,7 @@ public:
 
     struct ReadResult {
         bool ok = false;
-        std::string code;     // ok, not_paired, protocol, storage, link_lost
+        std::string code;     // ok, not_paired, protocol, storage, link_lost, in_therapy (sd2cloud refused)
         std::string error;    // English detail
         long long at = 0;
         int files = 0;        // answers stored raw
@@ -235,6 +235,12 @@ private:
     /// once, on the same link; if that link is gone first, the next one does
     /// it. An event, never a timer.
     std::atomic<bool> stop_pull_due_{false};
+    /// Amendment A: a link that failed, was weak or dropped is made again
+    /// after reconnect_ms, not not_found_ms (the reader's thread only).
+    bool quick_retry_ = false;
+    int weak_links_ = 0;
+    static constexpr uint16_t kFullLinkMtu = 64;      // a full link had MTU 128, a weak one 23
+    static constexpr int kWeakLinksRefused = 5;       // then a weak link is taken as it is
     std::string read_why_;
 
     // The therapy run being recorded (the reader's thread only).
