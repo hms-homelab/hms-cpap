@@ -5,6 +5,21 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.5.4] - 2026-11-30
+
+### Fixed
+- **An AirCurve or AirSense day keeps only its active therapy's pressures**
+  (SDD-086 P3, P4). A ResMed STR lists every therapy profile's settings on
+  every day, and an AirSense 11's STR the ASV ones too, so an AirSense 11
+  AutoSet day could be read as ASV and keep bi-level pressures it never ran,
+  and an AirCurve night read over Bluetooth in ASV, ASVAuto, S/T or Timed kept
+  every profile's bi-level pressures beside its own. Each day's pressures now
+  come from the therapy it ran: on a card, its Mode read in the family the
+  machine's own identity names (an AutoSet or CPAP keeps none); through a
+  Mule & Miner, the therapy the machine's settings history names for that
+  day. The STR.edf itself is unchanged, so OSCAR reads it as before. With no
+  identity, a day is read as before.
+
 ## [7.5.3] - 2026-11-30
 
 ### Fixed
