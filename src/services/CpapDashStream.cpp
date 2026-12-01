@@ -304,6 +304,22 @@ bool isBmcExt(const std::string& ext) {
 
 }  // namespace
 
+/// ingest SDD-067 D6: Ds2Store's files of one machine, as written: PROP.TXT,
+/// P0/<8 hex>.B01|.B02, D/<x>.B03, E/<x>.B04.
+static bool isDs2BlePath(const std::vector<std::string>& segs) {
+    if (segs.size() == 1) return lower(segs[0]) == "prop.txt";
+    if (segs.size() != 2) return false;
+    const auto dir = lower(segs[0]);
+    const auto [stem, ext] = stemAndExt(segs[1]);
+    const auto e = lower(ext);
+    if (dir == "p0")
+        return (e == "b01" || e == "b02") && stem.size() == 8 &&
+               std::all_of(stem.begin(), stem.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+    if (dir == "d") return e == "b03" && !stem.empty();
+    if (dir == "e") return e == "b04" && !stem.empty();
+    return false;
+}
+
 bool isCardPath(const std::string& rel, const CardLayout& layout) {
     const auto segs = visibleSegments(rel);
     if (!segs) return false;
@@ -328,12 +344,16 @@ bool isCardPath(const std::string& rel, const CardLayout& layout) {
             const auto [stem, ext] = stemAndExt((*segs)[0]);
             return lower(stem) == lower(layout.bmc_stem) && isBmcExt(ext);
         }
+        case CardKind::Ds2Ble:
+            return isDs2BlePath(*segs);
     }
     return false;
 }
 
 bool isCardPath(const std::string& rel) {
-    if (isCardPath(rel, {CardKind::ResMed, ""}) || isCardPath(rel, {CardKind::Philips, ""})) return true;
+    if (isCardPath(rel, {CardKind::ResMed, ""}) || isCardPath(rel, {CardKind::Philips, ""}) ||
+        isCardPath(rel, {CardKind::Ds2Ble, ""}))
+        return true;
     const auto segs = visibleSegments(rel);
     if (!segs || segs->size() != 1) return false;
     const auto [stem, ext] = stemAndExt((*segs)[0]);
@@ -369,6 +389,9 @@ CardLayout cardLayoutOf(const std::string& root, const std::string& format) {
             break;
         }
     const auto f = lower(format);
+    // ingest SDD-067 D6: a DreamStation 2 Bluetooth root is listed as one;
+    // its folder holds no card to tell it by.
+    if (f == kFormatDs2Ble) return {CardKind::Ds2Ble, ""};
     if (f == "resmed" && resmed) return {CardKind::ResMed, ""};
     if (f == "philips" && philips) return {CardKind::Philips, ""};
     if (f == "bmc" && !bmc_stem.empty()) return {CardKind::Bmc, bmc_stem};
@@ -404,6 +427,13 @@ std::optional<CardHeaders> cardHeadersFor(const std::string& rel) {
         h.rel_dir += segs[i];
     }
     return h;
+}
+
+std::optional<CardHeaders> cardHeadersFor(const std::string& rel, const CardLayout& layout,
+                                          const std::string& machine) {
+    if (layout.kind != CardKind::Ds2Ble) return cardHeadersFor(rel);
+    if (machine.empty() || rel.empty()) return std::nullopt;
+    return cardHeadersFor("DS2/" + machine + "/" + rel);
 }
 
 std::string binaryHeader(uint32_t req_id, uint32_t seq, bool last, uint16_t kind) {
@@ -849,6 +879,22 @@ std::vector<CpapDashStreamer::Root> CpapDashStreamer::discoverRoots(
             const bool as11 = std::string(sub) == "as11";
             out.push_back({root, as11 ? name : "", as11 ? card_feed::kSourceBleAs11 : card_feed::kSourceCard,
                            as11 ? "resmed" : ""});
+        }
+    }
+    // ingest SDD-067 D6: ds2/<serial>, a DreamStation 2 read over Bluetooth
+    // (this install's own reader, or a local Mule & Miner): the folder is the
+    // machine, its files the plaintext records, sent under DS2/<serial>/.
+    {
+        const fs::path base = fs::path(data_dir) / "ds2";
+        if (fs::is_directory(base, ec)) {
+            for (const auto& e : fs::directory_iterator(base, ec)) {
+                if (!e.is_directory(ec)) continue;
+                const std::string name = e.path().filename().string();
+                if (name.empty() || name[0] == '.') continue;
+                const std::string root = e.path().string();
+                if (!seen.insert(root).second) continue;
+                out.push_back({root, name, card_feed::kSourceBleDs2, cdstream::kFormatDs2Ble});
+            }
         }
     }
     // SDD-079 D5: the oximetry outbox, after every card root.
@@ -1373,9 +1419,12 @@ void CpapDashStreamer::scanRoot(const Work& w) {
                 std::string top = rel;
                 for (auto& c : top) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
                 // SDD-080: a DreamStation 2's is P-SERIES (platform SDD-061 D10).
-                const bool card_folder = layout.kind == cdstream::CardKind::ResMed
-                                             ? (top == "DATALOG" || top == "SETTINGS")
-                                             : layout.kind == cdstream::CardKind::Philips && top == "P-SERIES";
+                const bool card_folder =
+                    layout.kind == cdstream::CardKind::ResMed
+                        ? (top == "DATALOG" || top == "SETTINGS")
+                    : layout.kind == cdstream::CardKind::Ds2Ble   // ingest SDD-067 D6
+                        ? (top == "P0" || top == "D" || top == "E")
+                        : layout.kind == cdstream::CardKind::Philips && top == "P-SERIES";
                 if (!card_folder) it.disable_recursion_pending();
             }
             continue;
@@ -1413,7 +1462,8 @@ CpapDashStreamer::SendResult CpapDashStreamer::sendFile(CpapDashLink& link, cons
         t = timing_;
     }
     // 7.1.2: a file of the card this root holds, or nothing is read of it.
-    if (!cdstream::isCardPath(w.rel, layoutFor(w.root))) return SendResult::Done;
+    const auto layout = layoutFor(w.root);
+    if (!cdstream::isCardPath(w.rel, layout)) return SendResult::Done;
     const fs::path p = fs::path(w.root) / w.rel;
     std::error_code ec;
     Stamp stamp;
@@ -1427,7 +1477,7 @@ CpapDashStreamer::SendResult CpapDashStreamer::sendFile(CpapDashLink& link, cons
             std::cerr << kTag << w.root << " names no machine serial yet; its files wait" << std::endl;
         return SendResult::Done;
     }
-    const auto headers = cdstream::cardHeadersFor(w.rel);
+    const auto headers = cdstream::cardHeadersFor(w.rel, layout, machine);
     if (!headers) return SendResult::Done;
     const std::string source = sourceFor(w.root, w.source);
 
@@ -1585,7 +1635,8 @@ CpapDashStreamer::NotesResult CpapDashStreamer::sendSourceNotes(CpapDashLink& li
         // A row that already says its source, or one acked at 0 (a note at
         // offset 0 would make ingest discard the file: SDD-061 D2), needs none.
         if (!row.source.empty() || row.acked_to <= 0) continue;
-        const auto headers = cdstream::cardHeadersFor(row.path);
+        const auto headers = cdstream::cardHeadersFor(row.path, layoutFor(root),
+                                                      row.machine.empty() ? machine : row.machine);
         if (!headers) continue;
         const uint32_t req_id = nextReq();
         if (!link.sendText(cdstream::sourceNoteFrame(req_id, *headers,

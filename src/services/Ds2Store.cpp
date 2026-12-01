@@ -1,5 +1,7 @@
 #include "services/Ds2Store.h"
 
+#include "services/CardFileFeed.h"   // ingest SDD-067 D6: what is read here goes to CpapDash
+
 #include <json/json.h>
 
 #include <algorithm>
@@ -167,8 +169,12 @@ bool Ds2Store::writeAtomic(const std::string& path, const std::vector<uint8_t>& 
 bool Ds2Store::writeIdentity(const ds2::Identity& id) const {
     if (id.serial.empty()) return false;
     const std::string text = "SN=" + id.serial + "\r\nMN=" + id.model + "\r\nSV=" + id.firmware + "\r\n";
-    return writeAtomic((fs::path(machineDir(id.serial)) / "PROP.TXT").string(),
-                       std::vector<uint8_t>(text.begin(), text.end()), false);
+    if (!writeAtomic((fs::path(machineDir(id.serial)) / "PROP.TXT").string(),
+                     std::vector<uint8_t>(text.begin(), text.end()), false))
+        return false;
+    // ingest SDD-067 D6: "Sends to: CpapDash" sends it (nothing without a sink).
+    card_feed::fileWritten(machineDir(id.serial), "PROP.TXT", id.serial, card_feed::kSourceBleDs2);
+    return true;
 }
 
 std::string Ds2Store::recordPath(const ds2::Record& r) {
@@ -188,6 +194,9 @@ std::string Ds2Store::writeRecord(const std::string& serial, const ds2::Record& 
     if (rel.empty()) return "";
     const fs::path full = fs::path(machineDir(serial)) / rel;
     if (!writeAtomic(full.string(), r.body, false)) return "";
+    // ingest SDD-067 D6: "Sends to: CpapDash" sends the record as it is
+    // (nothing without a sink).
+    card_feed::fileWritten(machineDir(serial), rel, serial, card_feed::kSourceBleDs2);
     return (fs::path("ds2") / safeSerial(serial) / rel).generic_string();
 }
 

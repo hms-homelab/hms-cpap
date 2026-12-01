@@ -113,6 +113,11 @@ enum class CardKind {
     ResMed,    ///< STR.edf, Identification.*, journal.jnl, SETTINGS/, DATALOG/<YYYYMMDD>/
     Philips,   ///< P-SERIES/<machine>/..., nothing at the root
     Bmc,       ///< a Luna's <stem>.NNN, .evt, .idx, .log, .usr at the root, one stem
+    /// ingest SDD-067 D6: a DreamStation 2 read over Bluetooth (Ds2Store's
+    /// <data_dir>/ds2/<serial>): PROP.TXT, P0/<8 hex>.B01|.B02, D/<x>.B03,
+    /// E/<x>.B04, the records as they came. Sent under DS2/<serial>/, never
+    /// P-SERIES/ (a card the machine wrote).
+    Ds2Ble,
 };
 struct CardLayout {
     CardKind    kind = CardKind::ResMed;
@@ -148,6 +153,16 @@ struct CardHeaders {
     std::string filename;
 };
 std::optional<CardHeaders> cardHeadersFor(const std::string& rel);
+
+/// The upload fields for a file of a root holding [layout]'s card: as above,
+/// except a DreamStation 2 Bluetooth root's [rel] goes under
+/// DS2/<machine>/ (ingest SDD-067 D6): P0/0000077E.B01 -> date_folder "P0",
+/// rel_dir "DS2\<machine>\P0".
+std::optional<CardHeaders> cardHeadersFor(const std::string& rel, const CardLayout& layout,
+                                          const std::string& machine);
+
+/// The configured format a DreamStation 2 Bluetooth root is listed with.
+inline constexpr const char* kFormatDs2Ble = "ds2ble";
 
 /// The 12-byte little-endian header of a binary frame: req_id u32, seq u32,
 /// flags u16 (bit 0 = last), kind u16.
