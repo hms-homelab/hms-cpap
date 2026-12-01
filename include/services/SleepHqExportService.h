@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -97,15 +98,17 @@ public:
     bool exportFolder(const std::string& date_folder,
                       const std::string& datalog_dir, const std::string& root_dir);
 
-    /// Parser SDD-015 (W10): a prisma night read only over Bluetooth, written as
-    /// the card files a prisma SMART max writes, under `tree_root` (the
-    /// archive folder's prisma/). The night's files keep their card path as
-    /// the import path; config.pscfg, statistic.psstat and any
-    /// Upload_*.pscloud go at the import root. Empty when the night has no run
-    /// files. `serial_folder` is the 10-digit folder, `day` YYYYMMDD.
-    static std::vector<ExportFile> collectPrismaTreeFiles(const std::string& tree_root,
-                                                          const std::string& serial_folder,
-                                                          const std::string& day);
+    /// What happened to a night's export, newest per date folder (YYYYMMDD):
+    /// "exported", "failed" or "skipped", with the reason. In memory, like the
+    /// rest of the export state; every outcome is also logged.
+    struct Outcome {
+        std::string status;
+        std::string reason;
+        std::chrono::system_clock::time_point at{};
+    };
+    std::optional<Outcome> outcome(const std::string& date_folder);
+    /// A night that is not sent, and why (logged, kept as its outcome).
+    void recordSkipped(const std::string& date_folder, const std::string& reason);
 
     /// Uploads that night as one import, once per distinct content (an
     /// unchanged tree is not sent twice). Off when SleepHQ or auto export on
@@ -184,6 +187,9 @@ private:
     std::map<std::string, std::map<std::string, std::uintmax_t>> exported_;
     bool export_in_flight_ = false;  // guarded by mu_
     std::function<bool(const std::string&)> export_hook_;  // tests only
+    std::map<std::string, Outcome> outcomes_;              // guarded by mu_
+    void recordOutcome(const std::string& date_folder, const std::string& status,
+                       const std::string& reason);
 };
 
 } // namespace hms_cpap

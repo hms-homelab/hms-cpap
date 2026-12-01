@@ -66,6 +66,20 @@ protected:
     std::chrono::steady_clock::time_point base_;
 };
 
+// Parser SDD-015: a card night is still exported, and its outcome says so;
+// only a Bluetooth-only prisma night is skipped (test_PrismaCardTree).
+TEST_F(SleepHqExportServiceTest, ACardNightIsExportedAndRecordedSo) {
+    writeFile("A_BRP.edf", 100);
+    svc().markDirty(kFolder);
+    svc().sweep(at(0));
+    svc().sweep(at(11));
+    ASSERT_EQ(exports_.size(), 1u);
+    const auto o = svc().outcome(kFolder);
+    ASSERT_TRUE(o);
+    EXPECT_EQ(o->status, "exported");
+    EXPECT_TRUE(o->reason.empty());
+}
+
 TEST_F(SleepHqExportServiceTest, HoldsUntilQuietWindowElapses) {
     writeFile("A_BRP.edf", 100);
     svc().markDirty(kFolder);

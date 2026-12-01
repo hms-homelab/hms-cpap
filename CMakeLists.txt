@@ -249,9 +249,10 @@ else()
         # pin is something ONLY CI can catch. That is exactly how the v4.9.9
         # release build failed: the pin was left on v2026.1.3 while the code
         # had moved on to a field that tag did not have.
-        # f8e8ccb (branch prisma-writer, unreleased; repin to the release tag
+        # bfcdeb3 (branch prisma-writer, unreleased; repin to the release tag
         # when it ships): SDD-015 PrismaCardWriter, a Bluetooth-only prisma
-        # night written as the card tree OSCAR and SleepHQ read; 1231 named
+        # night written as the card tree OSCAR reads (pressure only, no
+        # .pscloud; SleepHQ skips it); 1231 named
         # therapy end; more RespEventIDs kept in no index.
         # v12.7.0 (SDD-086 P1, P2): v12.6.0's AirSense 11 Summary fields 26/27,
         # so an STR built from Bluetooth carries Ti and IERatio; v12.7.0's
@@ -263,7 +264,7 @@ else()
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        f8e8ccb1c1dc386d48f94cdeeeb5e70e7f6d1645
+        GIT_TAG        bfcdeb3624bd03aa53582bead24845c792f4d849
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)

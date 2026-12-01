@@ -8,6 +8,7 @@
 #include "utils/MachineClocks.h"
 #include "utils/MachineIdentity.h"
 #include "services/SleepHqExportService.h"
+#include "services/PrismaCardTree.h"
 #include "services/CpapCard.h"
 #include "services/DeviceDiscoveryService.h"
 #include "services/SetupService.h"
@@ -2420,6 +2421,17 @@ void CpapController::sleephqExport(const drogon::HttpRequestPtr&,
     for (char c : date) if (c != '-') folder += c;   // accept YYYYMMDD or YYYY-MM-DD
     if (folder.size() != 8) {
         cb(jsonError("Invalid date (expected YYYYMMDD)", drogon::k400BadRequest));
+        return;
+    }
+    // Parser SDD-015: a Bluetooth-only prisma night is for OSCAR only;
+    // SleepHQ needs the card. Said at once, not queued.
+    if (prisma_tree::bluetoothOnlyNight(ConfigManager::get("CPAP_ARCHIVE_DIR", ""), folder)) {
+        SleepHqExportService::getInstance().recordSkipped(folder, prisma_tree::kSleepHqSkipReason);
+        Json::Value skipped;
+        skipped["status"] = "skipped";
+        skipped["date"] = folder;
+        skipped["reason"] = prisma_tree::kSleepHqSkipReason;
+        cb(jsonResp(skipped));
         return;
     }
     SleepHqExportService::getInstance().exportDateAsync(folder);

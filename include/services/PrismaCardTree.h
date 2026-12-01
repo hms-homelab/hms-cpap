@@ -28,7 +28,19 @@ namespace hms_cpap::prisma_tree {
  * Root: <archive_dir>/prisma/, a machine root of its own (as Philips and BMC
  * cards get one under the archive folder), holding config.pscfg,
  * statistic.psstat and <10-digit serial>/<YYYYMMDD>/9000/.
+ *
+ * For OSCAR only. SleepHQ refused every Bluetooth-written variant (Albin,
+ * 2026-12-01): a night whose only source is this writer is never sent to
+ * SleepHQ; the skip is recorded with kSleepHqSkipReason. Card nights go to
+ * SleepHQ as before.
  */
+
+inline constexpr const char* kSleepHqSkipReason = "Bluetooth-only night: SleepHQ needs the card";
+
+/// The archive's date folder (YYYYMMDD) holds only a Bluetooth-written prisma
+/// night: written runs under <archive_dir>/prisma/<serial>/<date>/9xxx, no
+/// card run of a prisma there, and no ResMed DATALOG/<date> files.
+bool bluetoothOnlyNight(const std::string& archive_dir, const std::string& date_folder);
 
 /// The archive folder's prisma root ("" when no archive folder is set).
 std::string treeRoot(const std::string& archive_dir);

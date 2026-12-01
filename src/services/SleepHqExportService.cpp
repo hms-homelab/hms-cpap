@@ -1,5 +1,6 @@
 #include "services/SleepHqExportService.h"
 #include "services/SleepHqClient.h"
+#include "services/PrismaCardTree.h"
 #include "utils/AppConfig.h"
 #include "utils/ConfigManager.h"
 #include "utils/CardResidue.h"
@@ -155,6 +156,9 @@ void SleepHqExportService::finishExport(
     std::map<std::string, std::uintmax_t> pre_snapshot,
     std::chrono::steady_clock::time_point now) {
     std::string archive_base = ConfigManager::get("CPAP_ARCHIVE_DIR", "");
+    // A Bluetooth-only night keeps its skip and reason; every other night its result.
+    if (!prisma_tree::bluetoothOnlyNight(archive_base, folder))
+        recordOutcome(folder, ok ? "exported" : "failed", "");
     auto current = scanFolder(archive_base, folder);
 
     std::lock_guard<std::mutex> lock(mu_);
@@ -206,6 +210,8 @@ void SleepHqExportService::resetForTest() {
     dirty_.clear();
     export_in_flight_ = false;
     export_hook_ = nullptr;
+    outcomes_.clear();
+    exported_.clear();
 }
 
 bool SleepHqExportService::isDirtyForTest(const std::string& date_folder) {
@@ -221,6 +227,12 @@ void SleepHqExportService::exportDateAsync(const std::string& date_folder) {
 
 bool SleepHqExportService::exportDate(const std::string& date_folder) {
     std::string archive_base = ConfigManager::get("CPAP_ARCHIVE_DIR", "");
+    // Parser SDD-015: SleepHQ refuses a night written from Bluetooth. Not a
+    // failure (no retry): the night is skipped and says why.
+    if (prisma_tree::bluetoothOnlyNight(archive_base, date_folder)) {
+        recordSkipped(date_folder, prisma_tree::kSleepHqSkipReason);
+        return true;
+    }
     if (archive_base.empty()) {
         std::cerr << "[sleephq] CPAP_ARCHIVE_DIR not set; cannot export " << date_folder << std::endl;
         return false;
@@ -559,77 +571,24 @@ bool SleepHqExportService::exportFolder(const std::string& date_folder,
     return true;
 }
 
-// ── parser SDD-015: a Bluetooth prisma night's card files ──────────────────
+// ── outcomes ───────────────────────────────────────────────────────────────
 
-std::vector<SleepHqExportService::ExportFile> SleepHqExportService::collectPrismaTreeFiles(
-    const std::string& tree_root, const std::string& serial_folder, const std::string& day) {
-    namespace fs = std::filesystem;
-    std::vector<ExportFile> out;
-    if (tree_root.empty() || serial_folder.empty() || day.empty()) return out;
-    std::error_code ec;
-    const fs::path night = fs::path(tree_root) / serial_folder / day;
-    if (!fs::is_directory(night, ec)) return out;
-    std::vector<ExportFile> runs;
-    for (const auto& e : fs::recursive_directory_iterator(night, ec)) {
-        if (!e.is_regular_file(ec)) continue;
-        const fs::path rel = fs::relative(e.path(), tree_root, ec);
-        runs.push_back({e.path().filename().string(), rel.parent_path().generic_string(), e.path().string()});
-    }
-    if (runs.empty()) return out;
-    std::sort(runs.begin(), runs.end(), [](const ExportFile& a, const ExportFile& b) {
-        return a.import_path + "/" + a.name < b.import_path + "/" + b.name;
-    });
-    for (const auto& e : fs::directory_iterator(tree_root, ec)) {
-        if (!e.is_regular_file(ec)) continue;
-        const std::string n = e.path().filename().string();
-        const bool pscloud = n.rfind("Upload_", 0) == 0 && e.path().extension() == ".pscloud";
-        if (n == "config.pscfg" || n == "statistic.psstat" || pscloud)
-            out.push_back({n, "", e.path().string()});
-    }
-    std::sort(out.begin(), out.end(), [](const ExportFile& a, const ExportFile& b) { return a.name < b.name; });
-    out.insert(out.end(), runs.begin(), runs.end());
-    return out;
+void SleepHqExportService::recordOutcome(const std::string& date_folder, const std::string& status,
+                                         const std::string& reason) {
+    std::lock_guard<std::mutex> lk(mu_);
+    outcomes_[date_folder] = Outcome{status, reason, std::chrono::system_clock::now()};
 }
 
-bool SleepHqExportService::exportPrismaTree(const std::string& tree_root, const std::string& serial_folder,
-                                            const std::string& day) {
-    namespace fs = std::filesystem;
-    if (!sleephqReady(config_) || !config_->sleephq.auto_on_session) return true;
-    const auto files = collectPrismaTreeFiles(tree_root, serial_folder, day);
-    if (files.empty()) return false;
-    std::map<std::string, std::uintmax_t> snap;
-    std::error_code ec;
-    for (const auto& f : files) snap[f.import_path + "/" + f.name] = fs::file_size(f.local_path, ec);
-    const std::string key = "prisma:" + serial_folder + "/" + day;
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        auto it = exported_.find(key);
-        if (it != exported_.end() && it->second == snap) return true;
-    }
-    if (export_hook_) {
-        const bool ok = export_hook_(key);
-        if (ok) { std::lock_guard<std::mutex> lk(mu_); exported_[key] = snap; }
-        return ok;
-    }
-    SleepHqClient client(config_->sleephq.client_id, config_->sleephq.client_secret);
-    std::string err;
-    if (!client.connect(err)) { std::cerr << "[sleephq] connect failed: " << err << std::endl; return false; }
-    const std::string import_id = client.createImport(err);
-    if (import_id.empty()) { std::cerr << "[sleephq] createImport failed: " << err << std::endl; return false; }
-    for (const auto& f : files) {
-        if (!client.uploadFile(import_id, f.name, f.import_path, f.local_path, err)) {
-            std::cerr << "[sleephq] " << err << std::endl;
-            return false;
-        }
-    }
-    if (!client.processFiles(import_id, err)) { std::cerr << "[sleephq] " << err << std::endl; return false; }
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        exported_[key] = snap;
-    }
-    std::cout << "[sleephq] exported the Bluetooth prisma night " << day << ": " << files.size()
-              << " files (import " << import_id << ")" << std::endl;
-    return true;
+std::optional<SleepHqExportService::Outcome> SleepHqExportService::outcome(const std::string& date_folder) {
+    std::lock_guard<std::mutex> lk(mu_);
+    auto it = outcomes_.find(date_folder);
+    if (it == outcomes_.end()) return std::nullopt;
+    return it->second;
+}
+
+void SleepHqExportService::recordSkipped(const std::string& date_folder, const std::string& reason) {
+    recordOutcome(date_folder, "skipped", reason);
+    std::cout << "[sleephq] " << date_folder << " not sent: " << reason << std::endl;
 }
 
 } // namespace hms_cpap

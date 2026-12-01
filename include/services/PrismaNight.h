@@ -23,7 +23,7 @@ namespace hms_cpap::prisma_night {
  *
  * No AHI, no events, no waveforms: the card stays the full source. The night
  * is labelled summary_only and kept beside the raw values. Parser SDD-015
- * (W10) writes the same runs as reduced card files for OSCAR and SleepHQ
+ * (W10) writes the same runs as reduced card files for OSCAR (not SleepHQ)
  * (services/PrismaCardTree.h). Pure: runs in, JSON out.
  */
 

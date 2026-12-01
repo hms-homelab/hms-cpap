@@ -139,14 +139,14 @@ cpapdash::parser::PrismaBleNight nightFrom(const PrismaStore& store, const std::
     if (!shift && why) *why = "no base_datetime read: the host's clock stands in for the machine's";
     const int64_t s = shift.value_or(fallback_shift_ms);
 
-    n.bundle = bundleFor(store, serial, sleep_day);
-    if (!n.bundle.empty()) {
-        n.configuration = member(n.bundle, "configuration");
-        n.statistics = member(n.bundle, "statistics");
+    // The bundle's configuration and statistics strings, byte for byte; the
+    // bundle itself is never written (parser SDD-015 §12: no .pscloud).
+    const std::string bundle = bundleFor(store, serial, sleep_day);
+    if (!bundle.empty()) {
+        n.configuration = member(bundle, "configuration");
+        n.statistics = member(bundle, "statistics");
     }
     if (n.configuration.empty()) n.configuration = newestConfiguration(store, serial);
-    // W5: no Upload_<serial>.pscloud until the bundle is shown equal to the card's.
-    n.bundle_matches_card = false;
 
     for (const auto& r : store.runs(serial, sleep_day)) {
         cpapdash::parser::PrismaBleRun run;
@@ -189,6 +189,28 @@ bool cardNightExists(const std::vector<std::string>& roots, const std::string& s
         }
     }
     return false;
+}
+
+bool bluetoothOnlyNight(const std::string& archive_dir, const std::string& date_folder) {
+    if (archive_dir.empty() || date_folder.size() != 8) return false;
+    std::error_code ec;
+    const fs::path datalog = fs::path(archive_dir) / "DATALOG" / date_folder;
+    if (fs::is_directory(datalog, ec) && !fs::is_empty(datalog, ec)) return false;
+    const fs::path root = fs::path(treeRoot(archive_dir));
+    if (!fs::is_directory(root, ec)) return false;
+    bool written = false;
+    for (const auto& machine : fs::directory_iterator(root, ec)) {
+        if (!machine.is_directory(ec)) continue;
+        const fs::path night = machine.path() / date_folder;
+        if (!fs::is_directory(night, ec)) continue;
+        for (const auto& run : fs::directory_iterator(night, ec)) {
+            const std::string n = run.path().filename().string();
+            if (!run.is_directory(ec) || n.empty()) continue;
+            if (n[0] != '9') return false;   // a card's run: not Bluetooth-only
+            written = true;
+        }
+    }
+    return written;
 }
 
 const char* outcomeName(Outcome o) {

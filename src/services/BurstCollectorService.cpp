@@ -950,14 +950,14 @@ void BurstCollectorService::writePrismaTrees() {
         }
         std::cout << "prisma files: the Bluetooth night " << day << " written to " << r.night_dir << " ("
                   << r.files.size() << " files)" << std::endl;
-        std::string compact_day;
-        for (char c : day)
-            if (c != '-') compact_day.push_back(c);
-        // The bundle (statistic.psstat) is what SleepHQ reads a day from: send
-        // once it is there, not at every run.
-        if (std::find(r.files.begin(), r.files.end(), "statistic.psstat") != r.files.end())
-            SleepHqExportService::getInstance().exportPrismaTree(
-                root, cpapdash::parser::PrismaCardWriter::serialFolder(serial), compact_day);
+        // For OSCAR only: SleepHQ refuses a Bluetooth-written night (parser
+        // SDD-015, Albin 2026-12-01). Recorded as skipped, never sent.
+        if (app_config_->sleephq.enabled) {
+            std::string compact_day;
+            for (char c : day)
+                if (c != '-') compact_day.push_back(c);
+            SleepHqExportService::getInstance().recordSkipped(compact_day, prisma_tree::kSleepHqSkipReason);
+        }
     }
 }
 

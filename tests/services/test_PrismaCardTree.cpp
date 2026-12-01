@@ -233,17 +233,53 @@ TEST_F(PrismaCardTreeTest, NoArchiveFolderNoFiles) {
     EXPECT_EQ(prisma_tree::treeRoot(""), "");
 }
 
-TEST_F(PrismaCardTreeTest, SleepHqGetsTheRootFilesAndTheNightAtTheirCardPaths) {
+TEST_F(PrismaCardTreeTest, ABluetoothOnlyNightIsWrittenForOscarAndSkippedBySleepHq) {
     night(30);
+    const std::string archive = (dir_ / "archive").string();
     ASSERT_EQ(prisma_tree::writeNight(*store_, kSerial, day_, root_, false, false, 0).outcome,
               prisma_tree::Outcome::Written);
-    const auto files = SleepHqExportService::collectPrismaTreeFiles(root_, "0000000001", compact_);
-    ASSERT_EQ(files.size(), 4u);
-    EXPECT_EQ(files[0].name, "config.pscfg");
-    EXPECT_EQ(files[0].import_path, "");
-    EXPECT_EQ(files[1].name, "statistic.psstat");
-    EXPECT_EQ(files[2].import_path, "0000000001/" + compact_ + "/9000");
-    EXPECT_EQ(files[2].name, "event_900.xml");
-    EXPECT_EQ(files[3].name, "signal_900.wmedf");
-    EXPECT_TRUE(SleepHqExportService::collectPrismaTreeFiles(root_, "0000000001", "20000101").empty());
+    // The OSCAR tree is there, and no .pscloud (parser SDD-015 §12).
+    EXPECT_TRUE(fs::exists(fs::path(nightDir()) / "9000" / "signal_900.wmedf"));
+    EXPECT_FALSE(fs::exists(fs::path(root_) / "Upload_1.pscloud"));
+    EXPECT_TRUE(prisma_tree::bluetoothOnlyNight(archive, compact_));
+
+    // SleepHQ: skipped with its reason, never sent, not a failure (no retry).
+    ::setenv("CPAP_ARCHIVE_DIR", archive.c_str(), 1);
+    auto& shq = SleepHqExportService::getInstance();
+    shq.resetForTest();
+    EXPECT_TRUE(shq.exportDate(compact_));
+    const auto o = shq.outcome(compact_);
+    ASSERT_TRUE(o);
+    EXPECT_EQ(o->status, "skipped");
+    EXPECT_EQ(o->reason, "Bluetooth-only night: SleepHQ needs the card");
+    ::unsetenv("CPAP_ARCHIVE_DIR");
+    shq.resetForTest();
+}
+
+TEST_F(PrismaCardTreeTest, ACardNightStillGoesToSleepHq) {
+    night(30);
+    const std::string archive = (dir_ / "archive").string();
+    ASSERT_EQ(prisma_tree::writeNight(*store_, kSerial, day_, root_, false, false, 0).outcome,
+              prisma_tree::Outcome::Written);
+    // The prisma card's own run beside it: not Bluetooth-only any more.
+    const fs::path card = fs::path(nightDir()) / "0002";
+    fs::create_directories(card);
+    std::ofstream(card / "signal_008.wmedf") << "card";
+    EXPECT_FALSE(prisma_tree::bluetoothOnlyNight(archive, compact_));
+    fs::remove_all(card);
+    // A ResMed card night in DATALOG/ of the same date: also a card night.
+    const fs::path datalog = dir_ / "archive" / "DATALOG" / compact_;
+    fs::create_directories(datalog);
+    std::ofstream(datalog / "20300114_230000_BRP.edf") << "x";
+    EXPECT_FALSE(prisma_tree::bluetoothOnlyNight(archive, compact_));
+    const auto files =
+        SleepHqExportService::collectExportFiles(compact_, datalog.string(), archive);
+    ASSERT_FALSE(files.empty());
+    EXPECT_EQ(files[0].import_path, "DATALOG/" + compact_);
+
+}
+
+TEST_F(PrismaCardTreeTest, NoWrittenNightIsNotBluetoothOnly) {
+    EXPECT_FALSE(prisma_tree::bluetoothOnlyNight((dir_ / "archive").string(), compact_));
+    EXPECT_FALSE(prisma_tree::bluetoothOnlyNight("", compact_));
 }
