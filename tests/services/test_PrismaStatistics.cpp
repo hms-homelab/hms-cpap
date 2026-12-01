@@ -73,8 +73,10 @@ TEST(PrismaStatistics, TheBundleDecodesWithItsPaddingAndProvisionalNames) {
     const auto j = prisma_stats::toJson(d);
     EXPECT_TRUE(j["provisional"].asBool());
     EXPECT_EQ(j["therapy_minutes"].asInt(), 25);
-    EXPECT_EQ(j["event_counts"]["f17_rera_or_hypopnea"].asInt(), 2);
-    EXPECT_EQ(j["event_counts"]["f18_rera_or_hypopnea"].asInt(), 1);
+    EXPECT_EQ(j["event_counts"]["f18_rera"].asInt(), 1);
+    EXPECT_EQ(j["event_counts"]["f17_unresolved"].asInt(), 2);
+    EXPECT_EQ(j["event_counts"]["f20_unresolved"].asInt(), 3);
+    EXPECT_EQ(j["event_counts"]["f16_id1008_candidate"].asInt(), 0);
     EXPECT_EQ(j["raw"]["50"].asInt(), 30);
     EXPECT_FALSE(j.isMember("ahi"));
 }

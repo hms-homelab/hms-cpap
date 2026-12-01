@@ -117,19 +117,22 @@ std::optional<Bundle> decode(const std::string& payload) {
 Json::Value toJson(const Day& d) {
     Json::Value o(Json::objectValue);
     o["provisional"] = true;
-    o["mapping"] = "SDD-085 amendment A, one night; unproven";
+    o["mapping"] = "SDD-085 amendment A, from night 20261130";
     o["start_wall"] = static_cast<Json::Int64>(d.start_wall);
     o["therapy_minutes"] = opt(d.therapy_minutes);   // field 6 / 47
     o["powered_minutes"] = opt(d.powered_minutes);   // field 50
-    // 17 and 18: one RERA and one hypopnea that night, which is which unproven
-    // (the order they counted in leans 17 = hypopnea, 18 = RERA).
+    // Night 20261130, card beside Bluetooth: 18 = the card's RERA count (10 = 10
+    // for the whole night, and it was the field that counted the 3:00 RERA by
+    // the 03:32 pull). 16 = 6 = the card's unnamed RespEventID 1008 count. 17
+    // (1, card hypopneas 3), 19 (27, no card counterpart) and 20 (0) unresolved.
     Json::Value ev(Json::objectValue);
-    ev["f17_rera_or_hypopnea"] = opt(d.f17);
-    ev["f18_rera_or_hypopnea"] = opt(d.f18);
-    ev["f16_apnea_candidate"] = opt(d.f16);
-    ev["f19_apnea_candidate"] = opt(d.f19);
-    ev["f20_apnea_candidate"] = opt(d.f20);
+    ev["f18_rera"] = opt(d.f18);
+    ev["f16_id1008_candidate"] = opt(d.f16);
+    ev["f17_unresolved"] = opt(d.f17);
+    ev["f19_unresolved"] = opt(d.f19);
+    ev["f20_unresolved"] = opt(d.f20);
     o["event_counts"] = ev;
+    o["matched"] = "therapy_minutes and f18_rera matched the card on night 20261130; the rest unproven";
     // Seconds per bin: bin 0 grew by 84 over 1.5 minutes at the minimum pressure.
     o["pressure_histogram_seconds_f10"] = bins(d.histogram_10);
     o["histogram_f21"] = bins(d.histogram_21);
