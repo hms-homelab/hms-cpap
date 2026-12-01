@@ -5,6 +5,21 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.5.3] - 2026-11-30
+
+### Fixed
+- **An STR.edf built from an AirSense 11's Bluetooth carries Ti and I:E
+  ratio** (SDD-086 P1). The parser is pinned to 12.7.0, which reads the
+  Summary's Ti and I:E ratio, so a day hms-cpap writes into the STR.edf of a
+  machine read over Bluetooth (directly or through a Mule & Miner) has
+  `Ti.50/95/Max` and `IERatio.50/95/Max` where the machine's STR layout has
+  those signals, instead of -1, and OSCAR and a SleepHQ export show them. Days
+  already written stay as they are.
+- **A Löwenstein prisma night keeps every event the machine wrote** (SDD-086
+  P2). RespEventIDs 330, 1230, 1240 and 1241, whose meaning is not known, were
+  dropped; they are now stored with the night as "Other", with the id in the
+  event's details, and never count toward the AHI or any other index.
+
 ## [7.5.2] - 2026-11-30
 
 ### Fixed
