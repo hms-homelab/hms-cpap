@@ -169,6 +169,10 @@ TEST_F(PrismaCardTreeTest, TheBluetoothNightIsWrittenAndReadsBack) {
     EXPECT_EQ(s->duration_seconds.value_or(0), 150);
     ASSERT_FALSE(s->breathing_summary.empty());
     EXPECT_NEAR(s->breathing_summary[0].avg_pressure, 4.1 * 1.0197, 0.01);
+    // Parser SDD-015 §11: pressure only in the file; leak and breath rate stay
+    // in hms-cpap's own night.
+    EXPECT_FALSE(s->breathing_summary[0].leak_rate.has_value());
+    EXPECT_FALSE(s->breathing_summary[0].respiratory_rate.has_value());
     EXPECT_EQ(s->events.size(), 2u);
     for (const auto& e : s->events) EXPECT_EQ(e.event_type, cpapdash::parser::EventType::OTHER);
 }
