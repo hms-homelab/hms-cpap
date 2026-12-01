@@ -477,6 +477,21 @@ public:
                 return res;
             }
             wb::BluetoothLEDevice ble = *dev;
+            // SDD-085 amendment A: the bond made on THIS device object, before
+            // its GATT session, so the link that bonds is the link that then
+            // carries the device's own code step (bleak's pair=True order).
+            if (options.bond_in_link_ms > 0 && !ble.DeviceInformation().Pairing().IsPaired()) {
+                PairHandlers jw;
+                jw.just_works = true;
+                const auto pr = pairOn(ble, jw, options.bond_in_link_ms);
+                if (pr.outcome != PairOutcome::Paired) {
+                    try { ble.Close(); } catch (...) {}
+                    res.detail = "bonding in the link failed: " + pr.detail;
+                    std::cerr << tag_ << "connect failed: " << res.detail << std::endl;
+                    return res;
+                }
+                res.bonded_in_link = true;
+            }
             // Holds the link between calls, and says the link's MTU. With
             // MaintainConnection Windows starts connecting now; GATT calls made
             // before the session is active can come back Unreachable.
@@ -653,9 +668,24 @@ public:
                 r.detail = "the device could not be opened";
                 return r;
             }
+            r = pairOn(*dev, h, timeout_ms);
+            dev->Close();
+        } catch (const winrt::hresult_error& e) {
+            r.outcome = PairOutcome::Failed;
+            r.detail = why(e);
+        }
+        if (r.outcome != PairOutcome::Paired) std::cerr << tag_ << "pairing: " << r.detail << std::endl;
+        return r;
+    }
+
+    /// The bond, made on a device object the caller holds (and closes): pair()
+    /// opens one of its own, connect() with bond_in_link_ms keeps its link.
+    PairResult pairOn(const wb::BluetoothLEDevice& ble, PairHandlers h, int timeout_ms) {
+        PairResult r;
+        const wb::BluetoothLEDevice* dev = &ble;
+        try {
             auto pairing = dev->DeviceInformation().Pairing();
             if (pairing.IsPaired()) {
-                dev->Close();
                 r.outcome = PairOutcome::Paired;
                 r.detail = "Windows already holds a bond with it";
                 return r;
@@ -689,7 +719,6 @@ public:
                                                      wde::DevicePairingProtectionLevel::EncryptionAndAuthentication),
                               std::chrono::milliseconds(timeout_ms));
             custom.PairingRequested(token);
-            dev->Close();
             if (!res) {
                 r.outcome = PairOutcome::TimedOut;
                 r.detail = asked ? "the pairing did not finish in time" : "the machine never asked to pair";
@@ -719,7 +748,6 @@ public:
             r.outcome = PairOutcome::Failed;
             r.detail = why(e);
         }
-        if (r.outcome != PairOutcome::Paired) std::cerr << tag_ << "pairing: " << r.detail << std::endl;
         return r;
     }
 

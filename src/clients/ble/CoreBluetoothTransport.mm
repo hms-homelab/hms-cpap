@@ -433,11 +433,30 @@ public:
         // SDD-085: the side indications first; on the prisma they are the
         // protected ones, and the data needs them flowing.
         if (side) {
-            s->run(^{ [p setNotifyValue:YES forCharacteristic:snc]; });
-            std::unique_lock<std::mutex> lk(s->m);
-            s->cv.wait_for(lk, kCallWait, [&] { return s->side_notify_done || !s->connected; });
-            if (!s->side_notify_done || !s->side_notify_error.empty()) {
+            // SDD-085 amendment A: with bond_in_link_ms the refusal is what
+            // makes macOS bond (Just Works, no window); the subscription is
+            // asked again on this same link until it holds.
+            const auto bond_by = std::chrono::steady_clock::now() + std::chrono::milliseconds(options.bond_in_link_ms);
+            for (;;) {
+                {
+                    std::lock_guard<std::mutex> lk(s->m);
+                    s->side_notify_done = false;
+                    s->side_notify_error.clear();
+                }
+                s->run(^{ [p setNotifyValue:YES forCharacteristic:snc]; });
+                std::unique_lock<std::mutex> lk(s->m);
+                s->cv.wait_for(lk, kCallWait, [&] { return s->side_notify_done || !s->connected; });
+                if (s->side_notify_done && s->side_notify_error.empty()) break;
                 const std::string why = s->side_notify_done ? s->side_notify_error : "no answer";
+                const std::string w = lower(why);
+                const bool auth = w.find("authentic") != std::string::npos || w.find("encrypt") != std::string::npos;
+                if (options.bond_in_link_ms > 0 && auth && s->connected &&
+                    std::chrono::steady_clock::now() < bond_by) {
+                    res.bonded_in_link = true;   // macOS is bonding on this link
+                    lk.unlock();
+                    std::this_thread::sleep_for(std::chrono::seconds(3));
+                    continue;
+                }
                 lk.unlock();
                 return fail(LinkError::Notify, why);
             }

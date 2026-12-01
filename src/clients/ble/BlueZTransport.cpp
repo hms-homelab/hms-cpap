@@ -250,8 +250,33 @@ public:
                 } catch (...) {}
             });
 
-        // BlueZ often aborts the first LE connect (le-connection-abort-by-local).
+        // SDD-085 amendment A: Device1.Pair is the connect, and the link it
+        // made stays up for the device's own code step (bleak's pair=True
+        // order: Trusted, Pair, then no Connect while connected).
         bool connected = false;
+        if (options.bond_in_link_ms > 0 && !bonded(device).value_or(false)) {
+            PairHandlers jw;
+            jw.just_works = true;
+            const auto pr = pair(device, spec, jw, options.bond_in_link_ms);
+            if (pr.outcome != PairOutcome::Paired) {
+                try {
+                    dev->callMethod("Disconnect").onInterface(kDevice1).withTimeout(bluez::kCallTimeout);
+                } catch (...) {}
+                res.detail = "bonding in the link failed: " + pr.detail;
+                return res;
+            }
+            res.bonded_in_link = true;
+            try {
+                sdbus::Variant v;
+                dev->callMethod("Get")
+                    .onInterface(kProps)
+                    .withTimeout(bluez::kCallTimeout)
+                    .withArguments(std::string(kDevice1), std::string("Connected"))
+                    .storeResultsTo(v);
+                connected = v.get<bool>();
+            } catch (...) {}
+        }
+        // BlueZ often aborts the first LE connect (le-connection-abort-by-local).
         for (int attempt = 0; attempt < 3 && !connected; attempt++) {
             try {
                 dev->callMethod("Connect").onInterface(kDevice1).withTimeout(bluez::kConnectTimeout);
