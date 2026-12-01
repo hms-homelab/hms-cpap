@@ -160,11 +160,43 @@ add-on above.
 
 ### Linux (build from source)
 
-What the build needs, and why. `build_and_deploy.sh` carries the same list
-and checks all of it before building anything (`./build_and_deploy.sh --check`
-prints it with what is installed).
+```bash
+git clone https://github.com/hms-homelab/hms-cpap.git
+cd hms-cpap
+./build_and_deploy.sh            # installs what is missing, builds frontend + backend, runs tests
+./build_and_deploy.sh --deploy   # the same, then installs the binary
+```
 
-| Requirement | Minimum | Needed for | When | apt package (Debian / Ubuntu) |
+`build_and_deploy.sh` checks everything in the table below first, then
+installs whatever is missing or too old, showing each command before it runs
+it (sudo asks for your password as usual): `apt-get` on Debian and Ubuntu,
+Node.js 22 from NodeSource (never the distribution's `nodejs`, which is 18 on
+Ubuntu 24.04), and Homebrew on macOS. Drogon must be 1.9.11 or later, the
+first release that answers a WebSocket message sent in fragments (a Sleep
+Bridge's hello is), so apt's `libdrogon-dev` (1.8.7 on Ubuntu 24.04, none on
+Debian 12) is never used. A Drogon 1.9.11 or later already installed
+(Homebrew's, for one) is used as it is; otherwise the script builds upstream
+v1.9.14 from source, static, into `~/.local/opt/hms-cpap-deps`, and skips that
+build on later runs. Then it checks again and builds.
+
+It stops only on a conflict it must not resolve on its own (a held or
+conflicting package, a release without a package, a system without apt or
+Homebrew, or on macOS a Homebrew `drogon` older than 1.9.11 linked into the
+Homebrew include directory, whose headers would shadow the one built here:
+`brew upgrade drogon`), and then says what conflicts and what to do.
+
+- `--validate-deps` (or `--check`) only checks: it prints the table with what
+  is installed and what is missing, installs and builds nothing, and exits 1
+  when something is missing.
+- `--skip-fe` builds the backend only and needs no Node.js.
+
+When a build step still fails because something is missing, the script names
+it ("Missing dependency: ...") above the end of that step's log; the full logs
+are in `build/logs/`.
+
+What the build needs, and why (the script carries the same list):
+
+| Requirement | Minimum | Needed for | When | Package (Debian / Ubuntu apt) |
 |---|---|---|---|---|
 | CMake | 3.16 | configures the build | always | `cmake` |
 | C++ compiler | C++17, with `<filesystem>` | compiles hms-cpap | always | `build-essential` |
@@ -173,10 +205,10 @@ prints it with what is installed).
 | git | | CMake downloads the parser, cpapdash-ds2-ble, miniz, hms-shared and llama.cpp | always | `git` |
 | CA certificates | | those downloads are HTTPS | always | `ca-certificates` |
 | time zone database | | the machine's time zone, at run time and in the tests | always | `tzdata` |
-| Drogon | | the web server and web UI | always | `libdrogon-dev` (not in Debian 12: build it from source, as the Dockerfile does) |
-| jsoncpp | | JSON for the API and config | always | `libjsoncpp-dev` |
+| Drogon | 1.9.11 | the web server and web UI | always | v1.9.14 built from source by the script (not `libdrogon-dev`) |
+| jsoncpp | | JSON for the API and config, and Drogon | always | `libjsoncpp-dev` |
 | libcurl | | HTTP client | always | `libcurl4-openssl-dev` |
-| OpenSSL | | TLS and hashing | always | `libssl-dev` |
+| OpenSSL | | TLS and hashing, and Drogon | always | `libssl-dev` |
 | SQLite | | the default database | always | `libsqlite3-dev` |
 | libpq | | PostgreSQL support (on by default) | always | `libpq-dev` |
 | libpqxx | | PostgreSQL support (on by default) | always | `libpqxx-dev` |
@@ -184,54 +216,30 @@ prints it with what is installed).
 | nlohmann/json | | JSON | always | `nlohmann-json3-dev` |
 | spdlog | | logging | always | `libspdlog-dev` |
 | Paho MQTT C | | MQTT (Home Assistant) | always | `libpaho-mqtt-dev` |
-| Paho MQTT C++ | | MQTT (Home Assistant) | always | `libpaho-mqttpp-dev` |
+| Paho MQTT C++ | | MQTT (Home Assistant) | always | `libpaho-mqttpp-dev` (macOS: built from source by the script) |
 | GoogleTest, GoogleMock | | the unit tests the script runs | always | `libgtest-dev libgmock-dev` |
-| uuid, zlib, Brotli, hiredis, yaml-cpp, MariaDB client | | asked for by the distribution's Drogon package | Linux | `uuid-dev zlib1g-dev libbrotli-dev libhiredis-dev libyaml-cpp-dev libmariadb-dev` |
+| zlib, Brotli | | Drogon | always | `zlib1g-dev libbrotli-dev` |
+| uuid | | Drogon | Linux | `uuid-dev` |
 | Node.js | 20.19, 22.12 or 24 | builds the web UI | not with `--skip-fe` | NodeSource, not Ubuntu's `nodejs` (18, too old) |
 | npm | 8 | installs the web UI's packages | not with `--skip-fe` | comes with Node.js |
 | sdbus-c++ | | direct Bluetooth LE (BlueZ) | only with `-DBUILD_WITH_BLE=ON` | `libsdbus-c++-dev` |
 | MySQL / MariaDB client | | MySQL support | only with `-DBUILD_WITH_MYSQL=ON` | `libmariadb-dev` |
 | gnuplot | | the charts in PDF reports | optional, at run time | `gnuplot` |
 
-On Ubuntu 24.04 that is:
+On Ubuntu 24.04 the script's install is:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y cmake build-essential git ca-certificates tzdata \
-  libdrogon-dev libjsoncpp-dev libcurl4-openssl-dev libssl-dev \
-  libsqlite3-dev libpq-dev libpqxx-dev libhpdf-dev nlohmann-json3-dev \
+sudo apt-get install -y cmake build-essential git libjsoncpp-dev libcurl4-openssl-dev \
+  libssl-dev libsqlite3-dev libpq-dev libpqxx-dev libhpdf-dev nlohmann-json3-dev \
   libspdlog-dev libpaho-mqtt-dev libpaho-mqttpp-dev libgtest-dev libgmock-dev \
-  uuid-dev zlib1g-dev libbrotli-dev libhiredis-dev libyaml-cpp-dev libmariadb-dev
+  uuid-dev zlib1g-dev libbrotli-dev ca-certificates tzdata
 ```
 
-Then Node.js 22 for the web UI. Ubuntu 24.04's own `nodejs` package is
-version 18, which is too old (the web UI needs 20.19, 22.12 or later), so take
-it from NodeSource (or nodejs.org, or nvm) instead:
+then Node.js 22 from NodeSource and the Drogon build.
 
-```bash
-sudo apt-get install -y curl
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt-get install -y nodejs
-node --version   # v22.x
-```
-
-Then build:
-
-```bash
-git clone https://github.com/hms-homelab/hms-cpap.git
-cd hms-cpap
-./build_and_deploy.sh            # builds frontend + backend, runs tests
-./build_and_deploy.sh --deploy   # the same, then installs the binary
-```
-
-The script checks everything in the table first. If something is missing or
-too old it lists it all at once, with the `apt-get install` line that fixes
-it, and builds nothing. `--skip-fe` builds the backend only and needs no
-Node.js. When a step still fails because something is missing, the script
-names it ("Missing dependency: ...") above the end of that step's log; the
-full logs are in `build/logs/`.
-
-Or without the script, backend only: `mkdir build && cd build && cmake .. && make -j$(nproc) && ./hms_cpap`.
+Or without the script, backend only, once the script has built Drogon:
+`mkdir build && cd build && cmake -DCMAKE_PREFIX_PATH=$HOME/.local/opt/hms-cpap-deps .. && make -j$(nproc) && ./hms_cpap`.
 
 ### Getting the data off the machine
 
