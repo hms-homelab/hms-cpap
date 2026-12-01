@@ -123,6 +123,37 @@ std::vector<AirSense11SettingsRecord> settingsHistory(const fs::path& root) {
     return out;
 }
 
+// The settings a Summary day takes, from two sources:
+//   - the settings the machine is set to (a card's file, or the one read over
+//     Bluetooth), from the day they were applied;
+//   - the settings history a mule pulls (AS11/*.as11set), the record in force
+//     when that day ended, as a card's STR day does.
+// When both are in force on a day, the one the machine applied later wins.
+// `record` is the history record when it is the one that won.
+struct DaySettings {
+    const std::vector<std::pair<std::string, double>>* values = nullptr;
+    const AirSense11SettingsRecord* record = nullptr;
+};
+
+DaySettings settingsForDay(const std::optional<As11Settings>& settings,
+                           const std::vector<AirSense11SettingsRecord>& history,
+                           const AirSense11Day* summary, int64_t day) {
+    DaySettings out;
+    int64_t applied = 0;
+    if (settings && day >= settings->firstDay()) {
+        out.values = &settings->values;
+        applied = settings->applied_ms;
+    }
+    if (summary && !history.empty()) {
+        const auto* in = AirSense11SettingsParser::inForce(history, summary->day_end);
+        if (in && (!out.values || msOf(in->applied) > applied)) {
+            out.values = &in->values.values;
+            out.record = in;
+        }
+    }
+    return out;
+}
+
 int64_t daysFromCivil(int y, int m, int d) {
     y -= m <= 2;
     const int64_t era = (y >= 0 ? y : y - 399) / 400;
@@ -296,26 +327,13 @@ StrResult writeStrFromSummaries(const std::string& root_s, const std::string& la
         by_date[daysFromCivil(wc.year, wc.month, wc.day)] = &d;
     }
 
-    // The settings, written on the days with usage, from two sources:
-    //   - the settings the machine is set to (a card's file, or the one read
-    //     over Bluetooth), from the day they were applied;
-    //   - the settings history a mule pulls (AS11/*.as11set), each day taking
-    //     the record in force when that day ended, as a card's STR day does.
-    // When both are in force on a day, the one the machine applied later wins.
+    // The settings, written on the days with usage (settingsForDay).
     const auto settings = readSettings(root.string());
     const auto history = settingsHistory(root);
     auto withSettings = [&](STRDayValues v, int64_t day) {
         if (v.empty()) return v;
-        const std::vector<std::pair<std::string, double>>* from = nullptr;
-        int64_t applied = 0;
-        if (settings && day >= settings->firstDay()) {
-            from = &settings->values;
-            applied = settings->applied_ms;
-        }
-        if (const auto it = by_date.find(day); it != by_date.end() && !history.empty()) {
-            const auto* in = AirSense11SettingsParser::inForce(history, it->second->day_end);
-            if (in && (!from || msOf(in->applied) > applied)) from = &in->values.values;
-        }
+        const auto it = by_date.find(day);
+        const auto* from = settingsForDay(settings, history, it != by_date.end() ? it->second : nullptr, day).values;
         if (!from) return v;
         for (const auto& kv : *from) {
             const bool named = std::any_of(v.values.begin(), v.values.end(),
@@ -453,6 +471,25 @@ StrResult writeStrFromSummaries(const std::string& root_s, const std::string& la
     if (!ok) { r.why = "could not write into STR.edf"; r.days = 0; return r; }
     r.written = true;
     return r;
+}
+
+std::map<int64_t, ResMedTherapy> bluetoothTherapies(const std::string& root_s) {
+    std::map<int64_t, ResMedTherapy> out;
+    if (root_s.empty()) return out;
+    const fs::path root(root_s);
+    const auto history = settingsHistory(root);
+    if (history.empty()) return out;   // only the history names every therapy
+    const auto settings = readSettings(root.string());
+    for (const auto& [start_ms, d] : keptDays(root)) {
+        const int off = machineOffsetFromDayStart(start_ms).value_or(0);
+        const auto wc = fixedOffsetClock(off)(start_ms);
+        const int64_t day = daysFromCivil(wc.year, wc.month, wc.day);
+        const auto chosen = settingsForDay(settings, history, &d, day);
+        if (!chosen.record) continue;   // the settings file won the day, or nothing is in force
+        const auto t = AirSense11SettingsParser::therapyOf(*chosen.record);
+        if (t != ResMedTherapy::Unknown) out[day] = t;
+    }
+    return out;
 }
 
 } // namespace hms_cpap
