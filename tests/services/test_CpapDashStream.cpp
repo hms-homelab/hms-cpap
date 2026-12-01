@@ -318,6 +318,45 @@ TEST(CpapDashStreamRules, CardPathsBecomeTheMulesUploadFields) {
     EXPECT_FALSE(cdstream::cardHeadersFor("DATALOG/../x"));
 }
 
+// ingest SDD-067 D6: a DreamStation 2 read over Bluetooth (Ds2Store's folder)
+// goes as its plaintext records under DS2/<serial>/, never P-SERIES/.
+TEST(CpapDashStreamRules, ADreamStation2BluetoothRootSendsItsRecordsUnderDs2) {
+    const cdstream::CardLayout ds2{cdstream::CardKind::Ds2Ble, ""};
+    EXPECT_TRUE(cdstream::isCardPath("PROP.TXT", ds2));
+    EXPECT_TRUE(cdstream::isCardPath("P0/0000077E.B01", ds2));
+    EXPECT_TRUE(cdstream::isCardPath("P0/0000077e.B02", ds2));
+    EXPECT_TRUE(cdstream::isCardPath("D/96ec00000107b1cd4a1c.B03", ds2));
+    EXPECT_TRUE(cdstream::isCardPath("E/96ec00000107b1cd4a1c.B04", ds2));
+    EXPECT_FALSE(cdstream::isCardPath("P0/0000077E.B05", ds2)) << "never read: nothing to send";
+    EXPECT_FALSE(cdstream::isCardPath("P0/0000077E.B01.tmp", ds2));
+    EXPECT_FALSE(cdstream::isCardPath("P0/77E.B01", ds2));
+    EXPECT_FALSE(cdstream::isCardPath("D/x.B04", ds2));
+    EXPECT_FALSE(cdstream::isCardPath("P-SERIES/0C3A8100/P0/0000077E.B01", ds2));
+    EXPECT_FALSE(cdstream::isCardPath("tree.json", ds2));
+    EXPECT_TRUE(cdstream::isCardPath("P0/0000077E.B01")) << "a collector's note passes the union";
+    EXPECT_FALSE(cdstream::isCardPath("P0/0000077E.B01", {cdstream::CardKind::ResMed, ""}));
+
+    const fs::path dir = fs::temp_directory_path() / "cdstream_ds2_layout";
+    fs::create_directories(dir / "P0");
+    EXPECT_EQ(cdstream::cardLayoutOf(dir.string(), cdstream::kFormatDs2Ble).kind, cdstream::CardKind::Ds2Ble);
+    fs::remove_all(dir);
+
+    auto h = cdstream::cardHeadersFor("P0/0000077E.B01", ds2, "D131476117885D");
+    ASSERT_TRUE(h);
+    EXPECT_EQ(h->date_folder, "P0");
+    EXPECT_EQ(h->rel_dir, "DS2\\D131476117885D\\P0");
+    EXPECT_EQ(h->filename, "0000077E.B01");
+    h = cdstream::cardHeadersFor("PROP.TXT", ds2, "D131476117885D");
+    ASSERT_TRUE(h);
+    EXPECT_EQ(h->date_folder, "D131476117885D");
+    EXPECT_EQ(h->rel_dir, "DS2\\D131476117885D");
+    EXPECT_FALSE(cdstream::cardHeadersFor("P0/0000077E.B01", ds2, "")) << "no machine, nothing sent";
+    // Any other card's fields are as before.
+    h = cdstream::cardHeadersFor("STR.edf", {cdstream::CardKind::ResMed, ""}, "x");
+    ASSERT_TRUE(h);
+    EXPECT_EQ(h->date_folder, "STR");
+}
+
 TEST(CpapDashStreamRules, TheBinaryHeaderIsTwelveLittleEndianBytes) {
     const auto h = cdstream::binaryHeader(0x01020304u, 0x0a0b0c0du, true, 3);
     ASSERT_EQ(h.size(), 12u);
@@ -414,6 +453,20 @@ TEST(CpapDashStreamRules, RootsAreFoundUnderTheDataFolder) {
     EXPECT_EQ(roots[1].machine, "23000000001");
     EXPECT_EQ(roots[2].path, (dir / "sleepbridge" / "bridge-1").string());
     EXPECT_EQ(roots[2].machine, "");
+    fs::remove_all(dir);
+}
+
+TEST(CpapDashStreamRules, ADreamStation2BluetoothFolderIsARootOfItsMachine) {
+    const fs::path dir = fs::temp_directory_path() /
+                         ("cdstream_ds2roots_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(dir / "ds2" / "D131476117885D" / "P0");
+    fs::create_directories(dir / "ds2" / ".hidden");
+    const auto roots = CpapDashStreamer::discoverRoots(dir.string(), {});
+    ASSERT_EQ(roots.size(), 1u);
+    EXPECT_EQ(roots[0].path, (dir / "ds2" / "D131476117885D").string());
+    EXPECT_EQ(roots[0].machine, "D131476117885D");
+    EXPECT_EQ(roots[0].source, "ble-ds2");
+    EXPECT_EQ(roots[0].format, cdstream::kFormatDs2Ble);
     fs::remove_all(dir);
 }
 
@@ -1178,6 +1231,37 @@ TEST_F(StreamTest, EveryFileReadySaysItsRootsSourceAndTheIndexKeepsIt) {
     }
     EXPECT_EQ(db_->getCpapDashSent(root().string(), kEve)->source, "ble-as11");
     EXPECT_EQ(db_->getCpapDashSent(bridge.string(), "DATALOG/20261116/20261116_230000_EVE.edf")->source, "card");
+}
+
+// ingest SDD-067 D6: a DreamStation 2 night read over Bluetooth reaches
+// CpapDash as its plaintext records, under DS2/<serial>/, source ble-ds2.
+TEST_F(StreamTest, ADreamStation2BluetoothNightGoesAsItsRecordsUnderDs2) {
+    const fs::path ds2 = dir_ / "ds2" / "D9TEST0000019";
+    writeFile(ds2 / "PROP.TXT", "SN=D9TEST0000019\r\nMN=520X110C\r\nSV=V1.0.2.3590\r\n");
+    writeFile(ds2 / "P0/0000012C.B01", std::string("\x03\x10\x00summary", 10));
+    writeFile(ds2 / "P0/0000012C.B02", std::string("\x03\x10\x00events!", 10));
+    writeFile(ds2 / "P0/0000012C.B01.tmp", "half");
+    startStreamer();
+    ASSERT_TRUE(waitAcked2(ds2, "P0/0000012C.B01"));
+    ASSERT_TRUE(waitAcked2(ds2, "P0/0000012C.B02"));
+    ASSERT_TRUE(waitAcked2(ds2, "PROP.TXT"));
+    int records = 0;
+    for (const auto& r : server_->readies()) {
+        const auto name = r.frame["filename"].asString();
+        if (name.rfind("0000012C", 0) != 0 && name != "PROP.TXT") continue;
+        EXPECT_NE(name, "0000012C.B01.tmp");
+        EXPECT_EQ(r.frame["source"].asString(), "ble-ds2") << name;
+        EXPECT_EQ(r.frame["machine_serial"].asString(), "D9TEST0000019") << name;
+        const auto rel_dir = r.frame["rel_dir"].asString();
+        EXPECT_EQ(rel_dir.rfind("DS2\\D9TEST0000019", 0), 0u) << name << " went under " << rel_dir;
+        EXPECT_EQ(rel_dir.find("P-SERIES"), std::string::npos) << name;
+        if (name != "PROP.TXT") {
+            EXPECT_EQ(rel_dir, "DS2\\D9TEST0000019\\P0");
+            EXPECT_EQ(r.frame["offset"].asUInt64(), 0u) << "a record goes whole";
+            ++records;
+        }
+    }
+    EXPECT_EQ(records, 2);
 }
 
 TEST_F(StreamTest, FilesAckedBefore700SayTheirSourceOnceBeforeAnyNewBytesOfTheRoot) {
