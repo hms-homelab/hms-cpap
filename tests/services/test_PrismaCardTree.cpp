@@ -5,6 +5,7 @@
 #include "services/PrismaCardTree.h"
 #include "services/PrismaStore.h"
 #include "services/SleepHqExportService.h"
+#include "PosixCompat.h"   // setenv / unsetenv on MSVC
 
 #include <cpapdash/parser/EDFFile.h>
 #include <cpapdash/parser/PrismaParser.h>
