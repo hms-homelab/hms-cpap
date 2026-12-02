@@ -1,6 +1,7 @@
 #include "sleepbridge/LearnedCard.h"
 
 #include "sleepbridge/BatchStore.h"
+#include "sleepbridge/LearnedFiles.h"
 #include "sleepbridge/Wire.h"
 
 #include <openssl/evp.h>
@@ -9,7 +10,9 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <iterator>
+#include <set>
 #include <sstream>
 
 namespace hms_cpap::sleepbridge {
@@ -314,11 +317,119 @@ Json::Value readBridgeLearned(const std::string& batches_dir) {
     return v ? *v : Json::Value::null;
 }
 
+std::string learnedCardKey(const Json::Value& summary) {
+    if (!summary.isObject()) return "";
+    const std::string volume = summary.get("volume_serial", "").asString();
+    if (volume.empty()) return "";
+    return std::to_string(summary.get("sectors_per_cluster", 0).asUInt()) + "-" +
+           std::to_string(summary.get("data_begin_lba", 0).asUInt()) + "-" + volume;
+}
+
+namespace {
+
+// The newest read moves to batches/learned/<key>.* when a read of another
+// card takes its place (platform SDD-074 D4). Its files go with it.
+void archiveNewest(const fs::path& bdir, const std::string& incoming_key) {
+    std::error_code ec;
+    if (!fs::exists(bdir / kBridgeLearned, ec)) return;
+    const Json::Value held = readBridgeLearned(bdir.string());
+    const std::string key  = learnedCardKey(held);
+    if (key.empty() || key == incoming_key) return;   // the same card, or one of no serial: replaced
+    const fs::path dir = bdir / kBridgeLearnedArchive;
+    fs::create_directories(dir, ec);
+    fs::rename(bdir / kBridgeLearned, dir / (key + ".cbl1"), ec);
+    fs::rename(bdir / kBridgeLearnedMeta, dir / (key + ".json"), ec);
+    if (fs::exists(bdir / kBridgeLearnedFiles, ec))
+        fs::rename(bdir / kBridgeLearnedFiles, dir / (key + ".files"), ec);
+    std::cout << "[sleepbridge] card read of " << key << " kept in batches/" << kBridgeLearnedArchive
+              << "/ for that card" << std::endl;
+}
+
+}  // namespace
+
+bool parseCardKey(const std::string& key, uint32_t& spc, uint32_t& data_begin, std::string& volume) {
+    const auto a = key.find('-');
+    const auto b = a == std::string::npos ? a : key.find('-', a + 1);
+    if (b == std::string::npos) return false;
+    const std::string s1 = key.substr(0, a), s2 = key.substr(a + 1, b - a - 1), s3 = key.substr(b + 1);
+    auto digits = [](const std::string& s) {
+        return !s.empty() && s.size() <= 10 &&
+               std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c); });
+    };
+    if (!digits(s1) || !digits(s2) || s3.size() != 8 ||
+        !std::all_of(s3.begin(), s3.end(), [](unsigned char c) { return std::isxdigit(c); }))
+        return false;
+    spc        = static_cast<uint32_t>(std::stoul(s1));
+    data_begin = static_cast<uint32_t>(std::stoul(s2));
+    volume     = s3;
+    return spc > 0;
+}
+
+std::string cardInUseKey(const std::string& batches_dir) {
+    std::string text;
+    if (!readAll(fs::path(batches_dir) / kCardsFile, text)) return "";
+    const auto v = parseJson(text);
+    if (!v || !v->isArray()) return "";
+    for (const auto& c : *v)
+        if (c.get("in_use", false).asBool()) return learnedCardKey(c);
+    return "";
+}
+
+std::vector<KeptRead> keptReads(const std::string& batches_dir) {
+    std::vector<KeptRead> out;
+    const fs::path bdir = batches_dir;
+    std::error_code ec;
+    std::set<std::string> keys;
+    if (fs::exists(bdir / kBridgeLearned, ec)) {
+        KeptRead k;
+        k.cbl1    = (bdir / kBridgeLearned).string();
+        k.meta    = readBridgeLearned(batches_dir);
+        k.files   = (bdir / kBridgeLearnedFiles).string();
+        k.key     = learnedCardKey(k.meta);
+        k.newest  = true;
+        keys.insert(k.key);
+        out.push_back(std::move(k));
+    }
+    for (const auto& e : fs::directory_iterator(bdir / kBridgeLearnedArchive, ec)) {
+        if (e.path().extension() != ".cbl1") continue;
+        const std::string key = e.path().stem().string();
+        if (keys.count(key)) continue;   // the newest read of that card wins
+        KeptRead k;
+        k.cbl1 = e.path().string();
+        k.key  = key;
+        std::string text;
+        if (readAll(bdir / kBridgeLearnedArchive / (key + ".json"), text))
+            if (auto v = parseJson(text)) k.meta = *v;
+        k.files = (bdir / kBridgeLearnedArchive / (key + ".files")).string();
+        out.push_back(std::move(k));
+    }
+    std::sort(out.begin(), out.end(), [](const KeptRead& a, const KeptRead& b) {
+        const auto pa = a.meta.isObject() ? a.meta.get(kLearnedAfterSeq, 0).asInt64() : 0;
+        const auto pb = b.meta.isObject() ? b.meta.get(kLearnedAfterSeq, 0).asInt64() : 0;
+        return pa < pb;
+    });
+    return out;
+}
+
+bool forgetKeptRead(const std::string& batches_dir, const std::string& key) {
+    const fs::path bdir = batches_dir;
+    std::error_code ec;
+    bool gone = false;
+    for (const char* ext : {".cbl1", ".json", ".files"})
+        gone |= fs::remove(bdir / kBridgeLearnedArchive / (key + ext), ec);
+    if (learnedCardKey(readBridgeLearned(batches_dir)) == key) {
+        for (const char* name : {kBridgeLearned, kBridgeLearnedMeta, kBridgeLearnedFiles})
+            gone |= fs::remove(bdir / name, ec);
+    }
+    return gone;
+}
+
 bool giveBridgeLearned(const std::string& batches_dir, const std::string& bytes,
                        const Json::Value& summary, std::string* why,
                        std::optional<int64_t> after_seq) {
     std::error_code ec;
     fs::create_directories(batches_dir, ec);
+    archiveNewest(batches_dir, learnedCardKey(summary));
     // Its place in the stream: the bridge's mark as the read arrives, unless
     // the caller knows it came first. The rebuild applies it before the first
     // record past it.

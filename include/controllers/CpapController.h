@@ -85,6 +85,8 @@ public:
     // SDD-073 D4/D8/D10: "Use this bridge as my source", and D3's QR code.
     ADD_METHOD_TO(CpapController::useSleepBridge, "/api/sleepbridge/{sender}/use", drogon::Post);
     ADD_METHOD_TO(CpapController::sleepBridgeQr,  "/api/sleepbridge/qr",           drogon::Get);
+    ADD_METHOD_TO(CpapController::forgetSleepBridgeCard, "/api/sleepbridge/{sender}/cards/forget",
+                  drogon::Post);
     ADD_METHOD_TO(CpapController::testEzshare,   "/api/config/test-ezshare", drogon::Get);
     ADD_METHOD_TO(CpapController::testBle,       "/api/config/test-ble",     drogon::Get);
     ADD_METHOD_TO(CpapController::triggerMlTrain, "/api/ml/train",     drogon::Post);
@@ -353,6 +355,9 @@ public:
                         const std::string& sender);
     void sleepBridgeQr(const drogon::HttpRequestPtr& req,
                        std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void forgetSleepBridgeCard(const drogon::HttpRequestPtr& req,
+                               std::function<void(const drogon::HttpResponsePtr&)>&& cb,
+                               const std::string& sender);
     void sleephqExport(const drogon::HttpRequestPtr& req,
                        std::function<void(const drogon::HttpResponsePtr&)>&& cb,
                        const std::string& date);
@@ -424,6 +429,9 @@ public:
     // SDD-073: GET /api/sleepbridge's body, for "Use this bridge"; empty
     // when the Sleep Bridge receiver is off.
     static std::function<Json::Value()> sleepbridge_status_;
+    // platform SDD-074 D6: forgets a card a bridge has seen; (status, body).
+    static std::function<std::pair<int, Json::Value>(const std::string& sender, const std::string& key)>
+        sleepbridge_forget_card_;
 
 private:
     static std::shared_ptr<QueryService>          qs_;

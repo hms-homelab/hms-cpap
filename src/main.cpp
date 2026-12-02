@@ -2377,6 +2377,12 @@ int main(int argc, char** argv) {
                         return svc->status();
                     };
                     hms_cpap::SetupWatch::setBridgeSource([svc = sleep_bridge.get()] { return svc->status(); });
+                    // platform SDD-074 D6: Settings' Forget on a card a bridge has seen.
+                    hms_cpap::CpapController::sleepbridge_forget_card_ =
+                        [svc = sleep_bridge.get()](const std::string& sender, const std::string& key) {
+                            const auto a = svc->forgetCard(sender, key);
+                            return std::make_pair(a.status, a.body);
+                        };
                     hms_cpap::CpapController::card_layout_ =
                         [svc = sleep_bridge.get()](const std::string& cbl1, const std::string& file_name,
                                                    const std::string& zip_path) -> Json::Value {

@@ -109,8 +109,8 @@ private:
     /// Reads the learned card the bridge holds and keeps it for its place in
     /// the stream (SDD-061): nothing is fed here.
     void loadLearned();
-    /// Hands the kept card read to the rebuild at `seq`, the first record
-    /// past its place.
+    /// Hands the first kept card read to the rebuild at `seq`, the first
+    /// record past its place.
     void applyLearned(int64_t seq, StepReport& r);
 
     BatchStore&                 store_;
@@ -121,11 +121,35 @@ private:
     std::optional<int64_t>      fed_through_;
     RebuildGeometry             geometry_;
     std::string                 held_json_;
-    LearnedUse                  learned_;
-    /// The card read waiting for its place, and that place: the highest
-    /// sequence banked when it arrived. Empty once handed over.
-    std::optional<RebuildCardRead> learned_read_;
-    int64_t                        learned_after_{0};
+    std::string                 cards_json_;
+    LearnedUse                  learned_;   // the newest read's use, as the status shows it
+    /// Every kept card read still waiting for its place (platform SDD-074
+    /// D4: one per card), in the order of those places: the highest sequence
+    /// banked when each arrived. Each leaves once handed over.
+    struct PendingRead {
+        RebuildCardRead read;
+        int64_t         after{0};
+        int             file_sectors{0};
+        bool            newest{false};
+        std::string     key;
+    };
+    std::vector<PendingRead> pending_reads_;
+    bool readDue(int64_t seq) const {
+        return !pending_reads_.empty() && seq > pending_reads_.front().after;
+    }
+    /// One kept read, decoded and with its files laid after its sectors;
+    /// nullopt (and, for the newest, the status set) when it cannot be fed.
+    std::optional<PendingRead> loadRead(const KeptRead& kept);
+
+    /// Cards forgotten on Settings (SDD-074 D6, batches/forgotten.json),
+    /// each handed to the rebuild once the stream passes its place.
+    struct PendingForget {
+        int64_t     after{0};
+        std::string key;
+    };
+    std::vector<PendingForget> pending_forgets_;
+    void loadForgotten();
+    void applyForgetsThrough(int64_t seq);
 };
 
 }  // namespace hms_cpap::sleepbridge

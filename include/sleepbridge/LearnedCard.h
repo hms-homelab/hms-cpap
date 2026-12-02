@@ -118,7 +118,51 @@ Json::Value readLearnedMeta(const std::string& root);
 /// A bridge's learned.json, or null when it holds no learned card.
 Json::Value readBridgeLearned(const std::string& batches_dir);
 
-/// Copies a learn into a bridge's batches/ (learned.cbl1 and learned.json),
+/// platform SDD-074 D4: the reads of OTHER cards than the newest one, one
+/// per card, under batches/learned/<key>.{cbl1,json,files}.
+inline constexpr const char* kBridgeLearnedArchive = "learned";
+
+/// The cards a bridge has seen, as its last look listed them (SDD-074 D6):
+/// [{sectors_per_cluster, data_begin_lba, volume_serial, in_use, last_seq}].
+inline constexpr const char* kCardsFile = "cards.json";
+
+/// The card in the bridge's slot as cards.json names it, "" when none with a
+/// volume serial is in use (the bridge's card then starts over at a change).
+std::string cardInUseKey(const std::string& batches_dir);
+
+/// Cards forgotten on Settings (SDD-074 D6), each at its place in the
+/// bridge's stream: [{key, after_seq}].
+inline constexpr const char* kForgottenFile = "forgotten.json";
+
+/// A key's parts: false when it is not "<spc>-<data begin>-<8 hex digits>".
+bool parseCardKey(const std::string& key, uint32_t& sectors_per_cluster, uint32_t& data_begin_lba,
+                  std::string& volume_serial);
+
+/// A card read's key: "<sectors per cluster>-<data begin>-<volume serial>",
+/// or "" when it names no volume serial (such a read is only ever replaced).
+std::string learnedCardKey(const Json::Value& summary);
+
+/// One card read a bridge keeps, the newest at learned.cbl1 or another
+/// card's under learned/.
+struct KeptRead {
+    std::string cbl1;    // its sectors
+    std::string files;   // its learned files, when that file exists
+    Json::Value meta{Json::nullValue};   // its summary, with after_seq
+    std::string key;
+    bool        newest{false};
+};
+
+/// Every card read the bridge keeps, in the order of their places in its
+/// stream (after_seq).
+std::vector<KeptRead> keptReads(const std::string& batches_dir);
+
+/// Drops the read kept for the card `key` (SDD-074 D6, Forget). True when
+/// one was there.
+bool forgetKeptRead(const std::string& batches_dir, const std::string& key);
+
+/// Copies a learn into a bridge's batches/ (learned.cbl1 and learned.json);
+/// a read of another card already there moves to learned/<key>.* first
+/// (SDD-074 D4), a read of the same card is replaced. It also
 /// recording in learned.json its place in the bridge's stream (after_seq,
 /// the bridge's mark from cursor.json).
 /// `after_seq`, when given, is the read's place instead of the bridge's mark:
