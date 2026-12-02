@@ -201,6 +201,9 @@ CREATE TABLE IF NOT EXISTS cpap_daily_summary (
     -- Issue #56: the delivered therapy pressure (PLD Press), ours only.
     therapy_press_50  DOUBLE, therapy_press_95 DOUBLE, therapy_press_max DOUBLE,
     leak_50          DOUBLE, leak_95 DOUBLE, leak_max DOUBLE,
+    -- SDD-085: a machine's own leak figure whose unit is not confirmed (a
+    -- prisma over Bluetooth), never in the L/min leak columns.
+    leak_raw_50      DOUBLE, leak_raw_95 DOUBLE, leak_raw_max DOUBLE,
     spo2_50           DOUBLE, spo2_95 DOUBLE,
     resp_rate_50      DOUBLE, tid_vol_50 DOUBLE, min_vent_50 DOUBLE,
     mode              INT, epr_level DOUBLE, pressure_setting DOUBLE,
