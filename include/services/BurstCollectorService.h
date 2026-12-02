@@ -238,6 +238,14 @@ public:
     /// safe from the backfill thread, and repeated calls collapse into one.
     void requestRepublish() { republish_requested_.store(true); }
 
+    /// Issue #164: hands one night (YYYY-MM-DD) to the re-parse once the
+    /// archive repair pass has replaced a short copy of it. Returns false when
+    /// the re-parse is busy; the night is then offered again on a later burst.
+    /// Unset (no re-parse in this install): repaired nights wait.
+    void setReparseNight(std::function<bool(const std::string&)> fn) {
+        reparse_night_ = std::move(fn);
+    }
+
     /// Stable string for the API response body.
     static const char* syncNowOutcomeString(SyncNowOutcome outcome);
 
@@ -1118,6 +1126,8 @@ public:
     const MachineClock& machineClockForTest() const { return machine_clock_; }
     const std::map<std::string, FolderWatch>& folderWatchForTest() const { return folder_watch_; }
     const std::map<std::string, StoredListing>& storedListingsForTest() const { return stored_listings_; }
+    std::map<std::string, StoredListing>& storedListingsMutableForTest() { return stored_listings_; }
+    void repairKbOnlyArchiveForTest(const std::string& archive_root) { repairKbOnlyArchive(archive_root); }
 private:
 
     // ── SDD-054: a folder is listed for a reason ───────────────────────────
@@ -1185,6 +1195,14 @@ private:
     std::vector<PendingResidue> pending_residue_;
     /// D5: fetch the .crc files the last residue walk left for this burst.
     void fetchPendingResidue();
+
+    /// Issue #164: the one-time pass over done folders of a KB-only listing,
+    /// a few folders per burst; see utils/KbRepairStore.h.
+    void repairKbOnlyArchive(const std::string& archive_root);
+    std::function<bool(const std::string&)> reparse_night_;
+    std::map<std::string, std::string> kb_repair_;   ///< folder -> state, as stored
+    bool kb_repair_loaded_ = false;
+    static constexpr int kKbRepairFoldersPerBurst = 2;
 
     /// Mark every recent folder (and the newest stored nights) for one listing.
     void markRecentForRelist(long long now, long long offset,

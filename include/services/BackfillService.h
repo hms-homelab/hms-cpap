@@ -98,6 +98,11 @@ public:
     /// Thread-safe status for API polling.
     Json::Value getStatus() const;
 
+    /// Issue #164: a backfill, card import or zip import is queued or
+    /// running. trigger() holds one pending range, so a caller handing over
+    /// one night at a time waits while this is true instead of replacing it.
+    bool busy() const;
+
     /**
      * SDD-048: called on this worker when a backfill or a card import finishes
      * having saved at least one session. This service has no publisher, so

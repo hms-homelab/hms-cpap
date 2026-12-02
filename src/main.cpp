@@ -1208,6 +1208,14 @@ int main(int argc, char** argv) {
         burst_service = std::make_unique<hms_cpap::BurstCollectorService>(burst_interval);
         // #108: the AirSense 11 the pairing belongs to is saved into this file.
         burst_service->setConfigPath(config_path);
+        // Issue #164: a night whose archive copy the repair pass replaced is
+        // re-parsed, one at a time, while the re-parse is free. The backfill
+        // service is built further down; it is looked up when called.
+        burst_service->setReparseNight([](const std::string& date) {
+            if (!backfill_service || backfill_service->busy()) return false;
+            backfill_service->trigger(date, date, "");
+            return true;
+        });
         burst_service->initialize(&config);
         // SDD-081: a DreamStation 2 card read by an OSCAR helper on a home
         // PC. It connects to the Sleep Bridge's port, so it is there while

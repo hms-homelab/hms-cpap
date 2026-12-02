@@ -89,6 +89,7 @@ set(TEST_SOURCES
     database/test_SessionKeyReport.cpp
     database/test_DeviceIdMoveBackends.cpp
     database/test_ReportBackends.cpp
+    database/test_KbRepairBackends.cpp
     services/test_BurstCollectorService.cpp
     services/test_DataPublisherService.cpp
     models/test_CPAPModels.cpp

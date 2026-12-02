@@ -4851,6 +4851,103 @@ TEST_F(BurstOrchestrationTest, Issue164_AKbOnlyCopyIsResumedOneByteBackNotAtItsE
     EXPECT_EQ(fs::file_size(archive_dir / "DATALOG" / "20261012" / pld), full.size());
 }
 
+// The copies an earlier build kept short in folders already done: a one-time
+// pass asks for each done EDF from one byte back, fills a short copy, and hands
+// its night to the re-parse once the re-parse is free.
+TEST_F(BurstOrchestrationTest, Issue164_TheRepairPassFillsAShortArchiveCopyAndReparsesItsNight) {
+    namespace fs = std::filesystem;
+    const std::string folder = "20261012";
+    const std::string pld = "20261012_220000_PLD.edf", eve = "20261012_215900_EVE.edf";
+    auto edfOf = [](size_t n, char fill) {
+        std::string s = "0       ";
+        s.resize(n, fill);
+        return s;
+    };
+    auto svc = makeService([&](FakeDataSource& ds) {
+        ds.date_folders = {folder};
+        ds.bytes[pld] = edfOf(254846, 'p');
+        ds.bytes[eve] = edfOf(968, 'e');
+    });
+    auto& st = svc->storedListingsMutableForTest()[folder];
+    st.files = {mkStampedEntry(pld, 248, 2026, 10, 13, 6, 7, 0),
+                mkStampedEntry(eve, 0, 2026, 10, 13, 6, 7, 0)};
+    st.done_files = {pld, eve};
+    st.edf_done = true;
+    st.fully_done = true;
+    // As an earlier build left them: the PLD 542 bytes short, the EVE whole,
+    // neither carrying the card's stamp.
+    const auto arc = archive_dir / "DATALOG" / folder;
+    fs::create_directories(arc);
+    std::ofstream(arc / pld, std::ios::binary) << edfOf(254304, 'p');
+    std::ofstream(arc / eve, std::ios::binary) << edfOf(968, 'e');
+
+    std::vector<std::string> reparsed;
+    bool reparse_free = false;
+    svc->setReparseNight([&](const std::string& date) {
+        if (!reparse_free) return false;
+        reparsed.push_back(date);
+        return true;
+    });
+
+    svc->repairKbOnlyArchiveForTest(archive_dir.string());
+
+    EXPECT_EQ(fs::file_size(arc / pld), 254846u) << "the short copy is filled";
+    EXPECT_EQ(fs::file_size(arc / eve), 968u);
+    std::ifstream in(arc / pld, std::ios::binary);
+    const std::string got((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    EXPECT_EQ(got, src_raw->bytes[pld]) << "byte for byte the card's file";
+    const std::time_t card = cardStampOf(2026, 10, 13, 6, 7, 0);
+    for (const auto& n : {pld, eve}) {
+        std::time_t mtime = 0;
+        long long size = 0;
+        ASSERT_TRUE(fileStat((arc / n).string().c_str(), mtime, size));
+        EXPECT_EQ(mtime, card) << n << " carries the card's stamp";
+    }
+    for (const auto& [name, from] : src_raw->ranged_from) {
+        if (name == pld) EXPECT_EQ(from, 254303u) << "one byte back, never at the end";
+        if (name == eve) EXPECT_EQ(from, 967u);
+    }
+    EXPECT_TRUE(src_raw->downloaded_files.empty()) << "nothing fetched whole";
+
+    // The re-parse is busy: the night waits. Free: it is handed over once.
+    const size_t asked = src_raw->ranged_from.size();
+    svc->repairKbOnlyArchiveForTest(archive_dir.string());
+    EXPECT_TRUE(reparsed.empty());
+    reparse_free = true;
+    svc->repairKbOnlyArchiveForTest(archive_dir.string());
+    svc->repairKbOnlyArchiveForTest(archive_dir.string());
+    EXPECT_EQ(reparsed, std::vector<std::string>{"2026-10-12"});
+    EXPECT_EQ(src_raw->ranged_from.size(), asked) << "a folder is checked once";
+}
+
+// A folder whose copies were all whole is checked once and never re-parsed.
+TEST_F(BurstOrchestrationTest, Issue164_TheRepairPassLeavesAWholeFolderAlone) {
+    namespace fs = std::filesystem;
+    const std::string folder = "20261011", pld = "20261011_220000_PLD.edf";
+    std::string full = "0       ";
+    full.resize(5000, 'p');
+    auto svc = makeService([&](FakeDataSource& ds) {
+        ds.date_folders = {folder};
+        ds.bytes[pld] = full;
+    });
+    auto& st = svc->storedListingsMutableForTest()[folder];
+    st.files = {mkStampedEntry(pld, 4, 2026, 10, 12, 6, 0, 0)};
+    st.done_files = {pld};
+    st.edf_done = true;
+    const auto arc = archive_dir / "DATALOG" / folder;
+    fs::create_directories(arc);
+    std::ofstream(arc / pld, std::ios::binary) << full;
+    std::vector<std::string> reparsed;
+    svc->setReparseNight([&](const std::string& d) { reparsed.push_back(d); return true; });
+
+    svc->repairKbOnlyArchiveForTest(archive_dir.string());
+    svc->repairKbOnlyArchiveForTest(archive_dir.string());
+
+    EXPECT_EQ(fs::file_size(arc / pld), full.size());
+    EXPECT_EQ(src_raw->ranged_from.size(), 1u) << "checked once";
+    EXPECT_TRUE(reparsed.empty()) << "nothing repaired, nothing re-parsed";
+}
+
 TEST_F(BurstOrchestrationTest, Issue164_TheArchiveKeepsTheCardStampOnAnEdf) {
     namespace fs = std::filesystem;
     auto svc = makeService(&BurstOrchestrationTest::seedOneSession);

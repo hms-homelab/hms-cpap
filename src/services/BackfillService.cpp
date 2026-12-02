@@ -195,6 +195,12 @@ void BackfillService::notifySessionsSaved(int saved) {
     }
 }
 
+bool BackfillService::busy() const {
+    if (backfill_requested_ || card_import_requested_ || zip_import_requested_) return true;
+    std::lock_guard<std::mutex> lock(progress_mutex_);
+    return progress_.status == "running";
+}
+
 Json::Value BackfillService::getStatus() const {
     std::lock_guard<std::mutex> lock(progress_mutex_);
     Json::Value j;

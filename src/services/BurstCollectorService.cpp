@@ -2,6 +2,7 @@
 #include <chrono>
 #include <thread>
 #include "utils/TimeCompat.h"
+#include "utils/KbRepairStore.h"
 #include "utils/OximetryDevice.h"
 #include "utils/MachineClocks.h"
 #include "utils/ActiveTherapy.h"
@@ -2437,6 +2438,97 @@ void BurstCollectorService::fetchPendingResidue() {
                   << std::endl;
 }
 
+void BurstCollectorService::repairKbOnlyArchive(const std::string& archive_root) {
+    namespace fs = std::filesystem;
+    if (!data_source_ || !data_source_->supportsRange() || !db_service_) return;
+    if (!kb_repair_loaded_) {
+        kb_repair_ = kb_repair::load(*db_service_, device_id_);
+        kb_repair_loaded_ = true;
+    }
+
+    // A repaired night goes to the re-parse, one per burst, when it is free:
+    // the re-parse holds a single pending request, so a second would replace
+    // the first.
+    if (reparse_night_) {
+        for (auto& [folder, state] : kb_repair_) {
+            if (state != kb_repair::kReparse) continue;
+            const std::string date = kb_repair::folderDate(folder);
+            if (date.empty() || !reparse_night_(date)) break;
+            state = kb_repair::kReparsed;
+            kb_repair::save(*db_service_, device_id_, folder, state);
+            std::cout << "CPAP: " << folder << " is re-parsed from its repaired archive (issue #164)"
+                      << std::endl;
+            break;
+        }
+    }
+
+    // Done folders of a KB-only listing, newest first, a few per burst. Only
+    // a done EDF can hold a short copy: one not done is still fetched by the
+    // burst, and held to the stamp now.
+    int taken = 0;
+    for (auto it = stored_listings_.rbegin();
+         it != stored_listings_.rend() && taken < kKbRepairFoldersPerBurst; ++it) {
+        const std::string& folder = it->first;
+        const StoredListing& st = it->second;
+        if (!st.edf_done || kb_repair_.count(folder)) continue;
+        std::vector<const EzShareFileEntry*> edfs;
+        for (const auto& f : st.files)
+            if (!f.is_dir && f.size_bytes == 0 && isCpapEdf(f.name) && st.done_files.count(f.name))
+                edfs.push_back(&f);
+        if (edfs.empty()) continue;
+        ++taken;
+
+        std::error_code ec;
+        const std::string work_dir = workingDir() + "/kb-repair";
+        fs::create_directories(work_dir, ec);
+        int repaired = 0;
+        bool failed = false;
+        for (const auto* f : edfs) {
+            const std::string arc = (fs::path(archive_root) / "DATALOG" / folder / f->name).string();
+            std::time_t mtime = 0;
+            long long have = 0;
+            if (!fileStat(arc.c_str(), mtime, have) || have <= 0) continue;
+            // Archived since the fix: it carries the stamp it was held to.
+            const auto stamp = static_cast<std::time_t>(machine_clock::stampOf(*f));
+            if (stamp != 0 && mtime == stamp) continue;
+
+            // From one byte before the copy's end: a byte the card has, so the
+            // request is never at or past the end of the file.
+            const std::string work = work_dir + "/" + f->name;
+            fs::copy_file(arc, work, fs::copy_options::overwrite_existing, ec);
+            if (!ec) fs::resize_file(work, static_cast<uintmax_t>(have - 1), ec);
+            size_t got = 0;
+            if (ec || !data_source_->downloadFileRange(folder, f->name, work,
+                                                       static_cast<size_t>(have - 1), got)) {
+                fs::remove(work, ec);
+                failed = true;
+                break;
+            }
+            if (got > 1) {
+                fs::copy_file(work, arc, fs::copy_options::overwrite_existing, ec);
+                if (ec) {
+                    fs::remove(work, ec);
+                    failed = true;
+                    break;
+                }
+                ++repaired;
+                std::cout << "CPAP: " << folder << "/" << f->name << " was " << (got - 1)
+                          << " byte(s) short in the archive; repaired (issue #164)" << std::endl;
+            }
+            if (stamp != 0) setFileMtime(arc.c_str(), stamp);
+            fs::remove(work, ec);
+        }
+        if (failed) {
+            std::cerr << "CPAP: " << folder << ": the card did not answer the archive check; "
+                      << "it is checked again on a later burst (issue #164)" << std::endl;
+            break;
+        }
+        const char* state = repaired > 0 ? kb_repair::kReparse : kb_repair::kProbed;
+        kb_repair_[folder] = state;
+        kb_repair::save(*db_service_, device_id_, folder, state);
+    }
+}
+
 void BurstCollectorService::captureSettings(const std::string& archive_root, long long now) {
     const auto names = captureCardResidue(archive_root, "SETTINGS");
     settings_state_.reason = false;
@@ -3952,6 +4044,10 @@ bool BurstCollectorService::executeBurstCycle() {
             const std::string card_root =
                 in_place ? (data_source_ ? data_source_->rootPath() : std::string()) : permanent_archive;
             card_feed::rootWritten(card_root, "", card_feed::kSourceCard);   // SDD-079 D1
+            // Issue #164: with this burst's done marks set, a few done folders
+            // are checked for a copy an earlier build kept short.
+            if (!in_place && !card_read_failed) repairKbOnlyArchive(permanent_archive);
+
             // The pass is over, found something or not: said after this
             // burst's files, in order. The burst is the only clock there is.
             // Only for a burst whose card reads all answered (SDD-053 D2).
