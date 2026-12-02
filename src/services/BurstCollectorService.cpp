@@ -1736,6 +1736,23 @@ bool BurstCollectorService::downloadSessionFiles(
             existing_size = 0;
         }
 
+        // Issue #164: with a KB-only listing, a copy inside the listed KB may
+        // already be the card's whole file, and a range at or past a file's
+        // end can wedge the card. It is asked from one byte back, a byte the
+        // card always has, and the card answers with that byte plus whatever
+        // was written after it.
+        size_t backed_off = 0;
+        if (data_source_->supportsRange() && existing_size > 0 && exact == 0 &&
+            listed != session.file_sizes_kb.end() &&
+            static_cast<uintmax_t>(listed->second) * 1024 < existing_size + 1024) {
+            std::error_code rec;
+            std::filesystem::resize_file(local_path, existing_size - 1, rec);
+            if (!rec) {
+                existing_size -= 1;
+                backed_off = 1;
+            }
+        }
+
         if (data_source_->supportsRange() &&
             ((file_exists && existing_size > 0) || listed_nonempty)) {
             size_t bytes_downloaded = 0;
@@ -1744,10 +1761,10 @@ bool BurstCollectorService::downloadSessionFiles(
             );
 
             if (success) {
-                if (bytes_downloaded > 0) {
+                if (bytes_downloaded > backed_off) {
                     range_downloads++;
-                    std::cout << "  📥 Range: " << filename << " +" << bytes_downloaded
-                              << " bytes (from byte " << existing_size << ")" << std::endl;
+                    std::cout << "  📥 Range: " << filename << " +" << (bytes_downloaded - backed_off)
+                              << " bytes (from byte " << (existing_size + backed_off) << ")" << std::endl;
                 } else {
                     std::cout << "  ✓ " << filename << " unchanged" << std::endl;
                 }
@@ -1860,10 +1877,15 @@ bool BurstCollectorService::downloadSessionFiles(
                 const auto have = std::filesystem::file_size(local_path, ec);
                 const auto listed = session.file_sizes_kb.find(filename);
                 const uint64_t exact = listedBytes(filename);
+                // Issue #164: held to KB, a file written inside the same KB
+                // still looks current. Its card stamp shows the write, so a
+                // KB-only copy is current only while it carries the stamp
+                // listed.
                 const bool current =
                     exact > 0 ? have == exact
                               : listed != session.file_sizes_kb.end() &&
-                                    static_cast<uintmax_t>(listed->second) * 1024 < have + 1024;
+                                    static_cast<uintmax_t>(listed->second) * 1024 < have + 1024 &&
+                                    (card_stamp == 0 || holdCurrentCopy(card_stamp, local_path));
                 if (!ec && have > 0 && listed != session.file_sizes_kb.end() &&
                     !partialCopyIsDamaged(local_path, have, listed->second, exact) && current &&
                     !data_source_->needsFullRefresh("DATALOG/" + session.date_folder + "/" + filename,
@@ -2035,6 +2057,13 @@ bool BurstCollectorService::archiveSessionFiles(
                     same_record_count = from && signalEdfRecordCountMatches(dest_path, source_count);
                 }
                 if (temp_size == archive_size && same_stamp && same_record_count) {
+                    // Issue #164: the same EDF; the archive copy takes the card
+                    // stamp the working copy carries, which a KB-only listing
+                    // holds it to.
+                    if (edf && temp_ok && temp_mtime > 0 &&
+                        (!fileStat(dest_path.c_str(), archive_mtime, archive_bytes) ||
+                         archive_mtime != temp_mtime))
+                        setFileMtime(dest_path.c_str(), temp_mtime);
                     skipped_count++;
                     continue;
                 }
@@ -2056,7 +2085,7 @@ bool BurstCollectorService::archiveSessionFiles(
                 dest_path,
                 std::filesystem::copy_options::overwrite_existing
             );
-            if (!edf && temp_ok && temp_mtime > 0) setFileMtime(dest_path.c_str(), temp_mtime);
+            if (temp_ok && temp_mtime > 0) setFileMtime(dest_path.c_str(), temp_mtime);
 
             auto file_size = std::filesystem::file_size(dest_path);
             total_bytes += file_size;
@@ -3826,9 +3855,11 @@ bool BurstCollectorService::executeBurstCycle() {
             // SDD-056 D2 (b): with an exact listing, a copy short by any byte
             // is not done.
             if (f.size_bytes > 0 && bytes < f.size_bytes) return false;
-            if (!edf) {
+            if (!edf || f.size_bytes == 0) {
                 // D5: a .crc keeps its size when rewritten; done only when the
-                // archive copy carries the stamp this listing shows.
+                // archive copy carries the stamp this listing shows. Issue
+                // #164: so is an EDF listed in KB only, whose growth inside
+                // the same KB only the stamp shows.
                 const auto stamp = static_cast<std::time_t>(machine_clock::stampOf(f));
                 std::time_t mtime = 0;
                 long long size = 0;

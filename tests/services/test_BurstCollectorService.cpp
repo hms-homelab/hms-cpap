@@ -4756,6 +4756,128 @@ TEST_F(BurstOrchestrationTest, Sdd054_AFullyDoneFolderIsNeverListedAgain) {
     EXPECT_EQ(src_raw->folder_lists["20261012"], settled) << "fully done: never listed again";
 }
 
+// ── Issue #164: a file written inside the same KB on a KB-only listing ──────
+//
+// An ez Share lists whole KB. The machine wrote the PLD 542 bytes more and the
+// EVE four more Apneas (808 -> 968 bytes) after they were fetched; both stayed
+// inside their KB, so every check held the short copies current and done. The
+// listing's stamp moved, and that is what the copies are now held to.
+TEST_F(BurstOrchestrationTest, Issue164_AFileWrittenInsideTheSameKbIsFetchedAgain) {
+    namespace fs = std::filesystem;
+    const std::string pld = "20261012_220000_PLD.edf", eve = "20261012_215900_EVE.edf";
+    auto edfOf = [](size_t n, char fill) {
+        std::string s = "0       ";
+        s.resize(n, fill);
+        return s;
+    };
+    long long now = kSdd054T0;
+    auto svc = makeService([&](FakeDataSource& ds) {
+        ds.date_folders = {"20261012", "20261013"};
+        ds.folder_files["20261012"] = {mkStampedEntry("20261012_220000_BRP.edf", 1, 2026, 10, 13, 6, 0, 0),
+                                       mkStampedEntry(pld, 248, 2026, 10, 13, 6, 0, 0),
+                                       mkStampedEntry(eve, 0, 2026, 10, 13, 6, 0, 0)};
+        // The next night is the card's newest write, so 20261012 is not tonight.
+        ds.folder_files["20261013"] = {mkStampedEntry("20261013_220000_BRP.edf", 1, 2026, 10, 14, 22, 50, 0),
+                                       mkStampedEntry("20261013_220000_PLD.edf", 1, 2026, 10, 14, 22, 50, 0)};
+        ds.bytes["20261012_220000_BRP.edf"] = edfOf(1100, 'b');
+        ds.bytes[pld] = edfOf(254304, 'p');
+        ds.bytes[eve] = edfOf(808, 'e');
+    });
+    onSdd054Clock(*svc, now);
+    expectFreshDownload(*db_raw);
+
+    svc->runBurstCycleForTest();                       // first look: the short copies
+    src_raw->ranged_from.clear();
+    // The machine writes both again, each inside the KB it was listed at.
+    src_raw->bytes[pld] = edfOf(254846, 'p');
+    src_raw->bytes[eve] = edfOf(968, 'e');
+    for (auto& e : src_raw->folder_files["20261012"])
+        if (e.name == pld || e.name == eve) e.minute = 7;
+    for (long long m : {1, 6, 36, 66, 70, 75, 80}) {   // live, stop, checkpoints
+        now = kSdd054T0 + m * kSdd054Min;
+        svc->runBurstCycleForTest();
+    }
+
+    const auto arc = archive_dir / "DATALOG" / "20261012";
+    EXPECT_EQ(fs::file_size(arc / pld), 254846u) << "the 542 bytes written inside the KB";
+    EXPECT_EQ(fs::file_size(arc / eve), 968u) << "the four Apneas written inside the KB";
+    for (const auto& [name, from] : src_raw->ranged_from)
+        if (name == pld) EXPECT_GT(from, 0u) << "a held copy is resumed, never fetched whole";
+
+    // And it settles: every file done once the archive holds the stamp the
+    // listing shows, and nothing is fetched again.
+    const auto& st = svc->storedListingsForTest().at("20261012");
+    EXPECT_EQ(st.done_files.size(), 3u);
+    const size_t fetched = src_raw->downloaded_files.size() + src_raw->ranged_files.size();
+    now += kSdd054Min;
+    svc->runBurstCycleForTest();
+    EXPECT_EQ(src_raw->downloaded_files.size() + src_raw->ranged_files.size(), fetched)
+        << "nothing fetched again once the stamps match";
+}
+
+// A held copy that may already be the card's whole file is asked from one byte
+// back, never at its end (a range at or past the end can wedge an ez Share).
+TEST_F(BurstOrchestrationTest, Issue164_AKbOnlyCopyIsResumedOneByteBackNotAtItsEnd) {
+    namespace fs = std::filesystem;
+    const std::string pld = "20261012_220000_PLD.edf";
+    std::string full = "0       ";
+    full.resize(254846, 'p');
+    long long now = kSdd054T0;
+    auto svc = makeService([&](FakeDataSource& ds) {
+        ds.date_folders = {"20261012", "20261013"};
+        ds.folder_files["20261012"] = {mkStampedEntry("20261012_220000_BRP.edf", 1, 2026, 10, 13, 6, 0, 0),
+                                       mkStampedEntry(pld, 248, 2026, 10, 13, 6, 7, 0)};
+        ds.folder_files["20261013"] = {mkEntry("20261013_220000_BRP.edf", 1)};
+        ds.bytes["20261012_220000_BRP.edf"] = std::string("0       ") + std::string(1100, 'b');
+        ds.bytes[pld] = full;
+    });
+    onSdd054Clock(*svc, now);
+    expectFreshDownload(*db_raw);
+    // A working copy of the whole file from an earlier burst, its stamp older.
+    const auto tmp = temp_dir / "20261012";
+    fs::create_directories(tmp);
+    std::ofstream(tmp / pld, std::ios::binary) << full;
+    ASSERT_TRUE(setFileMtime((tmp / pld).string().c_str(), cardStampOf(2026, 10, 13, 6, 0, 0)));
+
+    svc->runBurstCycleForTest();
+
+    bool asked = false;
+    for (const auto& [name, from] : src_raw->ranged_from) {
+        if (name != pld) continue;
+        asked = true;
+        EXPECT_LT(from, full.size()) << "never at or past the file's end";
+    }
+    EXPECT_TRUE(asked) << "its stamp moved: it is asked";
+    EXPECT_EQ(fs::file_size(archive_dir / "DATALOG" / "20261012" / pld), full.size());
+}
+
+TEST_F(BurstOrchestrationTest, Issue164_TheArchiveKeepsTheCardStampOnAnEdf) {
+    namespace fs = std::filesystem;
+    auto svc = makeService(&BurstOrchestrationTest::seedOneSession);
+    const auto tmp = temp_dir / "20261016";
+    const auto arc = archive_dir / "DATALOG" / "20261016";
+    fs::create_directories(tmp);
+    fs::create_directories(arc);
+    const std::time_t card = cardStampOf(2026, 10, 17, 0, 5, 58);
+    std::string eve = "0       ";
+    eve.resize(968, 'e');
+    std::ofstream(tmp / "20261016_235259_EVE.edf", std::ios::binary) << eve;   // new to the archive
+    std::ofstream(tmp / "20261016_235259_PLD.edf", std::ios::binary) << eve;   // the same as it holds
+    std::ofstream(arc / "20261016_235259_PLD.edf", std::ios::binary) << eve;
+    for (const char* n : {"20261016_235259_EVE.edf", "20261016_235259_PLD.edf"})
+        ASSERT_TRUE(setFileMtime((tmp / n).string().c_str(), card));
+
+    ASSERT_TRUE(svc->archiveSessionFilesForTest("20261016", temp_dir.string(), archive_dir.string()));
+
+    for (const char* n : {"20261016_235259_EVE.edf", "20261016_235259_PLD.edf"}) {
+        std::time_t mtime = 0;
+        long long size = 0;
+        ASSERT_TRUE(fileStat((arc / n).string().c_str(), mtime, size)) << n;
+        EXPECT_EQ(mtime, card) << n << " keeps the card's stamp";
+        EXPECT_EQ(size, 968) << n;
+    }
+}
+
 // ── Issue #126: a night after midnight, and a done folder whose night is gone ──
 
 namespace {
