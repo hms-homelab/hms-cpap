@@ -24,7 +24,8 @@
 //   learned/card.cbl1               the install's latest learn, as uploaded
 //   learned/card.json               when, from which file, and its summary
 //   <sender>/batches/learned.cbl1   the copy a bridge rebuilds from (D4, D5)
-//   <sender>/batches/learned.json   its summary, so a check never inflates it
+//   <sender>/batches/learned.json   its summary, so a check never inflates it,
+//                                   and its place in the bridge's stream
 //
 #include "sleepbridge/Rebuilder.h"
 
@@ -46,6 +47,10 @@ inline constexpr const char* kLearnedCardFile = "card.cbl1";
 inline constexpr const char* kLearnedCardMeta = "card.json";
 inline constexpr const char* kBridgeLearned     = "learned.cbl1";
 inline constexpr const char* kBridgeLearnedMeta = "learned.json";
+/// learned.json's place of the read in the bridge's stream: the highest
+/// sequence banked when it arrived (0: none yet). The read applies before the
+/// first record past it.
+inline constexpr const char* kLearnedAfterSeq = "after_seq";
 
 struct LearnedCard {
     Json::Value statement{Json::objectValue};
@@ -113,16 +118,23 @@ Json::Value readLearnedMeta(const std::string& root);
 /// A bridge's learned.json, or null when it holds no learned card.
 Json::Value readBridgeLearned(const std::string& batches_dir);
 
-/// Copies a learn into a bridge's batches/ (learned.cbl1 and learned.json).
+/// Copies a learn into a bridge's batches/ (learned.cbl1 and learned.json),
+/// recording in learned.json its place in the bridge's stream (after_seq,
+/// the bridge's mark from cursor.json).
+/// `after_seq`, when given, is the read's place instead of the bridge's mark:
+/// a bridge first seen after the read was uploaded takes it ahead of anything
+/// it sent (0), since the read came first.
 bool giveBridgeLearned(const std::string& batches_dir, const std::string& bytes,
-                       const Json::Value& summary, std::string* why);
+                       const Json::Value& summary, std::string* why,
+                       std::optional<int64_t> after_seq = std::nullopt);
 
 /// How a bridge's rebuild used the learned card it holds.
 struct LearnedUse {
-    /// "" (holds none), "fed", "fat16", "another_layout", "session_zero",
-    /// "unreadable".
+    /// "" (holds none), "pending" (waits for its place in the stream), "fed",
+    /// "fat16", "another_layout", "no_position" (kept before its place was
+    /// recorded), "unreadable".
     std::string state;
-    std::string why;           // for every state but "" and "fed"
+    std::string why;           // for every state but "", "pending" and "fed"
     int         sectors{0};    // fed this rebuild
     Json::Value summary{Json::nullValue};
     // SDD-061 D9: the learned files' contents fed after the sectors.

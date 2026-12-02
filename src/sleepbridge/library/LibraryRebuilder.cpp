@@ -71,6 +71,18 @@ public:
         rebuild_.addCardStatement(s);
     }
 
+    bool cardRead(uint64_t seq, const RebuildCardRead& read) override {
+        ::sleepbridge::CardRead c;
+        c.partition_lba       = read.partition_lba;
+        c.sectors_per_cluster = read.sectors_per_cluster;
+        c.data_begin_lba      = read.data_begin_lba;
+        c.root_cluster        = read.root_cluster;
+        c.sectors.reserve(read.sectors.size());
+        for (const auto& [lba, data] : read.sectors)
+            c.sectors.emplace_back(lba, std::vector<uint8_t>(data.begin(), data.end()));
+        return rebuild_.addCardRead(seq, c);
+    }
+
     RebuildLook look() override {
         ::sleepbridge::Look l = rebuild_.look();
         RebuildLook out;

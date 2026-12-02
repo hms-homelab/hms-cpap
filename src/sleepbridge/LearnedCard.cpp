@@ -315,10 +315,24 @@ Json::Value readBridgeLearned(const std::string& batches_dir) {
 }
 
 bool giveBridgeLearned(const std::string& batches_dir, const std::string& bytes,
-                       const Json::Value& summary, std::string* why) {
+                       const Json::Value& summary, std::string* why,
+                       std::optional<int64_t> after_seq) {
     std::error_code ec;
     fs::create_directories(batches_dir, ec);
-    const std::string text = compact(summary) + "\n";
+    // Its place in the stream: the bridge's mark as the read arrives, unless
+    // the caller knows it came first. The rebuild applies it before the first
+    // record past it.
+    if (!after_seq) {
+        const auto cursor = readCursorFile(batches_dir);
+        if (!cursor) {
+            if (why) *why = "the bridge's cursor could not be read, so the card read has no place in its stream";
+            return false;
+        }
+        after_seq = static_cast<int64_t>(cursor->high_water);
+    }
+    Json::Value v = summary.isObject() ? summary : Json::Value(Json::objectValue);
+    v[kLearnedAfterSeq] = static_cast<Json::Int64>(*after_seq);
+    const std::string text = compact(v) + "\n";
     // The sectors first: a learned.json without them names nothing.
     return durableWrite((fs::path(batches_dir) / kBridgeLearned).string(), bytes.data(), bytes.size(),
                         why) &&
@@ -331,9 +345,9 @@ LearnedVerdict learnedVerdict(const LearnedUse& use, bool stepped, const Rebuild
     if (use.state == "another_layout") return {"mismatch", "the card's own boot sector says another layout"};
     if (use.state == "fat16")
         return {"not_used", "This card is FAT16; the Sleep Bridge rebuild reads FAT32 cards."};
-    if (use.state == "session_zero")
-        return {"not_used", "the bridge numbers its sessions from 0, where the learned card would go"};
-    if (use.state == "unreadable") return {"not_used", use.why};
+    if (use.state == "unreadable" || use.state == "no_position") return {"not_used", use.why};
+    if (use.state == "pending")
+        return {"waiting", "the card read applies from the bridge's first record after it"};
     if (use.state != "fed" || !stepped) return {"waiting", "the bridge has not been rebuilt since the learn"};
     if (holding && holding_reason == "geometry_failed")
         return {"mismatch", "the machine's writes contradict the learned layout"};
@@ -343,6 +357,8 @@ LearnedVerdict learnedVerdict(const LearnedUse& use, bool stepped, const Rebuild
         if (g.confirmed_by == "test")
             return {"latched", "the machine's writes landed where the card's layout says"};
         if (g.confirmed_by == "cid") return {"latched", "the machine mounted the same card"};
+        if (g.confirmed_by == "learned")
+            return {"latched", "the card read is in use; the machine's writes after it go on top"};
     }
     return {"waiting", "the machine has not written to the card since it was learned"};
 }

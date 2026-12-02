@@ -164,16 +164,11 @@ std::vector<std::string> BatchStore::senders() const {
     return out;
 }
 
-std::optional<CursorState> BatchStore::cursorOf(const std::string& sender) {
-    const auto it = cursors_.find(sender);
-    if (it != cursors_.end()) return it->second;
-    const fs::path p = fs::path(batchesDir(sender)) / "cursor.json";
+std::optional<CursorState> readCursorFile(const std::string& batches_dir) {
+    const fs::path p = fs::path(batches_dir) / "cursor.json";
     CursorState s;
     std::error_code ec;
-    if (!fs::exists(p, ec)) {
-        cursors_[sender] = s;
-        return s;
-    }
+    if (!fs::exists(p, ec)) return s;
     std::ifstream f(p, std::ios::binary);
     Json::Value v;
     Json::CharReaderBuilder rb;
@@ -182,7 +177,14 @@ std::optional<CursorState> BatchStore::cursorOf(const std::string& sender) {
         return std::nullopt;
     s.exists     = true;
     s.high_water = v["high_water"].asInt64();
-    cursors_[sender] = s;
+    return s;
+}
+
+std::optional<CursorState> BatchStore::cursorOf(const std::string& sender) {
+    const auto it = cursors_.find(sender);
+    if (it != cursors_.end()) return it->second;
+    const auto s = readCursorFile(batchesDir(sender));
+    if (s) cursors_[sender] = *s;
     return s;
 }
 

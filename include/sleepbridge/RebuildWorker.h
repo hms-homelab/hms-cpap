@@ -106,7 +106,12 @@ public:
 
 private:
     void feedBatchFile(const std::string& path, StepReport& r);
-    void feedLearned();
+    /// Reads the learned card the bridge holds and keeps it for its place in
+    /// the stream (SDD-061): nothing is fed here.
+    void loadLearned();
+    /// Hands the kept card read to the rebuild at `seq`, the first record
+    /// past its place.
+    void applyLearned(int64_t seq, StepReport& r);
 
     BatchStore&                 store_;
     std::string                 sender_;
@@ -117,6 +122,10 @@ private:
     RebuildGeometry             geometry_;
     std::string                 held_json_;
     LearnedUse                  learned_;
+    /// The card read waiting for its place, and that place: the highest
+    /// sequence banked when it arrived. Empty once handed over.
+    std::optional<RebuildCardRead> learned_read_;
+    int64_t                        learned_after_{0};
 };
 
 }  // namespace hms_cpap::sleepbridge

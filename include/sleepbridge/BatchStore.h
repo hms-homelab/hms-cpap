@@ -52,6 +52,11 @@ struct Stored {
 /// before: a temporary name in the same folder, flushed to disk, renamed over.
 bool durableWrite(const std::string& path, const void* data, size_t len, std::string* error);
 
+/// The mark a bridge's cursor.json holds, read from disk (no lock: the file
+/// is only ever replaced whole). Not `exists` when there is none yet; nullopt
+/// when the file is there but unreadable.
+std::optional<CursorState> readCursorFile(const std::string& batches_dir);
+
 class BatchStore {
 public:
     explicit BatchStore(std::string root);

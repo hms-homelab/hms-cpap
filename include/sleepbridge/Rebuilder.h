@@ -21,6 +21,7 @@
 #include <memory>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace hms_cpap::sleepbridge {
@@ -97,6 +98,19 @@ struct RebuildLook {
     RebuildGeometry geometry;
 };
 
+/// A card read on a computer (SDD-061): its sectors as the computer read
+/// them, the layout and folders first, then the sectors its files sit in.
+struct RebuildCardRead {
+    /// Where its boot sector is; the layout is that sector's when it parses,
+    /// else the numbers below.
+    uint32_t partition_lba{0};
+    uint32_t sectors_per_cluster{0};
+    uint32_t data_begin_lba{0};
+    uint32_t root_cluster{2};
+    /// (lba, 512 bytes), laid in this order: a later one at the same LBA wins.
+    std::vector<std::pair<uint32_t, std::string>> sectors;
+};
+
 /// One bridge's card, rebuilt. Records fed in sequence order; a record fed
 /// twice changes nothing. Called from one thread.
 class IRebuilder {
@@ -106,6 +120,14 @@ public:
     virtual void record(uint64_t seq, uint32_t lba, const uint8_t* sector512, bool read) = 0;
     /// The card statement, at its place in the stream.
     virtual void card(const CardStatement& statement) = 0;
+    /// A card read, at its place in the stream: `seq` is the first record
+    /// after the read was taken, handed here just before that record. A new
+    /// image of the read's layout starts there with the read as its bottom
+    /// layer, so every later record outranks it; records held from before it
+    /// stay unapplied. False, nothing applied, when the bridge session already
+    /// read another layout from the card's own boot sector (another card's
+    /// read, set aside).
+    virtual bool cardRead(uint64_t seq, const RebuildCardRead& read) = 0;
     virtual RebuildLook look() = 0;
 };
 

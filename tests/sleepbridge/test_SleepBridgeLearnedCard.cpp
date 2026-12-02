@@ -33,12 +33,21 @@ struct Fed {
     std::string data;   // the 512 bytes
 };
 
+// A card read handed to the rebuild: where in the stream, and what it held.
+struct ReadSeen {
+    uint64_t seq;
+    size_t   records_before;   // how many records the rebuild had by then
+    RebuildCardRead read;
+};
+
 struct Recorded {
     std::vector<Fed> fed;
+    std::vector<ReadSeen> reads;
+    bool refuse_reads{false};   // as the rebuild does for another card's read
     int built{0};
 };
 
-// Records every record in order; trusts nothing, writes nothing.
+// Records every record and card read in order; trusts nothing, writes nothing.
 class Recorder : public IRebuilder {
 public:
     explicit Recorder(std::shared_ptr<Recorded> r) : r_(std::move(r)) { ++r_->built; }
@@ -46,6 +55,10 @@ public:
         r_->fed.push_back({seq, lba, read, std::string(reinterpret_cast<const char*>(data), kSectorSize)});
     }
     void card(const CardStatement&) override {}
+    bool cardRead(uint64_t seq, const RebuildCardRead& read) override {
+        r_->reads.push_back({seq, r_->fed.size(), read});
+        return !r_->refuse_reads;
+    }
     RebuildLook look() override { return {}; }
 
 private:
@@ -220,93 +233,123 @@ TEST(LearnedCard, LayoutsAgreeOnClustersDataAndFat) {
 
 // ── The rebuild: fed first, as a mount read in session 0 ────────────────────
 
-TEST(LearnedCard, TheLearnedSectorsGoFirstAsReadsInSessionZero) {
+// SDD-061: a card read applies at its place in the stream, not ahead of it.
+// Fed at sequence 0, the first card change after it threw it away (a bridge
+// moved from a ResMed card to a prisma's, 2026-12-02).
+TEST(LearnedCard, TheCardReadIsHandedOverBeforeTheFirstRecordPastItsPlace) {
     TempDir t;
     BatchStore store(t.path.string());
     const auto c = lctest::card();
-    bank(store, kSender, run(kSession1 + 1, 2, 300));
+    bank(store, kSender, run(kSession1 + 1, 2, 300));   // banked before the read
     ASSERT_TRUE(giveBridgeLearned(store.batchesDir(kSender), c.cbl1(),
                                   learnedSummary(*decodeLearnedCard(c.cbl1(), nullptr)), nullptr));
+    EXPECT_EQ(readBridgeLearned(store.batchesDir(kSender))[kLearnedAfterSeq].asInt64(),
+              static_cast<int64_t>(kSession1 + 2))
+        << "its place: the highest sequence banked when it arrived";
 
     auto rec = std::make_shared<Recorded>();
     RebuildWorker w(store, kSender, recorder(rec));
+    EXPECT_EQ(w.learned().state, "pending");
+    // Every record up to its place is in: the read is the newest thing there
+    // is, so it applies now, just past its place.
     const auto r = w.step();
     EXPECT_EQ(w.learned().state, "fed");
+    ASSERT_EQ(rec->reads.size(), 1u);
+    EXPECT_EQ(rec->reads[0].seq, kSession1 + 3);
+    EXPECT_EQ(rec->reads[0].records_before, 2u) << "after the records it is newer than";
+    EXPECT_EQ(rec->reads[0].read.sectors.size(), c.sectors.size());
     EXPECT_EQ(r.learned_fed, 5);
-    EXPECT_EQ(r.records_fed, 2);   // the seed is not counted as capture
-    ASSERT_EQ(rec->fed.size(), 7u);
-    for (size_t i = 0; i < 5; i++) {
-        EXPECT_EQ(rec->fed[i].seq, i);
-        EXPECT_EQ(rec->fed[i].lba, c.sectors[i].first);
-        EXPECT_TRUE(rec->fed[i].read);
-    }
-    EXPECT_EQ(rec->fed[5].seq, kSession1 + 1);
-    EXPECT_FALSE(rec->fed[5].read);
+    EXPECT_EQ(r.records_fed, 2);   // the read is not counted as capture
+    for (const auto& f : rec->fed) EXPECT_GE(f.seq, kSession1) << "nothing goes to session 0";
 
-    // Only once per rebuilder: the next batch adds only itself.
+    // Only once per rebuilder: later records go after it.
     bank(store, kSender, run(kSession1 + 3, 1, 302));
-    const auto r2 = w.step();
-    EXPECT_EQ(r2.learned_fed, 0);
-    EXPECT_EQ(rec->fed.size(), 8u);
+    EXPECT_EQ(w.step().learned_fed, 0);
+    EXPECT_EQ(rec->reads.size(), 1u);
+    EXPECT_EQ(rec->fed.size(), 3u);
 }
 
-TEST(LearnedCard, ARestartFeedsItAgainBeforeTheBank) {
+TEST(LearnedCard, ARestartHandsItOverAgainAtTheSamePlace) {
     TempDir t;
     BatchStore store(t.path.string());
     const auto c = lctest::card();
     bank(store, kSender, run(kSession1 + 1, 2, 300));
     giveBridgeLearned(store.batchesDir(kSender), c.cbl1(), Json::objectValue, nullptr);
+    bank(store, kSender, run(kSession1 + 3, 2, 302));
     {
         auto rec = std::make_shared<Recorded>();
         RebuildWorker w(store, kSender, recorder(rec));
         w.step();
+        ASSERT_EQ(rec->reads.size(), 1u);
     }
     auto rec = std::make_shared<Recorded>();
     RebuildWorker again(store, kSender, recorder(rec));
     again.step();
-    ASSERT_EQ(rec->fed.size(), 7u);
-    EXPECT_EQ(rec->fed[0].seq, 0u);
-    EXPECT_EQ(rec->fed[5].seq, kSession1 + 1);
+    ASSERT_EQ(rec->reads.size(), 1u);
+    EXPECT_EQ(rec->reads[0].seq, kSession1 + 3);
+    EXPECT_EQ(rec->reads[0].records_before, 2u);
+    EXPECT_EQ(rec->fed.size(), 4u);
 }
 
-TEST(LearnedCard, ALayoutTheBridgeReadFromItsOwnCardWins) {
+TEST(LearnedCard, AReadKeptBeforeItsPlaceWasRecordedIsNotFed) {
+    TempDir t;
+    BatchStore store(t.path.string());
+    const auto c = lctest::card();
+    bank(store, kSender, run(kSession1 + 1, 2, 300));
+    giveBridgeLearned(store.batchesDir(kSender), c.cbl1(), Json::objectValue, nullptr);
+    // As a build before the place was recorded kept it.
+    Json::Value meta = readBridgeLearned(store.batchesDir(kSender));
+    meta.removeMember(kLearnedAfterSeq);
+    Json::StreamWriterBuilder wb;
+    wb["indentation"] = "";
+    writeFile(fs::path(store.batchesDir(kSender)) / "learned.json", Json::writeString(wb, meta));
+    bank(store, kSender, run(kSession1 + 3, 1, 302));
+
+    auto rec = std::make_shared<Recorded>();
+    RebuildWorker w(store, kSender, recorder(rec));
+    w.step();
+    EXPECT_EQ(w.learned().state, "no_position");
+    EXPECT_NE(w.learned().why.find("re-upload the card read"), std::string::npos);
+    EXPECT_TRUE(rec->reads.empty());
+    EXPECT_EQ(rec->fed.size(), 3u);
+}
+
+// SDD-061 D7: a layout the bridge read from its own card wins, decided by the
+// rebuild at the read's place, not by the layout the bridge holds now (which
+// may be a later card's).
+TEST(LearnedCard, ARebuildThatReadAnotherLayoutSetsTheReadAside) {
     TempDir t;
     BatchStore store(t.path.string());
     const auto c = lctest::card();
     bank(store, kSender, run(kSession1 + 1, 1, 300));
     giveBridgeLearned(store.batchesDir(kSender), c.cbl1(), Json::objectValue, nullptr);
+    bank(store, kSender, run(kSession1 + 2, 1, 301));
+
+    auto rec = std::make_shared<Recorded>();
+    rec->refuse_reads = true;
+    RebuildWorker w(store, kSender, recorder(rec));
+    w.step();
+    EXPECT_EQ(w.learned().state, "another_layout");
+    ASSERT_EQ(rec->reads.size(), 1u);
+    EXPECT_EQ(rec->fed.size(), 2u);   // the bank, untouched
+}
+
+TEST(LearnedCard, ALaterCardsLayoutDoesNotRefuseTheReadAtItsPlace) {
+    TempDir t;
+    BatchStore store(t.path.string());
+    const auto c = lctest::card();
+    bank(store, kSender, run(kSession1 + 1, 1, 300));
+    giveBridgeLearned(store.batchesDir(kSender), c.cbl1(), Json::objectValue, nullptr);
+    bank(store, kSender, run(kSession1 + 2, 1, 301));
+    // The bridge has since moved to another card: its geometry says so.
     writeFile(fs::path(store.batchesDir(kSender)) / kGeometryFile, geometryJson(readGeometry(64, 24576, 3)));
 
     auto rec = std::make_shared<Recorded>();
     RebuildWorker w(store, kSender, recorder(rec));
     w.step();
-    EXPECT_EQ(w.learned().state, "another_layout");
-    ASSERT_EQ(rec->fed.size(), 1u);   // the bank alone
-    EXPECT_EQ(rec->fed[0].seq, kSession1 + 1);
-}
-
-TEST(LearnedCard, TheSameLayoutReadFromTheCardIsStillFed) {
-    TempDir t;
-    BatchStore store(t.path.string());
-    const auto c = lctest::card();
-    bank(store, kSender, run(kSession1 + 1, 1, 300));
-    giveBridgeLearned(store.batchesDir(kSender), c.cbl1(), Json::objectValue, nullptr);
-    writeFile(fs::path(store.batchesDir(kSender)) / kGeometryFile, geometryJson(readGeometry(8, 240, 3)));
-    auto rec = std::make_shared<Recorded>();
-    RebuildWorker w(store, kSender, recorder(rec));
     EXPECT_EQ(w.learned().state, "fed");
-}
-
-TEST(LearnedCard, NotFedToABankThatStreamedInSessionZero) {
-    TempDir t;
-    BatchStore store(t.path.string());
-    const auto c = lctest::card();
-    bank(store, kSender, run(1, 1, 300));
-    giveBridgeLearned(store.batchesDir(kSender), c.cbl1(), Json::objectValue, nullptr);
-    auto rec = std::make_shared<Recorded>();
-    RebuildWorker w(store, kSender, recorder(rec));
-    EXPECT_EQ(w.learned().state, "session_zero");
-    EXPECT_TRUE(rec->fed.empty());
+    ASSERT_EQ(rec->reads.size(), 1u);
+    EXPECT_EQ(rec->reads[0].seq, kSession1 + 2);
 }
 
 TEST(LearnedCard, AFat16CardIsKeptButNotFed) {
@@ -496,11 +539,21 @@ std::vector<LearnedFile> files() {
 
 /// The card as the rebuild sees it once every record is applied in sequence
 /// order: the last record at each LBA.
+// The card as the rebuild sees it: as the component does, a card read starts
+// the image over at its sequence, its sectors the bottom layer, and only the
+// records from there on lie over it.
 std::map<uint32_t, std::string> applied(const Recorded& r) {
     std::vector<Fed> fed = r.fed;
     std::stable_sort(fed.begin(), fed.end(), [](const Fed& a, const Fed& b) { return a.seq < b.seq; });
     std::map<uint32_t, std::string> card;
-    for (const auto& f : fed) card[f.lba] = f.data;
+    uint64_t from = 0;
+    if (!r.reads.empty()) {
+        const auto& last = r.reads.back();
+        for (const auto& [lba, data] : last.read.sectors) card[lba] = data;
+        from = last.seq;
+    }
+    for (const auto& f : fed)
+        if (f.seq >= from) card[f.lba] = f.data;
     return card;
 }
 
@@ -549,12 +602,13 @@ TEST(LearnedFiles, AFileWrittenBeforeCaptureIsWholeAndACapturedWriteWins) {
     TempDir t;
     BatchStore store(t.path.string());
     const auto c = cardWithFiles();
-    // Tonight's capture: one sector of the file rewritten (an append landing
-    // in its last cluster), and nothing of the rest, written before the bridge.
-    bank(store, kSender, batch(kSession1 + 1, {266}));
+    // The card read first; tonight's capture after it: one sector of the file
+    // rewritten (an append landing in its last cluster), nothing of the rest,
+    // which was written before the bridge.
     ASSERT_TRUE(giveBridgeLearned(store.batchesDir(kSender), c.cbl1(),
                                   learnedSummary(*decodeLearnedCard(c.cbl1(), nullptr)), nullptr));
     writeFile(fs::path(store.batchesDir(kSender)) / kBridgeLearnedFiles, encodeLearnedFiles(files()));
+    bank(store, kSender, batch(kSession1 + 1, {266}));
 
     auto rec = std::make_shared<Recorded>();
     RebuildWorker w(store, kSender, recorder(rec));
@@ -565,14 +619,14 @@ TEST(LearnedFiles, AFileWrittenBeforeCaptureIsWholeAndACapturedWriteWins) {
     EXPECT_EQ(r.learned_fed, static_cast<int>(c.sectors.size()) + 11);
     EXPECT_EQ(r.records_fed, 1);
 
-    // All seeded in session 0, after the learned sectors, as reads.
-    for (size_t i = c.sectors.size(); i < c.sectors.size() + 11; i++) {
-        EXPECT_EQ(rec->fed[i].seq, i);
-        EXPECT_TRUE(rec->fed[i].read);
-        EXPECT_LT(rec->fed[i].seq, kSession1);
-    }
+    // The learned files' sectors go with the read, after the card's own, at
+    // its place: just before the capture.
+    ASSERT_EQ(rec->reads.size(), 1u);
+    EXPECT_EQ(rec->reads[0].seq, kSession1 + 1);
+    EXPECT_EQ(rec->reads[0].records_before, 0u);
+    EXPECT_EQ(rec->reads[0].read.sectors.size(), c.sectors.size() + 11);
     // The file is whole on the card the rebuild sees, and the captured write
-    // outranks the seeded sector at 266.
+    // after the read outranks the read's sector at 266.
     const auto card = applied(*rec);
     const auto content = fileBytes(kFileBytes, 'a');
     for (uint32_t lba = 264; lba <= 273; lba++) ASSERT_TRUE(card.count(lba)) << lba;

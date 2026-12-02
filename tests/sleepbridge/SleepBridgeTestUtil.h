@@ -148,6 +148,7 @@ struct FakeLog {
     std::vector<uint64_t> seqs;   // every sequence fed, in order
     int cards{0};
     int reads{0};
+    std::vector<uint64_t> card_reads;   // the sequence each card read was handed at
     std::vector<RebuildStart> starts;   // what each rebuilder was built from
     std::string machine{"resmed"};      // what a look says, once trusted
 };
@@ -165,6 +166,10 @@ public:
     void card(const CardStatement&) override {
         ++log_->cards;
         if (!geometry_.valid()) geometry_ = fakeGeometry("stated");
+    }
+    bool cardRead(uint64_t seq, const RebuildCardRead&) override {
+        log_->card_reads.push_back(seq);
+        return true;
     }
     void record(uint64_t seq, uint32_t lba, const uint8_t* s, bool read) override {
         log_->seqs.push_back(seq);

@@ -157,15 +157,16 @@ RebuildWorker::RebuildWorker(BatchStore& store, std::string sender, const Rebuil
     // once, replaced by the file after the next look.
     if (!start.geometry.valid()) readAll(bdir / "rebuild.state", start.legacy_state);
     if (factory) rebuilder_ = factory(start);
-    if (rebuilder_) feedLearned();
+    if (rebuilder_) loadLearned();
 }
 
-void RebuildWorker::feedLearned() {
+void RebuildWorker::loadLearned() {
     const fs::path bdir = store_.batchesDir(sender_);
     const fs::path path = bdir / kBridgeLearned;
     std::error_code ec;
     if (!fs::exists(path, ec)) return;
-    learned_.summary = readBridgeLearned(bdir.string());
+    const Json::Value held = readBridgeLearned(bdir.string());
+    learned_.summary       = held;
     auto notFed = [this](const char* state, const std::string& why) {
         learned_.state = state;
         learned_.why   = why;
@@ -177,44 +178,73 @@ void RebuildWorker::feedLearned() {
     if (!card) return notFed("unreadable", why);
     learned_.summary = learnedSummary(*card);
     if (!card->fat32()) return notFed("fat16", "the card is FAT16; the rebuild reads FAT32 cards");
-    // SDD-061 D7: a layout this bridge read from its own card wins.
-    if (knowsOwnLayout(geometry_) && !sameLayout(*card, geometry_))
-        return notFed("another_layout", "the card's own boot sector says another layout");
-    // Session 0 is the learn's; a bridge that streamed in it would collide.
-    for (const auto& e : fs::directory_iterator(bdir, ec)) {
-        const auto rg = batchRange(e.path().filename().string());
-        if (rg && rg->first < (int64_t{1} << 32))
-            return notFed("session_zero", "the bridge streamed in session 0, where the learned card goes");
-    }
-    uint64_t seq = 0;
-    for (const auto& [lba, data] : card->sectors)
-        rebuilder_->record(seq++, lba, reinterpret_cast<const uint8_t*>(data.data()), true);
-    learned_.state   = "fed";
-    learned_.sectors = static_cast<int>(card->sectors.size());
-    std::cout << "[sleepbridge] " << sender_ << " learned card fed first: " << learned_.sectors
-              << " sector(s), layout " << card->sectors_per_cluster << ':' << card->data_begin_lba
-              << ", volume " << card->volume_serial << std::endl;
+    // SDD-061 D7, a layout the bridge read from its own card wins, is decided
+    // by the rebuild at the read's place in the stream (applyLearned), not
+    // here: the layout the bridge holds now may be a later card's.
+    // The read applies at its place in the stream; one kept before that
+    // place was recorded has none.
+    if (!held.isObject() || !held[kLearnedAfterSeq].isIntegral())
+        return notFed("no_position",
+                      "the card read was kept before its place in the stream was recorded; "
+                      "re-upload the card read");
+    learned_.summary[kLearnedAfterSeq] = held[kLearnedAfterSeq];
+    learned_after_ = held[kLearnedAfterSeq].asInt64();
 
-    // SDD-061 D9: the learned files' contents, at their sectors, in the same
-    // session 0 right after the learned sectors: a file the machine appends
-    // to every night is whole from its first captured write on. Every
-    // captured write still outranks them (a higher sequence).
+    RebuildCardRead read;
+    read.partition_lba       = card->partition_lba;
+    read.sectors_per_cluster = card->sectors_per_cluster;
+    read.data_begin_lba      = card->data_begin_lba;
+    read.root_cluster        = card->root_cluster ? card->root_cluster : 2;
+    read.sectors             = card->sectors;
+
+    // SDD-061 D9: the learned files' contents, at their sectors, laid in right
+    // after the learned sectors: a file the machine appends to every night is
+    // whole from its first captured write on. Every captured write after the
+    // read still outranks them.
     std::string blob;
-    if (!fs::exists(bdir / kBridgeLearnedFiles, ec) || !readAll(bdir / kBridgeLearnedFiles, blob)) return;
-    const auto files = decodeLearnedFiles(blob, &why);
-    if (!files) {
-        std::cout << "[sleepbridge] " << sender_ << " learned files not fed: " << why << std::endl;
+    if (fs::exists(bdir / kBridgeLearnedFiles, ec) && readAll(bdir / kBridgeLearnedFiles, blob)) {
+        const auto files = decodeLearnedFiles(blob, &why);
+        if (!files) {
+            std::cout << "[sleepbridge] " << sender_ << " learned files not fed: " << why << std::endl;
+        } else {
+            auto seed = seedLearnedFiles(*card, *files);
+            learned_.files         = seed.files;
+            learned_.file_sectors  = static_cast<int>(seed.sectors.size());
+            learned_.files_skipped = seed.skipped;
+            std::cout << "[sleepbridge] " << sender_ << " learned files: " << seed.files << " of "
+                      << files->size() << " file(s), " << seed.sectors.size() << " sector(s)"
+                      << std::endl;
+            for (const auto& s : seed.skipped)
+                std::cout << "[sleepbridge] " << sender_ << "   not fed: " << s << std::endl;
+            for (auto& s : seed.sectors) read.sectors.push_back(std::move(s));
+        }
+    }
+    learned_read_  = std::move(read);
+    learned_.state = "pending";
+    std::cout << "[sleepbridge] " << sender_ << " learned card (" << card->sectors.size()
+              << " sector(s), layout " << card->sectors_per_cluster << ':' << card->data_begin_lba
+              << ", volume " << card->volume_serial << ") applies after seq " << learned_after_
+              << std::endl;
+}
+
+void RebuildWorker::applyLearned(int64_t seq, StepReport& r) {
+    const bool applied = rebuilder_->cardRead(static_cast<uint64_t>(seq), *learned_read_);
+    const int  card_sectors =
+        static_cast<int>(learned_read_->sectors.size()) - learned_.file_sectors;
+    learned_read_.reset();
+    if (!applied) {
+        learned_.state = "another_layout";
+        learned_.why   = "the bridge read another layout from the card's own boot sector";
+        std::cout << "[sleepbridge] " << sender_ << " learned card not fed at seq " << seq << ": "
+                  << learned_.why << std::endl;
         return;
     }
-    const auto seed = seedLearnedFiles(*card, *files);
-    for (const auto& [lba, data] : seed.sectors)
-        rebuilder_->record(seq++, lba, reinterpret_cast<const uint8_t*>(data.data()), true);
-    learned_.files        = seed.files;
-    learned_.file_sectors = static_cast<int>(seed.sectors.size());
-    learned_.files_skipped = seed.skipped;
-    std::cout << "[sleepbridge] " << sender_ << " learned files fed: " << seed.files << " of " << files->size()
-              << " file(s), " << seed.sectors.size() << " sector(s)" << std::endl;
-    for (const auto& s : seed.skipped) std::cout << "[sleepbridge] " << sender_ << "   not fed: " << s << std::endl;
+    learned_.state   = "fed";
+    learned_.sectors = card_sectors;
+    r.learned_fed += learned_.sectors + learned_.file_sectors;
+    std::cout << "[sleepbridge] " << sender_ << " learned card fed at seq " << seq << ": "
+              << learned_.sectors << " sector(s), " << learned_.file_sectors
+              << " learned file sector(s)" << std::endl;
 }
 
 void RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
@@ -235,6 +265,8 @@ void RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
             ++r.records_skipped;
             continue;
         }
+        // SDD-061: the card read, just before the first record past its place.
+        if (learned_read_ && seq > learned_after_) applyLearned(seq, r);
         rebuilder_->record(static_cast<uint64_t>(seq), b.records[i].lba, b.records[i].data, b.reads);
         fed_through_ = seq;
         ++r.records_fed;
@@ -246,7 +278,6 @@ StepReport RebuildWorker::step(bool force) {
     StepReport r;
     if (!rebuilder_) return r;
     r.catch_up  = first_step_;
-    if (first_step_) r.learned_fed = learned_.sectors + learned_.file_sectors;
     first_step_ = false;
     const fs::path bdir = store_.batchesDir(sender_);
 
@@ -297,7 +328,17 @@ StepReport RebuildWorker::step(bool force) {
         fed_files_.insert(it.name);
     }
 
-    if (items.empty() && !force) return r;
+    // SDD-061: a card read whose place every banked record has reached is the
+    // newest thing this bridge holds. It applies now, at the next sequence
+    // after its place, ahead of any record still to come, instead of waiting
+    // for the bridge's next batch.
+    bool read_now = false;
+    if (learned_read_ && fed_through_.value_or(0) >= learned_after_) {
+        applyLearned(learned_after_ + 1, r);
+        read_now = true;
+    }
+
+    if (items.empty() && !force && !read_now) return r;
 
     const RebuildLook look = rebuilder_->look();
     r.looked         = true;

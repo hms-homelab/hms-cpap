@@ -8,6 +8,11 @@
 #                                  SHA-256 against the pin below, link it
 #   -DSLEEPBRIDGE_ASSET_FILE=...   use a local copy of the asset instead of the
 #                                  download; the SHA-256 pin still applies
+#   -DSLEEPBRIDGE_DEV_ASSET_FILE=...  development only: link an asset packed
+#                                  locally from a component change not yet
+#                                  released, with NO pin check (a warning at
+#                                  every configure). Empty by default; never
+#                                  for a build that ships.
 #
 # OFF (the default for a from-source build), hms-cpap builds and runs without
 # it, and the Sleep Bridge port refuses bridges with "not in this build".
@@ -21,6 +26,8 @@ option(BUILD_WITH_SLEEPBRIDGE "Link the prebuilt Sleep Bridge component (LICENSE
 include(${CMAKE_CURRENT_LIST_DIR}/sleepbridge-pins.cmake)
 
 set(SLEEPBRIDGE_ASSET_FILE "" CACHE FILEPATH "A local copy of the Sleep Bridge asset (optional)")
+set(SLEEPBRIDGE_DEV_ASSET_FILE "" CACHE FILEPATH
+    "Development only: a locally packed Sleep Bridge asset, linked with no pin check")
 
 function(hms_sleepbridge_platform out)
     if(WIN32)
@@ -46,6 +53,18 @@ if(BUILD_WITH_SLEEPBRIDGE)
     hms_sleepbridge_platform(_sb_platform)
     string(REPLACE "-" "_" _sb_key "${_sb_platform}")
     set(_sb_sha "${SLEEPBRIDGE_SHA256_${_sb_key}}")
+
+    if(SLEEPBRIDGE_DEV_ASSET_FILE)
+        # Development only: the local asset is its own pin, unpacked afresh
+        # on every configure.
+        file(SHA256 "${SLEEPBRIDGE_DEV_ASSET_FILE}" _sb_sha)
+        set(SLEEPBRIDGE_VERSION "dev")
+        set(SLEEPBRIDGE_ASSET_FILE "${SLEEPBRIDGE_DEV_ASSET_FILE}")
+        file(REMOVE_RECURSE "${CMAKE_BINARY_DIR}/_deps/sleepbridge-dev-${_sb_platform}")
+        message(WARNING
+            "Sleep Bridge: DEV asset ${SLEEPBRIDGE_DEV_ASSET_FILE} (SHA-256 ${_sb_sha}), NOT "
+            "checked against cmake/sleepbridge-pins.cmake. For testing only; never ship this build.")
+    endif()
 
     if(NOT SLEEPBRIDGE_VERSION OR NOT _sb_sha)
         message(FATAL_ERROR

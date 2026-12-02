@@ -344,7 +344,9 @@ void SleepBridgeService::offerLearned(const std::string& sender) {
     Json::Value summary = meta;
     summary.removeMember("learned_at");
     summary.removeMember("file_name");
-    if (giveBridgeLearned(bdir.string(), bytes, summary, &why))
+    // Uploaded before this bridge was first seen: the read goes ahead of
+    // everything it sent.
+    if (giveBridgeLearned(bdir.string(), bytes, summary, &why, int64_t{0}))
         std::cout << "[sleepbridge] " << sender << " first seen; takes the learned card (volume "
                   << meta.get("volume_serial", "").asString() << ")" << std::endl;
     else
