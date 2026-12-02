@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "services/DataPublisherService.h"
+#include "PosixCompat.h"   // setenv / unsetenv on MSVC
 
 #include <chrono>
 #include <map>
