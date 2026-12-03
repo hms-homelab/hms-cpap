@@ -437,8 +437,7 @@ endif()
 gtest_discover_tests(run_tests DISCOVERY_MODE PRE_TEST)
 
 # The device routes over a real socket: a fragmented text message must be
-# answered (the Drogon this builds against carries third_party/drogon/'s fix,
-# or it fails). Its own binary, since it runs Drogon's app, one per process.
+# answered (Drogon 1.9.11 or later; an older one fails it). Its own binary, since it runs Drogon's app, one per process.
 # POSIX sockets, so not on Windows.
 if(BUILD_WITH_WEB AND NOT WIN32)
     file(GLOB SLEEPBRIDGE_SOURCES "${CMAKE_SOURCE_DIR}/src/sleepbridge/*.cpp"
