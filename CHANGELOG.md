@@ -5,6 +5,51 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.7.0] - 2026-12-03
+
+### Added
+- **A Löwenstein prisma read over its own Bluetooth** (SDD-085). Add a prisma
+  on the Devices page (it allows one bond, so the page says so first), enter
+  the code it shows, and hms-cpap pairs with it in one link. The night is read
+  when therapy stops, on the machine's own day, and the machine is reached at
+  its bonded address while it sleeps. A link that drops during therapy, or a
+  machine that goes to low power, is picked up again; the night is never
+  asked for while therapy runs. Settings has the read schedule, and the
+  Dashboard shows the live figures while the blower runs. All five languages.
+- **A prisma night read over Bluetooth is written as card files for OSCAR**,
+  under `<archive_dir>/prisma/`: the machine's settings and statistics files
+  as it writes them, and for each run its pressure, leak and breath rate (no
+  flow) with the run's start and end. A card night of the same machine and
+  day always wins. SleepHQ refuses these files, so a night known only over
+  Bluetooth is not sent there; the export says why.
+- **A prisma Bluetooth night shows as summary only** in the night list, the
+  night page and the Dashboard: pressure, leak and breath rate, with no AHI or
+  event counts, and its leak is not graded against L/min bands.
+
+### Fixed
+- **A file that grows inside the same KB on an ez Share is fetched again**
+  (#164, found by [nathanzm](https://github.com/nathanzm)). The ez Share lists
+  sizes in whole KB, so a file the machine finished writing after our download
+  but inside the same KB looked complete, and the archive kept a short copy (a
+  PLD file 542 bytes short, an EVE file missing four apneas). Such a copy is
+  now checked against the file's time as well, and a one-time pass repairs the
+  copies earlier versions left short, one night at a time.
+- **A Sleep Bridge card read applies at its place in the stream** (Sleep
+  Bridge component 0.3.3). An uploaded `.cpapcard` was applied ahead of the
+  whole stream, so on a bridge that had moved from one machine's card to
+  another's it was dropped, and files only the read could complete stayed
+  incomplete. Upload the `.cpapcard` again after updating.
+- **The live figures on `cpap/<id>/realtime/current_*` are no longer
+  retained**, so a Home Assistant restart does not replay last night's
+  pressure, flow, leak, SpO2 and the rest as current. The session's state
+  stays retained, and figures older versions retained are cleared once.
+
+### Changed
+- **Drogon 1.9.14, unpatched, in the Docker image and the Raspberry Pi
+  build.** Drogon fixed the fragmented WebSocket read upstream in 1.9.11, so
+  our patch to 1.9.0 is gone.
+- **The parser is v12.8.0.**
+
 ## [7.6.0] - 2026-12-01
 
 ### Added
