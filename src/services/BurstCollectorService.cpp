@@ -4183,12 +4183,13 @@ bool BurstCollectorService::executeBurstCycle() {
                 continue;
             }
 
-            // Skip sessions that were force-completed (manual override)
-            if (db_service_->isForceCompleted(device_id_, session.session_start)) {
-                std::cout << "CPAP: Session " << session.session_prefix
-                          << " force_completed, skipping" << std::endl;
-                continue;
-            }
+            // #167: Force done ends the waiting, never the fetching. A forced
+            // session is still read for what the archive lacks or the card
+            // added, so its folder completes; it is skipped below once there
+            // is nothing to fetch, and it is never reopened. Skipping it here,
+            // before any download, left a night Partial for good when a file
+            // of it had not reached the archive yet.
+            const bool forced = db_service_->isForceCompleted(device_id_, session.session_start);
 
             bool exists_in_db = db_service_->sessionExists(device_id_, session.session_start);
 
@@ -4270,6 +4271,11 @@ bool BurstCollectorService::executeBurstCycle() {
                     }
                 }
             }
+            if (forced && all_unchanged && !has_new_files && archived) {
+                std::cout << "CPAP: Session " << session.session_prefix
+                          << " force_completed and whole, skipping" << std::endl;
+                continue;
+            }
             if (all_unchanged && !has_new_files && archived) {
                 std::cout << "CPAP: Session " << session.session_prefix
                           << " stopped (all checkpoint files unchanged)" << std::endl;
@@ -4336,7 +4342,9 @@ bool BurstCollectorService::executeBurstCycle() {
                 // the mask going back on; it stores what it fetched and keeps
                 // session_end. D5: growth reopens only in the night the machine
                 // is writing.
-                const bool grew = !all_unchanged || has_new_files;
+                // #167: a forced session never grows: what it fetched is stored
+                // and it stays completed, as a repair does.
+                const bool grew = (!all_unchanged || has_new_files) && !forced;
                 const bool in_current_night = session.date_folder == current_night;
                 if (grew && in_current_night) {
                     // Session resumed (mask put back on) — clear session_end so
