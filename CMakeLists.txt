@@ -303,7 +303,9 @@ unset(CMAKE_POLICY_VERSION_MINIMUM)
 FetchContent_Declare(hms_shared
     GIT_REPOSITORY https://github.com/hms-homelab/hms-shared.git
     # v1.9.0: the publish tap, the offline client and canPublish() (SDD-090).
-    GIT_TAG        v1.9.0
+    # v1.9.1: DbPool quotes its connection values and waits on a full pool;
+    # MqttClient no longer deadlocks on connect with Paho C 1.3.13.
+    GIT_TAG        v1.9.1
 )
 FetchContent_Populate(hms_shared)
 
