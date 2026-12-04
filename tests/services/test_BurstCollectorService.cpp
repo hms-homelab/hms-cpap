@@ -2641,17 +2641,23 @@ TEST_F(BurstOrchestrationTest, Sidecar_NeverStored_IsFetched) {
 
 // Scenario 4: A discovered session flagged force-completed must be skipped:
 // no sessionExists/download/checkpoint work for it.
+// A force-completed session that is whole (unchanged, every file archived) is
+// skipped: no download, no checkpoint write, no completion. (Until #167 it was
+// skipped before anything was fetched even when files were missing from the
+// archive; the Issue167 tests below cover that case.)
 TEST_F(BurstOrchestrationTest, ForceCompletedSession_IsSkipped) {
     auto svc = makeService(&BurstOrchestrationTest::seedOneSession);
+    archiveSeededNight({"20200101_220000_BRP.edf", "20200101_220000_PLD.edf",
+                        "20200101_220000_CSL.edf", "20200101_220000_EVE.edf"});
 
     EXPECT_CALL(*db_raw, getLastSessionStart(_))
         .WillRepeatedly(Return(std::nullopt));
     EXPECT_CALL(*db_raw, isForceCompleted(_, _)).WillRepeatedly(Return(true));
-
-    // Force-completed sessions are skipped before sessionExists() is consulted
-    // and before any download/checkpoint persistence.
-    EXPECT_CALL(*db_raw, sessionExists(_, _)).Times(0);
+    EXPECT_CALL(*db_raw, sessionExists(_, _)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*db_raw, getCheckpointFileSizes(_, _)).WillRepeatedly(Return(
+        std::map<std::string, int>{{"20200101_220000_BRP.edf", 100}, {"20200101_220000_PLD.edf", 20}}));
     EXPECT_CALL(*db_raw, updateCheckpointFileSizesMock(_, _)).Times(0);
+    EXPECT_CALL(*db_raw, markSessionCompleted(_, _)).Times(0);
 
     svc->runBurstCycleForTest();
 
@@ -2831,6 +2837,127 @@ TEST_F(BurstOrchestrationTest, ARepairDownloadKeepsTheSessionCompleted) {
     svc->runBurstCycleForTest();
 
     EXPECT_GT(src_raw->download_count, 0) << "the archive must still be repaired";
+}
+
+// ── #167: Force done ends the waiting, never the fetching ────────────────────
+
+// The card of #167, as its owner's log and listing showed it: the night
+// 20261202_004338 in folder 20261201, and a short morning block whose CSL and
+// EVE (800 and 848 bytes) never reached the archive.
+static void seedIssue167(FakeDataSource& ds) {
+    ds.date_folders = {"20261201"};
+    ds.folder_files["20261201"] = {
+        mkEntry("20261202_004338_BRP.edf", 1800),
+        mkEntry("20261202_004338_PLD.edf", 1100),
+        mkEntry("20261202_004338_SA2.edf", 280),
+        mkEntry("20261202_004338_CSL.edf", 1),
+        mkEntry("20261202_004338_EVE.edf", 4),
+        mkEntry("20261202_091552_CSL.edf", 1),
+        mkEntry("20261202_091552_EVE.edf", 1),
+    };
+}
+
+// The night's own files in the archive; the morning block's not.
+static const std::vector<std::string> kIssue167Archived = {
+    "20261202_004338_BRP.edf", "20261202_004338_PLD.edf", "20261202_004338_SA2.edf",
+    "20261202_004338_CSL.edf", "20261202_004338_EVE.edf"};
+
+static std::map<std::string, int> issue167Checkpoints() {
+    return {{"20261202_004338_BRP.edf", 1800}, {"20261202_004338_PLD.edf", 1100},
+            {"20261202_004338_SA2.edf", 280}};
+}
+
+// The report itself: a forced night whose files are not all in the archive.
+// Before the fix the session was skipped before anything was fetched, on every
+// burst, so the folder was never done and the night stayed Partial for good.
+TEST_F(BurstOrchestrationTest, Issue167_AForcedNightStillFetchesTheFilesTheArchiveLacks) {
+    auto svc = makeService(&seedIssue167);
+    archiveSeededNight(kIssue167Archived, "20261201");
+    EXPECT_CALL(*db_raw, getLastSessionStart(_)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, isForceCompleted(_, _)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*db_raw, sessionExists(_, _)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*db_raw, getCheckpointFileSizes(_, _)).WillRepeatedly(Return(issue167Checkpoints()));
+    EXPECT_CALL(*db_raw, getNightlyMetrics(_, _)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, reopenSession(_, _)).Times(0);
+
+    svc->runBurstCycleForTest();
+
+    const auto arc = archive_dir / "DATALOG" / "20261201";
+    EXPECT_TRUE(std::filesystem::exists(arc / "20261202_091552_CSL.edf"))
+        << "the morning block's CSL reaches the archive";
+    EXPECT_TRUE(std::filesystem::exists(arc / "20261202_091552_EVE.edf"))
+        << "and its EVE, the one event of the morning";
+}
+
+// Force done stays done: fetched in the night the machine is writing, the
+// forced session is still not reopened, published as live, or watched as a
+// mask back on.
+TEST_F(BurstOrchestrationTest, Issue167_AForcedCurrentNightThatGrowsIsStoredButNotReopened) {
+    auto svc = makeService(&seedIssue167);
+    archiveSeededNight(kIssue167Archived, "20261201");
+    EXPECT_CALL(*db_raw, getLastSessionStart(_)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, isForceCompleted(_, _)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*db_raw, sessionExists(_, _)).WillRepeatedly(Return(true));
+    // The BRP grew on the card since the night was stored.
+    auto stored = issue167Checkpoints();
+    stored["20261202_004338_BRP.edf"] = 1500;
+    EXPECT_CALL(*db_raw, getCheckpointFileSizes(_, _)).WillRepeatedly(Return(stored));
+    EXPECT_CALL(*db_raw, getNightlyMetrics(_, _)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, updateCheckpointFileSizesMock(_, _)).Times(AtLeast(1));
+    EXPECT_CALL(*db_raw, reopenSession(_, _)).Times(0);
+
+    svc->runBurstCycleForTest();
+
+    EXPECT_TRUE(fetched(src_raw->downloaded_files, "20261202_004338_BRP.edf") ||
+                fetched(src_raw->ranged_files, "20261202_004338_BRP.edf"))
+        << "what the card added is read";
+}
+
+// A forced night whose files are all archived and unchanged is left alone, as
+// before: nothing is fetched or written, on any burst.
+TEST_F(BurstOrchestrationTest, Issue167_AForcedNightAlreadyWholeIsNotFetched) {
+    auto svc = makeService(&seedIssue167);
+    auto all = kIssue167Archived;
+    all.push_back("20261202_091552_CSL.edf");
+    all.push_back("20261202_091552_EVE.edf");
+    archiveSeededNight(all, "20261201");
+    EXPECT_CALL(*db_raw, getLastSessionStart(_)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, isForceCompleted(_, _)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*db_raw, sessionExists(_, _)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*db_raw, getCheckpointFileSizes(_, _)).WillRepeatedly(Return(issue167Checkpoints()));
+    EXPECT_CALL(*db_raw, getNightlyMetrics(_, _)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, updateCheckpointFileSizesMock(_, _)).Times(0);
+    EXPECT_CALL(*db_raw, reopenSession(_, _)).Times(0);
+    EXPECT_CALL(*db_raw, markSessionCompleted(_, _)).Times(0);
+
+    svc->runBurstCycleForTest();
+    svc->runBurstCycleForTest();
+
+    EXPECT_EQ(src_raw->download_count, 0) << "a whole forced night is never fetched";
+}
+
+// Fetched once, then left alone: the repair does not repeat on every burst,
+// which is what the original skip was protecting the card from.
+TEST_F(BurstOrchestrationTest, Issue167_AForcedNightIsFetchedOnceNotEveryBurst) {
+    auto svc = makeService(&seedIssue167);
+    archiveSeededNight(kIssue167Archived, "20261201");
+    EXPECT_CALL(*db_raw, getLastSessionStart(_)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, isForceCompleted(_, _)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*db_raw, sessionExists(_, _)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*db_raw, getCheckpointFileSizes(_, _)).WillRepeatedly(Return(issue167Checkpoints()));
+    EXPECT_CALL(*db_raw, getNightlyMetrics(_, _)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, reopenSession(_, _)).Times(0);
+
+    svc->runBurstCycleForTest();
+    ASSERT_GT(src_raw->download_count, 0) << "the first burst fetches what the archive lacked";
+    // The next burst settles the folder, which re-reads its sidecars once, as
+    // for any night that closes.
+    svc->runBurstCycleForTest();
+    const int settled = src_raw->download_count;
+    svc->runBurstCycleForTest();
+    svc->runBurstCycleForTest();
+
+    EXPECT_EQ(src_raw->download_count, settled) << "once settled, later bursts fetch nothing";
 }
 
 // Two nights on the card: 20200101 and the newest, 20200102.
