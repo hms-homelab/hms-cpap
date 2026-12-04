@@ -71,7 +71,7 @@ yet shown on a real machine. What each machine gives you, and why:
 - **AirSense 11 over Bluetooth** (off by default): this computer pairs with the machine itself and reads its daily summary and its live night, no card involved, on macOS, Windows and Linux; a Mule & Miner in the same mode can send the night here instead
 - **Philips DreamStation 2 over Bluetooth** (off by default): read after the night from this computer's Bluetooth or through a Mule & Miner, once a day at your time or when you ask
 - **Manual upload page**: drag in a CPAP `.zip` or O2Ring `.csv` from any browser, no shared network needed
-- **Home Assistant**: 47+ sensors via MQTT auto-discovery, or install it as an add-on and run it inside HA
+- **Home Assistant**: 47+ sensors via MQTT auto-discovery, or through the [CpapDash integration](https://github.com/hms-homelab/cpapdash-homeassistant) (no MQTT broker needed); install it as an add-on and run it inside HA
 - **Equipment & supply reminders**: track mask, filters, tubing per profile; days-left sensors and due/overdue events for automations
 - **SleepHQ export** (off by default): forward each finished night to SleepHQ
 - **ResMed myAir comparison** (off by default, read-only): put ResMed's own nightly score next to CpapDash's
@@ -93,7 +93,9 @@ that applies it all.
 
 ### Home Assistant add-on (easiest if you run HA)
 
-Settings -> Apps -> three dots -> Repositories, add:
+[![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhms-homelab%2Fhms-cpap-ha-addon)
+
+Or Settings -> Apps -> three dots -> Repositories, add:
 
 ```
 https://github.com/hms-homelab/hms-cpap-ha-addon
