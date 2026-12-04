@@ -355,6 +355,19 @@ export class DevicesComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** platform SDD-074 D6: the cards a Sleep Bridge has seen, the one in its slot first. */
+  bridgeCards(d: DeviceEntry): { key: string; volume_serial: string; in_use: boolean; card_read: boolean }[] {
+    const cards = (d.detail?.cards ?? []) as { key: string; volume_serial: string; in_use: boolean; card_read: boolean }[];
+    return [...cards].sort((a, b) => Number(b.in_use) - Number(a.in_use));
+  }
+
+  forgetCard(d: DeviceEntry, key: string): void {
+    this.api.forgetSleepBridgeCard(d.id, key).subscribe({
+      next: () => { this.note(d, this.t.instant('devices.sleepbridge.cardForgotten'), false); this.load(false); },
+      error: (e) => this.note(d, this.t.instant('devices.sleepbridge.cardForgetFailed', { error: errorText(e) }), true),
+    });
+  }
+
   commands(d: DeviceEntry): DeviceCommand[] {
     return (d.detail?.commands ?? []) as DeviceCommand[];
   }

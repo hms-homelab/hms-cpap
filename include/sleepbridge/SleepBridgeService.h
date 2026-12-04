@@ -247,6 +247,13 @@ public:
     CommandAnswer learnCard(const std::string& cbl1, const std::string& file_name = {},
                             const std::string& files_blob = {});
 
+    /// platform SDD-074 D6: forgets a card `sender` has seen (`key` as the
+    /// status's cards list names it), never the one in its slot. Its image
+    /// and its kept card read go; the next time the bridge sees it, it starts
+    /// over. Kept in batches/forgotten.json at the bridge's place in its
+    /// stream, so the replay after a restart forgets it at the same place.
+    CommandAnswer forgetCard(const std::string& sender, const std::string& key);
+
     /// A night is open on `sender`: sector writes landed within night_quiet_s.
     bool nightOpen(const std::string& sender) const;
 

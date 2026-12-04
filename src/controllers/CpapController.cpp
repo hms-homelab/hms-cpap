@@ -61,6 +61,8 @@ std::function<void(const std::string&)> CpapController::night_restore_;
 std::function<std::vector<std::string>()> CpapController::removed_nights_;
 std::function<void(int)> CpapController::shutdown_with_code_;
 std::function<Json::Value()> CpapController::sleepbridge_status_;
+std::function<std::pair<int, Json::Value>(const std::string&, const std::string&)>
+    CpapController::sleepbridge_forget_card_;
 std::function<uint64_t(const std::string&)> CpapController::cpap_zip_queue_;
 std::function<Json::Value(const std::string&, const std::string&, const std::string&)> CpapController::card_layout_;
 
@@ -1001,6 +1003,27 @@ void CpapController::useSleepBridge(const drogon::HttpRequestPtr& req,
 }
 
 /// SDD-073 D3: GET /api/sleepbridge/qr?text=... -> {"size":N,"rows":["0101",...]}.
+/// platform SDD-074 D6: POST /api/sleepbridge/{sender}/cards/forget, {"key":
+/// "<spc>-<data begin>-<volume serial>"} as GET /api/sleepbridge lists it.
+/// The card's image and kept card read go; it starts over when seen again.
+void CpapController::forgetSleepBridgeCard(const drogon::HttpRequestPtr& req,
+                                           std::function<void(const drogon::HttpResponsePtr&)>&& cb,
+                                           const std::string& sender) {
+    if (!sleepbridge_forget_card_) {
+        cb(jsonError("The Sleep Bridge receiver is off", drogon::k404NotFound));
+        return;
+    }
+    const auto body = req->getJsonObject();
+    if (!body || !(*body)["key"].isString()) {
+        cb(jsonError("key required", drogon::k400BadRequest));
+        return;
+    }
+    const auto [status, out] = sleepbridge_forget_card_(sender, (*body)["key"].asString());
+    auto resp = drogon::HttpResponse::newHttpJsonResponse(out);
+    resp->setStatusCode(static_cast<drogon::HttpStatusCode>(status));
+    cb(resp);
+}
+
 void CpapController::sleepBridgeQr(const drogon::HttpRequestPtr& req,
                                    std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
     const std::string text = req->getParameter("text");

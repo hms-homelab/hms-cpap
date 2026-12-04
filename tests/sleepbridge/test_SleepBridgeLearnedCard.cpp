@@ -40,9 +40,17 @@ struct ReadSeen {
     RebuildCardRead read;
 };
 
+// A forget handed to the rebuild (platform SDD-074 D6).
+struct ForgetSeen {
+    size_t      records_before;
+    uint32_t    spc, data_begin;
+    std::string volume;
+};
+
 struct Recorded {
     std::vector<Fed> fed;
     std::vector<ReadSeen> reads;
+    std::vector<ForgetSeen> forgets;
     bool refuse_reads{false};   // as the rebuild does for another card's read
     int built{0};
 };
@@ -60,6 +68,10 @@ public:
         return !r_->refuse_reads;
     }
     RebuildLook look() override { return {}; }
+    bool forgetCard(uint32_t spc, uint32_t data_begin, const std::string& volume) override {
+        r_->forgets.push_back({r_->fed.size(), spc, data_begin, volume});
+        return true;
+    }
 
 private:
     std::shared_ptr<Recorded> r_;
@@ -653,4 +665,111 @@ TEST(LearnedFiles, TheServiceKeepsTheFilesWithTheLearnAndSaysWhatItPlaces) {
     EXPECT_FALSE(fs::exists(fs::path(svc.store().batchesDir(kSender)) / kBridgeLearnedFiles));
     // A blob that is not one refuses the learn.
     EXPECT_EQ(svc.learnCard(c.cbl1(), "card.cpapcard", "CBF1junk").status, 400);
+}
+
+// ── platform SDD-074: a bridge remembers every card it has seen ───────────
+
+namespace {
+
+// The test card's read, named as another card would be: its own volume
+// serial in the summary the bridge keeps it under.
+Json::Value summaryWithVolume(const lctest::Card& c, const std::string& volume) {
+    Json::Value s = learnedSummary(*decodeLearnedCard(c.cbl1(), nullptr));
+    s["volume_serial"] = volume;
+    return s;
+}
+
+}  // namespace
+
+TEST(CardRegistry, AReadOfAnotherCardKeepsTheFirstCardsReadForThatCard) {
+    TempDir t;
+    BatchStore store(t.path.string());
+    const auto c   = lctest::card();
+    const auto dir = store.batchesDir(kSender);
+    bank(store, kSender, run(kSession1 + 1, 2, 300));
+    ASSERT_TRUE(giveBridgeLearned(dir, c.cbl1(), summaryWithVolume(c, "65971B0A"), nullptr));
+    bank(store, kSender, run(kSession1 + 3, 2, 302));
+    ASSERT_TRUE(giveBridgeLearned(dir, c.cbl1(), summaryWithVolume(c, "8D881D37"), nullptr));
+
+    const auto kept = keptReads(dir);
+    ASSERT_EQ(kept.size(), 2u) << "one read per card";
+    EXPECT_EQ(kept[0].key.substr(kept[0].key.size() - 8), "65971B0A") << "in stream order";
+    EXPECT_FALSE(kept[0].newest);
+    EXPECT_EQ(kept[1].key.substr(kept[1].key.size() - 8), "8D881D37");
+    EXPECT_TRUE(kept[1].newest);
+    EXPECT_TRUE(fs::exists(fs::path(dir) / kBridgeLearnedArchive / (kept[0].key + ".cbl1")));
+
+    // A newer read of the same card replaces it; the other card's stays.
+    bank(store, kSender, run(kSession1 + 5, 1, 304));
+    ASSERT_TRUE(giveBridgeLearned(dir, c.cbl1(), summaryWithVolume(c, "8D881D37"), nullptr));
+    const auto again = keptReads(dir);
+    ASSERT_EQ(again.size(), 2u);
+    EXPECT_EQ(again[1].meta[kLearnedAfterSeq].asInt64(), static_cast<int64_t>(kSession1 + 5));
+}
+
+TEST(CardRegistry, TheWorkerHandsEveryKeptReadOverAtItsOwnPlace) {
+    TempDir t;
+    BatchStore store(t.path.string());
+    const auto c   = lctest::card();
+    const auto dir = store.batchesDir(kSender);
+    bank(store, kSender, run(kSession1 + 1, 2, 300));
+    giveBridgeLearned(dir, c.cbl1(), summaryWithVolume(c, "65971B0A"), nullptr);   // after +2
+    bank(store, kSender, run(kSession1 + 3, 2, 302));
+    giveBridgeLearned(dir, c.cbl1(), summaryWithVolume(c, "8D881D37"), nullptr);   // after +4
+    bank(store, kSender, run(kSession1 + 5, 2, 304));
+
+    auto rec = std::make_shared<Recorded>();
+    RebuildWorker w(store, kSender, recorder(rec));
+    w.step();
+    ASSERT_EQ(rec->reads.size(), 2u);
+    EXPECT_EQ(rec->reads[0].seq, kSession1 + 3);
+    EXPECT_EQ(rec->reads[0].records_before, 2u);
+    EXPECT_EQ(rec->reads[1].seq, kSession1 + 5);
+    EXPECT_EQ(rec->reads[1].records_before, 4u);
+    EXPECT_EQ(w.learned().state, "fed") << "the status follows the newest read";
+}
+
+TEST(CardRegistry, AForgottenCardIsForgottenAtItsPlaceAndItsReadGoes) {
+    TempDir t;
+    BatchStore store(t.path.string());
+    const auto c   = lctest::card();
+    const auto dir = store.batchesDir(kSender);
+    bank(store, kSender, run(kSession1 + 1, 2, 300));
+    giveBridgeLearned(dir, c.cbl1(), summaryWithVolume(c, "65971B0A"), nullptr);
+    bank(store, kSender, run(kSession1 + 3, 2, 302));
+    giveBridgeLearned(dir, c.cbl1(), summaryWithVolume(c, "8D881D37"), nullptr);
+    const std::string key = keptReads(dir)[0].key;
+
+    // The Forget button: kept at the bridge's mark, the card's read dropped.
+    Json::Value list(Json::arrayValue);
+    Json::Value e(Json::objectValue);
+    e["key"]       = key;
+    e["after_seq"] = static_cast<Json::Int64>(kSession1 + 4);
+    list.append(e);
+    writeFile(fs::path(dir) / kForgottenFile, Json::writeString(Json::StreamWriterBuilder(), list));
+    EXPECT_TRUE(forgetKeptRead(dir, key));
+    EXPECT_FALSE(forgetKeptRead(dir, key)) << "already gone";
+    ASSERT_EQ(keptReads(dir).size(), 1u);
+    bank(store, kSender, run(kSession1 + 5, 2, 304));
+
+    auto rec = std::make_shared<Recorded>();
+    RebuildWorker w(store, kSender, recorder(rec));
+    w.step();
+    ASSERT_EQ(rec->forgets.size(), 1u);
+    EXPECT_EQ(rec->forgets[0].records_before, 4u) << "at its place, not after the whole replay";
+    EXPECT_EQ(rec->forgets[0].volume, "65971B0A");
+    EXPECT_EQ(rec->reads.size(), 1u) << "only the other card's read is left";
+}
+
+TEST(CardRegistry, ACardKeyIsReadBackOnlyWhenWhole) {
+    uint32_t spc = 0, data = 0;
+    std::string vol;
+    ASSERT_TRUE(parseCardKey("8-23184-8D881D37", spc, data, vol));
+    EXPECT_EQ(spc, 8u);
+    EXPECT_EQ(data, 23184u);
+    EXPECT_EQ(vol, "8D881D37");
+    EXPECT_FALSE(parseCardKey("8-23184", spc, data, vol));
+    EXPECT_FALSE(parseCardKey("8-23184-XYZ", spc, data, vol));
+    EXPECT_FALSE(parseCardKey("../8-1-8D881D37", spc, data, vol));
+    EXPECT_FALSE(parseCardKey("0-1-8D881D37", spc, data, vol));
 }

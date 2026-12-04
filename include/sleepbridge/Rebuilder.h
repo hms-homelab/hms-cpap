@@ -75,6 +75,17 @@ struct RebuildHeld {
     uint64_t    missing_sectors{0};
 };
 
+/// A card this bridge has seen (platform SDD-074): known by its layout and
+/// the volume serial its boot sector carries. Its image is kept while the
+/// bridge is on another card and resumes when it comes back.
+struct RebuildCard {
+    uint32_t    sectors_per_cluster{0};
+    uint32_t    data_begin_lba{0};
+    std::string volume_serial;   // 8 hex digits
+    bool        in_use{false};
+    uint64_t    last_seq{0};     // the newest record that went into its image
+};
+
 struct RebuildLook {
     /// Which machine's card this is, as the rebuild recognised it: "resmed",
     /// "luna" (BMC / React Health Luna), or "" while it cannot tell. Nothing
@@ -96,6 +107,8 @@ struct RebuildLook {
     /// The layout trusted now (valid() false while none is). It changes when
     /// a boot sector, a mount or the writes confirm another one.
     RebuildGeometry geometry;
+    /// Every card the bridge has seen, the one in use included (SDD-074 D6).
+    std::vector<RebuildCard> cards;
 };
 
 /// A card read on a computer (SDD-061): its sectors as the computer read
@@ -129,6 +142,12 @@ public:
     /// read, set aside).
     virtual bool cardRead(uint64_t seq, const RebuildCardRead& read) = 0;
     virtual RebuildLook look() = 0;
+    /// Forgets a parked card (RebuildLook::cards, not the one in use): its
+    /// image goes and it starts over the next time it is seen (SDD-074 D6).
+    virtual bool forgetCard(uint32_t /*sectors_per_cluster*/, uint32_t /*data_begin_lba*/,
+                            const std::string& /*volume_serial*/) {
+        return false;
+    }
 };
 
 /// What a rebuilder starts from after a restart: the geometry its last look

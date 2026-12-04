@@ -345,6 +345,15 @@ export class CpapApiService {
     return this.http.post<SleepBridgeUse>(`/api/sleepbridge/${encodeURIComponent(sender)}/use`, { restart });
   }
 
+  /**
+   * platform SDD-074 D6: forgets a card this bridge has seen (its `key` as
+   * GET /api/sleepbridge lists it); never the one in its slot.
+   */
+  forgetSleepBridgeCard(sender: string, key: string): Observable<{ forgotten: string; card_read_dropped: boolean }> {
+    return this.http.post<{ forgotten: string; card_read_dropped: boolean }>(
+      `/api/sleepbridge/${encodeURIComponent(sender)}/cards/forget`, { key });
+  }
+
   /** SDD-073 D3: a QR code of `text`, as rows of '0' and '1' (no quiet zone). */
   getSleepBridgeQr(text: string): Observable<{ size: number; rows: string[] }> {
     return this.http.get<{ size: number; rows: string[] }>('/api/sleepbridge/qr', { params: { text } });
