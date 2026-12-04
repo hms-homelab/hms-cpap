@@ -481,6 +481,8 @@ if(BUILD_WITH_WEB AND NOT WIN32)
         ${CMAKE_SOURCE_DIR}/src/services/SefamIngestion.cpp
         # SDD-084: the receivers and the writers tell the health model.
         ${CMAKE_SOURCE_DIR}/src/health/Health.cpp
+        # SDD-090: /health/details reports the Home Assistant integration.
+        ${CMAKE_SOURCE_DIR}/src/ha/HaWatch.cpp
         ${STR_LAYOUTS_SOURCE}
     )
     # CURL::libcurl: the Mule & Miner's firmware updater (src/mule/MuleFirmware.cpp)

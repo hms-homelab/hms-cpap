@@ -1,4 +1,5 @@
 #include "health/Health.h"
+#include "ha/HaWatch.h"
 
 #include <algorithm>
 #include <chrono>
@@ -869,6 +870,23 @@ Json::Value detailsJson(const Snapshot& s) {
     c["cloud"]["state"]     = s.cloud_state.empty() ? std::string("off") : s.cloud_state;
     c["cloud"]["queued"]    = static_cast<Json::Int64>(s.cloud_queued);
     c["source"]             = sourceJson(s, true);
+    // SDD-090: the Home Assistant integration's presence. Information only:
+    // it never counts toward the roll-up, and an integration that went quiet
+    // still owns its machines.
+    {
+        const Json::Value owners = HaWatch::instance().presenceJson(s.at);
+        Json::Value ha(Json::objectValue);
+        std::string state = owners.empty() ? "off" : "away";
+        long long last = 0;
+        for (const auto& o : owners) {
+            if (o["connected"].asBool()) state = "connected";
+            if (o["last_ping"].isInt64()) last = std::max<long long>(last, o["last_ping"].asInt64());
+        }
+        ha["state"] = state;
+        ha["last_seen"] = last > 0 ? Json::Value(isoUtc(last)) : Json::Value();
+        ha["owners"] = owners;
+        c["ha_integration"] = ha;
+    }
     v["components"] = c;
 
     v["night"] = nightJson(s.night);
