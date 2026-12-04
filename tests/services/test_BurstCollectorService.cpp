@@ -4883,6 +4883,53 @@ TEST_F(BurstOrchestrationTest, Sdd054_AFullyDoneFolderIsNeverListedAgain) {
     EXPECT_EQ(src_raw->folder_lists["20261012"], settled) << "fully done: never listed again";
 }
 
+TEST_F(BurstOrchestrationTest, Issue172_AFolderWithOnlyCslAndEveSettles) {
+    // Issue #172: a past night's folder holding only a CSL and an EVE gives no
+    // session, so nothing fetched them, it never became edf_done, and D9
+    // imported it from its stored listing on every burst. Its CSL/EVE are now
+    // the second pass's to fetch: the folder settles and leaves the import.
+    long long now = kSdd054T0;
+    auto svc = makeService([](FakeDataSource& ds) {
+        ds.date_folders = {"20240429", "20250302"};
+        ds.folder_files["20240429"] = {mkEntry("20240430_010156_CSL.edf", 1),
+                                       mkEntry("20240430_010156_CSL.crc", 1),
+                                       mkEntry("20240430_010156_EVE.edf", 1),
+                                       mkEntry("20240430_010156_EVE.crc", 1)};
+        ds.folder_files["20250302"] = {mkEntry("20250302_220000_BRP.edf", 1),
+                                       mkEntry("20250302_220000_PLD.edf", 1)};
+    });
+    onSdd054Clock(*svc, now);
+    expectFreshDownload(*db_raw);
+
+    svc->runBurstCycleForTest();
+    EXPECT_TRUE(svc->storedListingsForTest().at("20240429").edf_done)
+        << "no session can come from it, so its CSL/EVE do not hold it back";
+
+    now += kSdd054Min;
+    ::testing::internal::CaptureStdout();
+    svc->runBurstCycleForTest();
+    const std::string out = ::testing::internal::GetCapturedStdout();
+    EXPECT_EQ(out.find("from their stored listing"), std::string::npos) << out;
+
+    const auto& st = svc->storedListingsForTest().at("20240429");
+    EXPECT_TRUE(st.fully_done) << "done files: " << st.done_files.size();
+    const auto dir = archive_dir / "DATALOG" / "20240429";
+    for (const char* f : {"20240430_010156_CSL.edf", "20240430_010156_EVE.edf",
+                          "20240430_010156_CSL.crc", "20240430_010156_EVE.crc"})
+        EXPECT_TRUE(std::filesystem::exists(dir / f)) << f << " not archived";
+    const auto fetches = [&](const std::string& n) {
+        return std::count(src_raw->downloaded_files.begin(), src_raw->downloaded_files.end(), n);
+    };
+    EXPECT_EQ(fetches("20240430_010156_CSL.edf"), 1);
+
+    // The folder with a session is unchanged: its EDFs come from the session,
+    // never again from the second pass.
+    EXPECT_EQ(fetches("20250302_220000_BRP.edf") +
+                  std::count(src_raw->ranged_files.begin(), src_raw->ranged_files.end(),
+                             std::string("20250302_220000_BRP.edf")),
+              1);
+}
+
 // ── Issue #164: a file written inside the same KB on a KB-only listing ──────
 //
 // An ez Share lists whole KB. The machine wrote the PLD 542 bytes more and the
