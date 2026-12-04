@@ -5,6 +5,24 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.8.1] - 2026-12-04
+
+### Fixed
+- **Force done no longer stops a night's missing files from being fetched**
+  (#167). A night marked done was skipped before anything was read, so a
+  night forced while files were still on the card stayed short of them. A
+  forced night is now skipped only when it is whole and unchanged; when its
+  files grow, the new data is stored, and the night stays done.
+- **Windows: a card file dated near 1970 had its changes noticed.** Its
+  modification time read as 0 on Windows, so only its size was compared.
+  It is now read from the file's own UTC time.
+- **No more hang on connecting to an MQTT broker when built against Paho C
+  1.3.13**, the version Ubuntu 24.04 ships (hms-shared 1.9.1). The Docker
+  image uses Debian's 1.3.14 and was not affected.
+
+### Changed
+- hms-shared 1.9.1.
+
 ## [7.8.0] - 2026-12-04
 
 ### Added
