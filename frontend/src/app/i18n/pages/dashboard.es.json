@@ -4,7 +4,8 @@
       "title": "Todavía no hay noches",
       "body": "Sube la tarjeta SD de tu equipo para ver tu primera noche, o elige en Ajustes cómo hms-cpap lee tu equipo.",
       "upload": "Subir una tarjeta",
-      "settings": "Abrir Ajustes"
+      "settings": "Abrir Ajustes",
+      "hardware": "Además, explora nuestro hardware para extraer los datos automáticamente:"
     },
     "page": {
       "heading": "Terapia del sueño: {{device}}",

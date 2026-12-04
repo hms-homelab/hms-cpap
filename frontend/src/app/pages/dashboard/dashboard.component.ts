@@ -66,6 +66,10 @@ const MODE_LABELS: Record<string, string> = {
           <a class="btn-primary" routerLink="/upload">{{ 'dashboard.empty.upload' | translate }}</a>
           <a class="btn-secondary" routerLink="/settings">{{ 'dashboard.empty.settings' | translate }}</a>
         </div>
+        <p class="empty-hardware">
+          {{ 'dashboard.empty.hardware' | translate }}
+          <a href="https://www.cpapdash.com/hardware" target="_blank" rel="noopener">cpapdash.com/hardware</a>
+        </p>
       </div>
 
       <!-- SDD-019: the index. Hidden entirely when there is nothing to score,
@@ -263,6 +267,9 @@ const MODE_LABELS: Record<string, string> = {
     .empty-state h3 { color: #e0e0e0; font-size: 1.3rem; margin: 0.75rem 0 0.4rem; }
     .empty-state p { color: #9aa4b2; max-width: 30rem; line-height: 1.5; margin: 0 0 1.5rem; }
     .empty-actions { display: flex; gap: 0.75rem; flex-wrap: wrap; justify-content: center; }
+    .empty-state p.empty-hardware { margin: 1.5rem 0 0; font-size: 0.9rem; }
+    .empty-hardware a { color: #4fc3f7; text-decoration: none; white-space: nowrap; }
+    .empty-hardware a:hover { text-decoration: underline; }
   `]
 })
 export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
