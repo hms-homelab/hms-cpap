@@ -287,6 +287,102 @@ jobs:
           path: coverage/html
           if-no-files-found: ignore
 
+  # ── Ingestion paths ───────────────────────────────────────────────
+  # Every way data comes in (scripts/ingestion-paths.txt) must have tests that
+  # pass and that actually RUN, on SQLite, MariaDB and PostgreSQL. A group
+  # whose tests all skip fails, and so does an engine that ran no database
+  # test. Required for merging (docs/CONTRIBUTING.md).
+  ingestion-paths:
+    runs-on: ubuntu-24.04
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: ci-only-root
+          MARIADB_DATABASE: cpap_test
+          MARIADB_USER: cpap_ci
+          MARIADB_PASSWORD: ci-only-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cpap_ci
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: cpap_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cpap_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MYSQL_TEST_HOST: 127.0.0.1
+      MYSQL_TEST_PORT: "3306"
+      MYSQL_TEST_USER: cpap_ci
+      MYSQL_TEST_PASSWORD: ci-only-password
+      MYSQL_TEST_DB: cpap_test
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: cpap_ci
+      PGPASSWORD: ci-only-password
+      PGDATABASE: cpap_test
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_USER: cpap_ci
+      DB_PASSWORD: ci-only-password
+      DB_NAME: cpap_test
+      REQUIRE_ENGINES: "SQLite MySQL Postgres"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C++ dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+            build-essential cmake \
+            libcurl4-openssl-dev libpq-dev libpqxx-dev libssl-dev \
+            libjsoncpp-dev libpaho-mqtt-dev libpaho-mqttpp-dev \
+            nlohmann-json3-dev libspdlog-dev libsqlite3-dev \
+            libgtest-dev libgmock-dev \
+            uuid-dev libmariadb-dev libhiredis-dev libbrotli-dev \
+            libyaml-cpp-dev zlib1g-dev libhpdf-dev
+
+      - name: Drogon cache key
+        id: drogon-key
+        run: echo "key=drogon-v1.9.14-$(. /etc/os-release; echo "$ID-$VERSION_ID")-$(uname -m)-1" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Drogon v1.9.14
+        id: drogon-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/opt/hms-cpap-deps
+          key: ${{ steps.drogon-key.outputs.key }}
+
+      - name: Build Drogon v1.9.14
+        if: steps.drogon-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 --branch v1.9.14 --recurse-submodules --shallow-submodules \
+            https://github.com/drogonframework/drogon.git /tmp/drogon
+          sed -i 's/ -Werror)/)/' /tmp/drogon/CMakeLists.txt /tmp/drogon/trantor/CMakeLists.txt
+          cmake -S /tmp/drogon -B /tmp/drogon/build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/.local/opt/hms-cpap-deps" \
+            -DBUILD_SHARED_LIBS=OFF -DBUILD_CTL=OFF -DBUILD_EXAMPLES=OFF -DBUILD_ORM=OFF \
+            -DBUILD_YAML_CONFIG=OFF -DBUILD_TESTING=OFF
+          cmake --build /tmp/drogon/build -j"$(nproc)"
+          cmake --install /tmp/drogon/build
+
+      - name: Build the tests (MySQL on)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_WITH_MYSQL=ON \
+            -DCMAKE_PREFIX_PATH="$HOME/.local/opt/hms-cpap-deps"
+          cmake --build build --target run_tests ws_fragments_test -j"$(nproc)"
+
+      - name: Every way in, on all three databases
+        run: bash scripts/ingestion-paths.sh build
+
   # ── Windows Build ─────────────────────────────────────────────────
   windows-build:
     runs-on: windows-latest

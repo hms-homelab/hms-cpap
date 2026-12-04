@@ -1,0 +1,35 @@
+# Every way data comes into hms-cpap, and the tests that prove it.
+# scripts/ingestion-paths.sh runs each group and fails when a group has a
+# failing test, or when not one of its tests actually ran (every one of them
+# skipped or the filter matched nothing).
+#
+# Format: name | gtest filter | what comes in this way
+# A new way in gets a line here, with tests that run without hardware.
+
+ezshare           | EzShare*:CardNames.*:ListingPlan*:CardHealth.* | ez Share Wi-Fi SD card, listed and read over HTTP
+flashair          | FlashAir*:BmcFlashAirReload.* | Toshiba FlashAir Wi-Fi SD card
+local-folder      | LocalDataSourceTest.*:BurstLocalSweep.*:GroupLocalFolderTest.* | A folder on disk (a mounted card or a copy)
+collector-core    | Burst*:CardStampDetection.*:ResolveSleepDay.*:Issue136*:DiscoverNewSessionsTest.*:CSLEVEMapTest.*:EventsByTheirTime.*:MergedSessionSidecars.*:SessionGapTest.*:TcvFiles.*:UnreadableFolderTest.*:SyncFolderState.*:SyncNow*:*SyncFolderBackendTest.* | What every card source shares: new sessions found, grouped into nights, stored
+web-upload        | CardUploadTest.*:CollectorSource.*:CardMirror.*:WebUploadDir.*:BackfillServiceZipTest.* | A card or a zip uploaded in the web UI
+cpapcard          | CpapCard.*:*CpapCardBackendTest.*:CardLayoutTest.* | A .cpapcard file
+sleep-bridge      | SleepBridge*:LearnedCard.*:LearnedFiles.* | The Sleep Bridge, reading the card in the machine (plus ctest ws_fragments)
+mule-stream       | MuleReceiverTest.*:MuleLive.*:MulePosixTz.*:MuleWire.* | A Push-C3 mule streaming the card over the network
+as11-ble          | As11Capture.*:As11PairedMachine.*:As11Protocol.*:As11Session.*:As11Stream.*:As11BleLink.*:As11Recovery.*:As11StoredPull.*:LinkRecoveryLadder.*:Ble*:BlueZAdapter*:As11PairingApi.* | A ResMed AirSense 11 over Bluetooth
+as11-night-writer | As11CardEdf.*:As11LiveStats*:As11NightImportDecision.*:ImportTest.*:As11Clock.*:NightTest.*:As11Settings.*:SettingsFile.*:As11StoredNight.*:StrLayouts.*:StrAppend.* | An AirSense 11 night written as card files
+as11-bridge-http  | AirSense11Pull* | An AirSense 11 read through a bridge over HTTP
+ds2-ble           | Ds2Reader.*:Ds2CaptureReplay.*:Ds2Api.*:Ds2Import.*:Ds2ReadTime.*:*Ds2ImportBackend.* | A Philips DreamStation 2 over Bluetooth
+ds2-mule          | MuleDs2Test.*:Ds2rFile.*:CardTree.*:Ds2CardTreeFolder.* | A DreamStation 2 card through a mule
+prisma-ble        | PrismaAllowList.*:PrismaApi.*:PrismaCaptureReplay.*:PrismaCrc.*:PrismaFrame.*:PrismaFrameReader.*:PrismaKey.*:PrismaLive.*:PrismaMultipart.*:PrismaNight.*:*PrismaNightBackend.*:PrismaNightMigration.*:PrismaPayloads.*:PrismaReader.*:PrismaSession.*:PrismaStatistics.*:PrismaStoreIdentity.*:PrismaStoreTest.* | A Löwenstein prisma over Bluetooth
+prisma-card       | PrismaIngestionTest.*:PrismaZipEntryName.*:*PrismaRunsTest.*:PrismaRecognition.*:PrismaSerial.*:PrismaE2ETest.*:PrismaCardTreeTest.* | A Löwenstein prisma card
+sefam             | Sefam* | A Sefam card
+bmc-luna          | Bmc*:LunaComputed.*:ComputedEventsChoice.*:ComputedEventsGate.*:RingHypopneas.* | A BMC / Luna card
+philips           | PhilipsCardTest.* | A Philips card
+oscar-ds2         | Oscar* | An encrypted DreamStation 2 card, through a separately installed OSCAR
+resmed-format     | EDFParserTest.*:STRParserTest.*:STRParserASVTest.*:IsCpapEdf.*:PLDParserTest.*:SA2ParserTest.*:VLDParser*:BilevelStrSensors.* | ResMed EDF and STR files (most need HMS_CPAP_TEST_DATA)
+o2ring-http       | O2RingHttp.*:O2RingFileWatch.*:O2RingCsvParser*:O2RingCsvWriter.*:O2RingStateMachineTest.*:O2RingLiveReading.*:O2RingSetClock.*:OximetryServiceTest.* | A Wellue O2Ring through its HTTP bridge or its files
+o2ring-ble        | O2RingBleLink.*:O2RingBleMatch.*:O2RingSHandshake.* | A Wellue O2Ring over Bluetooth
+oximetry-import   | OximetryImport*:IsOximetryFile.*:*OximetryBackendTest.*:OximetryOrigin*:OximetryRetain.*:OximetryFigures.*:OximetryParseAggregation.* | An oximetry file imported
+garmin            | Garmin* | Garmin Connect
+myair             | MyAir* | ResMed myAir
+backfill          | BackfillServiceTest.*:BeginDeviceIdBackfill.* | A backfill of older nights
+reparse           | KbRepairStore.*:BurstOrchestrationTest.Issue164*:CardMirror.Reimporting* | A night read again: a repair or a re-import
