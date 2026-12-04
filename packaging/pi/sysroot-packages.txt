@@ -15,7 +15,6 @@ libsqlite3-dev
 uuid-dev
 libmariadb-dev
 libbrotli-dev
-patch
 libyaml-cpp-dev
 zlib1g-dev
 libhpdf-dev

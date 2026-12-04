@@ -5,7 +5,8 @@
 // FIN set), all in one write, then waits for the answer. Drogon's reader
 // stopped at the first fragment and left the rest in the buffer until more
 // bytes arrived, so a Sleep Bridge's hello went unanswered and its switch to
-// this receiver timed out (third_party/drogon/ carries the fix).
+// this receiver timed out. Fixed upstream in Drogon 1.9.11; hms-cpap builds
+// 1.9.14.
 //
 // This runs the real routes on a loopback port and, over a raw socket, sends
 // a hello in one frame and in fragments; each must get {"t":"ack"} within

@@ -61,15 +61,47 @@ jobs:
             libcurl4-openssl-dev libpq-dev libpqxx-dev libssl-dev \
             libjsoncpp-dev libpaho-mqtt-dev libpaho-mqttpp-dev \
             nlohmann-json3-dev libspdlog-dev libsqlite3-dev \
-            libdrogon-dev libgtest-dev libgmock-dev \
+            libgtest-dev libgmock-dev \
             uuid-dev libmariadb-dev libhiredis-dev libbrotli-dev \
             libyaml-cpp-dev zlib1g-dev \
             libhpdf-dev gnuplot
 
+      # Drogon v1.9.14, upstream, built as build_and_deploy.sh builds it, so
+      # the tests run on the Drogon that ships (the Dockerfile builds the same
+      # tag). Not Ubuntu's libdrogon-dev: it is 1.8.7, which leaves a
+      # WebSocket message sent in fragments (a Sleep Bridge's hello)
+      # unanswered. Cached per tag and OS release.
+      - name: Drogon cache key
+        id: drogon-key
+        run: echo "key=drogon-v1.9.14-$(. /etc/os-release; echo "$ID-$VERSION_ID")-$(uname -m)-1" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Drogon v1.9.14
+        id: drogon-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/opt/hms-cpap-deps
+          key: ${{ steps.drogon-key.outputs.key }}
+
+      - name: Build Drogon v1.9.14
+        if: steps.drogon-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 --branch v1.9.14 --recurse-submodules --shallow-submodules \
+            https://github.com/drogonframework/drogon.git /tmp/drogon
+          # As the build script does: a newer compiler's warning must not stop
+          # a release that was clean, so -Werror comes out of this checkout.
+          sed -i 's/ -Werror)/)/' /tmp/drogon/CMakeLists.txt /tmp/drogon/trantor/CMakeLists.txt
+          cmake -S /tmp/drogon -B /tmp/drogon/build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/.local/opt/hms-cpap-deps" \
+            -DBUILD_SHARED_LIBS=OFF -DBUILD_CTL=OFF -DBUILD_EXAMPLES=OFF -DBUILD_ORM=OFF \
+            -DBUILD_YAML_CONFIG=OFF -DBUILD_TESTING=OFF
+          cmake --build /tmp/drogon/build -j"$(nproc)"
+          cmake --install /tmp/drogon/build
+
       - name: Build HMS-CPAP
         run: |
           mkdir build && cd build
-          cmake -DBUILD_TESTS=ON -DBUILD_WITH_WEB=ON -DBUILD_WITH_MYSQL=ON ..
+          cmake -DBUILD_TESTS=ON -DBUILD_WITH_WEB=ON -DBUILD_WITH_MYSQL=ON \
+            -DCMAKE_PREFIX_PATH="$HOME/.local/opt/hms-cpap-deps" ..
           make -j$(nproc)
 
       - name: Run tests
@@ -78,6 +110,11 @@ jobs:
         # dedicated integration env, not the unit gate. Mirrors the coverage job's
         # exclusion.
         run: cd build && ./tests/run_tests --gtest_filter='-MqttClientTest.*:STRMqttIntegrationTest.*:SummaryRegenerationE2ETest.*'
+
+      # The device routes over a real loopback socket: a hello sent in one
+      # frame and in fragments must both be answered on the Drogon that ships.
+      - name: Run the fragmented WebSocket test
+        run: cd build && ./tests/ws_fragments_test
 
       # ── Copy UI into build output ──────────────────────────────
       - name: Bundle UI with binary
@@ -184,11 +221,41 @@ jobs:
             libcurl4-openssl-dev libpq-dev libpqxx-dev libssl-dev \
             libjsoncpp-dev libpaho-mqtt-dev libpaho-mqttpp-dev \
             nlohmann-json3-dev libspdlog-dev libsqlite3-dev \
-            libdrogon-dev libgtest-dev libgmock-dev \
+            libgtest-dev libgmock-dev \
             uuid-dev libmariadb-dev libhiredis-dev libbrotli-dev \
             libyaml-cpp-dev zlib1g-dev \
             libhpdf-dev gnuplot lcov \
             postgresql-client
+
+      # The same Drogon v1.9.14 as build-and-test (see there), cached per tag
+      # and OS release; scripts/coverage.sh's cmake finds it through
+      # CMAKE_PREFIX_PATH.
+      - name: Drogon cache key
+        id: drogon-key
+        run: echo "key=drogon-v1.9.14-$(. /etc/os-release; echo "$ID-$VERSION_ID")-$(uname -m)-1" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Drogon v1.9.14
+        id: drogon-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/opt/hms-cpap-deps
+          key: ${{ steps.drogon-key.outputs.key }}
+
+      - name: Build Drogon v1.9.14
+        if: steps.drogon-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 --branch v1.9.14 --recurse-submodules --shallow-submodules \
+            https://github.com/drogonframework/drogon.git /tmp/drogon
+          sed -i 's/ -Werror)/)/' /tmp/drogon/CMakeLists.txt /tmp/drogon/trantor/CMakeLists.txt
+          cmake -S /tmp/drogon -B /tmp/drogon/build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$HOME/.local/opt/hms-cpap-deps" \
+            -DBUILD_SHARED_LIBS=OFF -DBUILD_CTL=OFF -DBUILD_EXAMPLES=OFF -DBUILD_ORM=OFF \
+            -DBUILD_YAML_CONFIG=OFF -DBUILD_TESTING=OFF
+          cmake --build /tmp/drogon/build -j"$(nproc)"
+          cmake --install /tmp/drogon/build
+
+      - name: Point CMake at Drogon v1.9.14
+        run: echo "CMAKE_PREFIX_PATH=$HOME/.local/opt/hms-cpap-deps" >> "$GITHUB_ENV"
 
       # The pgvector IMAGE ships the extension; it does not install it into a
       # database. AgentMemoryPgTest gates on `SELECT 1 FROM pg_type WHERE
@@ -1301,8 +1368,8 @@ jobs:
   #
   # A native install on a 64-bit PC or server running Debian 13, without
   # Docker. The binary is the one the image is built from: the Dockerfile's
-  # builder stage (Debian trixie, Drogon v1.9.0 with third_party/drogon's
-  # patches), the same build args, through its linux-dist stage. Linked
+  # builder stage (Debian trixie, upstream Drogon v1.9.14 built from source),
+  # the same build args, through its linux-dist stage. Linked
   # against trixie's libraries, so the tarball carries the image's runtime
   # package list for apt. Runs on pull requests too: the smoke test is the
   # gate that the tarball installs and runs on a clean Debian 13.
