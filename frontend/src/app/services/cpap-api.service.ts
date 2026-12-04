@@ -88,6 +88,18 @@ export class CpapApiService {
     return this.http.get('/api/capabilities');
   }
 
+  /// SDD-090: machines the CpapDash Home Assistant integration owns, with
+  /// the integration's presence (information only).
+  getHaOwners(): Observable<{ owners: HaOwner[] }> {
+    return this.http.get<{ owners: HaOwner[] }>('/api/ha/owner');
+  }
+
+  /// SDD-090: "Send over MQTT again": gives the machine back to MQTT,
+  /// whichever Home Assistant owned it.
+  releaseHaOwner(deviceId: string): Observable<{ ok: boolean }> {
+    return this.http.post<{ ok: boolean }>('/api/ha/owner/release', { device_id: deviceId });
+  }
+
   /// SDD-020: our nights beside ResMed's, per component. Returns an empty array
   /// rather than an error when myAir is not configured, so a caller that asks
   /// anyway gets one shape back.
@@ -739,6 +751,19 @@ export class CpapApiService {
     return this.http.post<CleaningSuggestResult>('/api/cleaning/suggest',
                                                  { profile_id: profileId });
   }
+}
+
+/** SDD-090: one machine the Home Assistant integration owns (GET /api/ha/owner). */
+export interface HaOwner {
+  device_id: string;
+  ha_id: string;
+  name: string;
+  since: number;
+  connected: boolean;
+  version: string;
+  last_ping: number | null;
+  age_s?: number;
+  rtt_ms?: number;
 }
 
 export interface DbTestResult {

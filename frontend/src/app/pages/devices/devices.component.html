@@ -4,6 +4,9 @@
     <p class="subtitle">{{ 'devices.subtitle' | translate }}</p>
   </header>
 
+  <!-- SDD-090: the Home Assistant integration owns this install's machine. -->
+  <app-ha-owner-notice context="devices"></app-ha-owner-notice>
+
   <div class="loading" *ngIf="loading">{{ 'devices.loading' | translate }}</div>
   <div class="error" *ngIf="loadError">{{ 'devices.loadError' | translate:{ error: loadError } }}</div>
 

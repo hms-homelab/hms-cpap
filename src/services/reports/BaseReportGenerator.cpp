@@ -102,7 +102,7 @@ void BaseReportGenerator::updateNightsCount(int id, int n) {
 
 void BaseReportGenerator::publishMqtt(int id, const std::string& filename, int nights,
                                       const Json::Value& extra) {
-    if (!mqtt_ || !mqtt_->isConnected()) return;
+    if (!mqtt_ || !mqtt_->canPublish()) return;
     Json::Value payload(Json::objectValue);
     payload["report_id"]    = id;
     payload["filename"]     = filename;

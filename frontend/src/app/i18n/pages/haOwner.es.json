@@ -1,0 +1,17 @@
+{
+  "haOwner": {
+    "title": "Se envía a Home Assistant por la integración de CpapDash ({{name}})",
+    "body": "MQTT no se usa para este equipo mientras la integración esté instalada. Para volver a usar MQTT, quita la integración en Home Assistant o pulsa Enviar otra vez por MQTT.",
+    "settingsNote": "Los ajustes de MQTT de abajo siguen guardados y se vuelven a usar cuando el equipo se envía otra vez por MQTT.",
+    "connected": "La integración está conectada.",
+    "lastSeen": {
+      "min": "La integración se vio por última vez hace {{n}} min.",
+      "hours": "La integración se vio por última vez hace {{n}} h.",
+      "days": "La integración se vio por última vez hace {{n}} días."
+    },
+    "never": "La integración todavía no se ha conectado.",
+    "release": "Enviar otra vez por MQTT",
+    "releasing": "Enviando otra vez por MQTT...",
+    "releaseFailed": "No se pudo enviar otra vez por MQTT: {{error}}"
+  }
+}

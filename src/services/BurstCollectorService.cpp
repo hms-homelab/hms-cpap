@@ -185,7 +185,7 @@ void BurstCollectorService::initialize(AppConfig* cfg) {
     std::cout << "BurstCollectorService worker thread started" << std::endl;
 
     // Clear any stale session_active state from a previous run
-    if (data_publisher_ && mqtt_client_ && mqtt_client_->isConnected()) {
+    if (data_publisher_ && mqtt_client_ && mqtt_client_->canPublish()) {
         std::cout << "Startup: Clearing stale session_active state..." << std::endl;
         data_publisher_->publishSessionCompleted();
         recovery_logged_ = true;
@@ -403,7 +403,13 @@ void BurstCollectorService::initDatabase() {
 void BurstCollectorService::initMqtt() {
     std::string mqtt_enabled_env = ConfigManager::get("MQTT_ENABLED", "true");
     if (mqtt_enabled_env != "true") {
-        std::cout << "ℹ️  MQTT: Disabled" << std::endl;
+        // SDD-090: an offline client (no broker), so the data publisher still
+        // runs and the Home Assistant integration still gets every entity
+        // through the publish tap. Nothing reaches a broker.
+        hms::MqttConfig offline;
+        offline.broker = "";
+        mqtt_client_ = std::make_shared<hms::MqttClient>(offline);
+        std::cout << "ℹ️  MQTT: Disabled (entities reach the Home Assistant integration only)" << std::endl;
         return;
     }
 
@@ -804,7 +810,7 @@ Ds2NightImport::Result BurstCollectorService::importDs2Nights() {
     processSessionSummary();
     announceSaved(r.saved);   // SDD-013 D-701-3
     const auto& latest = r.saved.back();
-    if (latest.session_start && data_publisher_ && mqtt_client_ && mqtt_client_->isConnected()) {
+    if (latest.session_start && data_publisher_ && mqtt_client_ && mqtt_client_->canPublish()) {
         data_publisher_->publishSession(latest);
         if (auto metrics = db_service_->getNightlyMetrics(device_id_, *latest.session_start)) {
             data_publisher_->publishHistoricalState(*metrics);
@@ -1139,7 +1145,7 @@ void BurstCollectorService::publishOscarNight() {
     db_service_->updateDeviceLastSeen(device_id_);
     // No STR on a Philips card: the daily summary comes from the sessions.
     processSessionSummary();
-    if (latest->session_start && data_publisher_ && mqtt_client_ && mqtt_client_->isConnected()) {
+    if (latest->session_start && data_publisher_ && mqtt_client_ && mqtt_client_->canPublish()) {
         data_publisher_->publishSession(*latest);
         if (auto metrics = db_service_->getNightlyMetrics(device_id_, *latest->session_start)) {
             data_publisher_->publishHistoricalState(*metrics);
@@ -2704,7 +2710,7 @@ bool BurstCollectorService::processSTRFile() {
         // publisher needs it before this day's state to add a bi-level's
         // pressures, and to announce them the first time.
         if (data_publisher_) data_publisher_->setMachineFamily(latest.family);
-        if (data_publisher_ && mqtt_client_ && mqtt_client_->isConnected()) {
+        if (data_publisher_ && mqtt_client_ && mqtt_client_->canPublish()) {
             // Get our calculated nightly AHI for delta comparison
             double nightly_ahi = 0;
             auto nightly = db_service_->getNightlyMetrics(device_id_, latest.record_date);
@@ -2721,7 +2727,7 @@ bool BurstCollectorService::processSTRFile() {
         republishRevisedNight();
 
         // Run insights engine on full STR history
-        if (data_publisher_ && mqtt_client_ && mqtt_client_->isConnected()) {
+        if (data_publisher_ && mqtt_client_ && mqtt_client_->canPublish()) {
             auto insights = InsightsEngine::analyze(all_records);
             data_publisher_->publishInsights(insights);
         }
@@ -5112,7 +5118,7 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
     if (imported + grown > 0) processSessionSummary();
     night_landed::announceStarts(landed);
 
-    if (card_pending_publish_ && data_publisher_ && mqtt_client_ && mqtt_client_->isConnected()) {
+    if (card_pending_publish_ && data_publisher_ && mqtt_client_ && mqtt_client_->canPublish()) {
         const auto night = std::move(card_pending_publish_);
         // D2: no STR to name the family, so the session does. The parser
         // marks a session whose IPAP exceeds its EPAP as bi-level (mode 2).
@@ -6103,7 +6109,9 @@ void BurstCollectorService::reloadConfig() {
             mqtt_client_->connect();
             std::cout << "Config reload: MQTT -> " << nc.mqtt_broker << ":" << nc.mqtt_port << std::endl;
         } else {
-            mqtt_client_.reset();
+            hms::MqttConfig offline;   // SDD-090: see initMqtt()
+            offline.broker = "";
+            mqtt_client_ = std::make_shared<hms::MqttClient>(offline);
             std::cout << "Config reload: MQTT -> disabled" << std::endl;
         }
         rebuild_publisher = true;

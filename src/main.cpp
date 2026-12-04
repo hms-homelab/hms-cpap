@@ -14,11 +14,13 @@
 #include "controllers/MuleDs2Routes.h"
 #include "controllers/DevicesRoutes.h"
 #include "controllers/SetupWatch.h"
+#include "controllers/HaWatchSocket.h"
 #include "controllers/LocalModelRoutes.h"
 #include "model/LocalModelService.h"
 #include "sleepbridge/ReleaseFeed.h"
 #include "mule/LivePublisher.h"
 #include "mqtt/LiveState.h"
+#include "ha/HaWatch.h"
 #include "sleepbridge/LiveNight.h"
 #include "services/CpapDashSyncService.h"
 #include "services/CardFileFeed.h"
@@ -125,6 +127,8 @@ std::unique_ptr<hms_cpap::BackfillService> backfill_service;
 // SDD-081: the OSCAR helper's end here, and the _hms-cpap._tcp advertisement.
 std::shared_ptr<hms_cpap::oscar::helper::Host> oscar_helper_host;
 std::unique_ptr<hms_cpap::oscar::helper::Advertiser> mdns_advertiser;
+// SDD-090: _cpapdash._tcp on the web port, for the Home Assistant integration.
+std::unique_ptr<hms_cpap::oscar::helper::Advertiser> ha_mdns_advertiser;
 
 /**
  * Graceful shutdown logic (shared by all platforms)
@@ -1131,6 +1135,59 @@ int main(int argc, char** argv) {
         }
     }
 
+    // SDD-090: every MQTT publish in this process passes through HaWatch, with
+    // or without a broker, so the CpapDash Home Assistant integration sees the
+    // same entities MQTT discovery announces. Set before any client publishes.
+    {
+        auto& watch = hms_cpap::HaWatch::instance();
+        Json::Value server(Json::objectValue);
+        server["id"] = config.device_id;
+        server["name"] = config.device_name;
+        server["version"] = HMS_CPAP_VERSION;
+        watch.setServer(server);
+        Json::Value actions(Json::arrayValue);
+        Json::Value sync(Json::objectValue);
+        sync["id"] = "sync_now";
+        sync["name"] = "Sync now";
+        sync["device"] = config.device_id;
+        sync["method"] = "POST";
+        sync["path"] = "/api/sync/now";
+        sync["icon"] = "mdi:sync";
+        actions.append(sync);
+        watch.setActions(actions);
+        std::vector<hms_cpap::HaWatch::Owner> owners;
+        for (const auto& o : config.ha_integration.owners) {
+            hms_cpap::HaWatch::Owner w;
+            w.device_id = o.device_id;
+            w.ha_id = o.ha_id;
+            w.name = o.name;
+            w.since = o.since;
+            owners.push_back(w);
+        }
+        watch.loadOwners(owners);
+        // A claim or release is saved at once, so it survives a restart. Only
+        // the owners are written; everything else is read back from the file.
+        watch.setOnOwnersChanged([config_path](const std::vector<hms_cpap::HaWatch::Owner>& now) {
+            hms_cpap::AppConfig current;
+            if (hms_cpap::AppConfig::loadFile(config_path, current) != hms_cpap::AppConfig::LoadStatus::Ok) {
+                std::cerr << "Home Assistant integration: could not read " << config_path
+                          << " to save the owners" << std::endl;
+                return;
+            }
+            current.ha_integration.owners.clear();
+            for (const auto& o : now)
+                current.ha_integration.owners.push_back({o.device_id, o.ha_id, o.name, o.since});
+            current.save(config_path);
+        });
+        hms::MqttClient::setPublishTap(
+            [](const std::string& topic, const std::string& payload, int qos, bool retain) {
+                return hms_cpap::HaWatch::instance().onPublish(topic, payload, qos, retain);
+            });
+        if (!owners.empty())
+            std::cout << "Home Assistant integration: owns " << owners.size()
+                      << " machine(s); they are not sent over MQTT" << std::endl;
+    }
+
     // Print config source
     std::cout << "Config: " << config_path << (config_existed ? "" : " (created)") << std::endl;
     std::cout << "Database: " << config.database.type;
@@ -1255,9 +1312,12 @@ int main(int argc, char** argv) {
             hms_cpap::installIdentity(config.legacySource() == "local" ? config.local_dir : "",
                                       config.archive_dir, hms_cpap::AppConfig::dataDir()));
         std::shared_ptr<hms_cpap::LiveState> live_state;
-        if (config.mqtt.enabled) {
+        // SDD-090: made with MQTT off too (an offline client, no broker), so
+        // the live night still reaches the Home Assistant integration through
+        // the publish tap.
+        {
             hms::MqttConfig live_cfg;
-            live_cfg.broker    = config.mqtt.broker;
+            live_cfg.broker    = config.mqtt.enabled ? config.mqtt.broker : std::string();
             live_cfg.port      = config.mqtt.port;
             live_cfg.username  = config.mqtt.username;
             live_cfg.password  = config.mqtt.password;
@@ -1271,7 +1331,7 @@ int main(int argc, char** argv) {
             live_mqtt->connect();
             live_state = std::make_shared<hms_cpap::LiveState>(
                 [live_mqtt](const std::string& topic, const std::string& payload, int qos, bool retain) {
-                    if (!live_mqtt->isConnected()) {
+                    if (!live_mqtt->canPublish()) {
                         std::cout << "[live] MQTT not connected, dropped " << topic << " "
                                   << payload.substr(0, 120) << std::endl;
                         return false;
@@ -1320,9 +1380,9 @@ int main(int argc, char** argv) {
 
             // Create ML MQTT client (separate from burst service)
             std::shared_ptr<hms::MqttClient> ml_mqtt;
-            if (config.mqtt.enabled) {
+            {   // SDD-090: offline (no broker) with MQTT off, so the tap still sees it
                 hms::MqttConfig ml_mqtt_cfg;
-                ml_mqtt_cfg.broker = config.mqtt.broker;
+                ml_mqtt_cfg.broker = config.mqtt.enabled ? config.mqtt.broker : std::string();
                 ml_mqtt_cfg.port = config.mqtt.port;
                 ml_mqtt_cfg.username = config.mqtt.username;
                 ml_mqtt_cfg.password = config.mqtt.password;
@@ -1747,9 +1807,9 @@ int main(int argc, char** argv) {
                 }
 
                 std::shared_ptr<hms::MqttClient> rpt_mqtt;
-                if (config.mqtt.enabled) {
+                {   // SDD-090: offline (no broker) with MQTT off, so the tap still sees it
                     hms::MqttConfig rpt_cfg;
-                    rpt_cfg.broker   = config.mqtt.broker;
+                    rpt_cfg.broker   = config.mqtt.enabled ? config.mqtt.broker : std::string();
                     rpt_cfg.port     = config.mqtt.port;
                     rpt_cfg.username = config.mqtt.username;
                     rpt_cfg.password = config.mqtt.password;
@@ -2062,6 +2122,40 @@ int main(int argc, char** argv) {
                         r["message"]         = "Files added to archive; parsing. Poll /api/backfill/status";
                         return r;
                     };
+            }
+
+            // SDD-090: the Home Assistant integration's push route and owner
+            // routes. HaWatch publishes a claim's removals and a release's
+            // replay through its own client; with MQTT off it is offline.
+            {
+                hms::MqttConfig ha_cfg;
+                ha_cfg.broker    = config.mqtt.enabled ? config.mqtt.broker : std::string();
+                ha_cfg.port      = config.mqtt.port;
+                ha_cfg.username  = config.mqtt.username;
+                ha_cfg.password  = config.mqtt.password;
+                ha_cfg.client_id = config.mqtt.client_id + "_ha";
+                auto ha_mqtt = std::make_shared<hms::MqttClient>(ha_cfg);
+                ha_mqtt->connect();
+                hms_cpap::HaWatch::instance().setRawPublish(
+                    [ha_mqtt](const std::string& topic, const std::string& payload, bool retain) {
+                        ha_mqtt->publish(topic, payload, 1, retain);
+                    });
+                // A claim removes the machine's MQTT entities; with MQTT on it
+                // needs the broker to do that, or Home Assistant would keep both.
+                hms_cpap::setHaClaimGate([ha_mqtt]() -> std::string {
+                    if (ha_mqtt->offline() || ha_mqtt->isConnected()) return "";
+                    return "The MQTT broker is not reachable, so CpapDash cannot remove this machine's MQTT "
+                           "entities now. Try again when the broker is back.";
+                });
+                hms_cpap::HaWatchSocket::install();
+                hms_cpap::installHaRoutes();
+                // D5: a native or host-network install is found by Home
+                // Assistant's zeroconf; inside a container's own network the
+                // add-on announces itself to the Supervisor instead.
+                ha_mdns_advertiser = std::make_unique<hms_cpap::oscar::helper::Advertiser>(
+                    config.device_name.empty() ? std::string("CpapDash") : config.device_name, web_port,
+                    config.device_id, HMS_CPAP_VERSION, "_cpapdash._tcp.local", "hms-cpap");
+                ha_mdns_advertiser->start();
             }
 
             drogon::app()
@@ -2613,6 +2707,7 @@ int main(int argc, char** argv) {
         }
         if (oscar_helper_host) oscar_helper_host->shutdown();
         if (mdns_advertiser) mdns_advertiser->stop();
+        if (ha_mdns_advertiser) ha_mdns_advertiser->stop();
         if (burst_service) {
             burst_service->stop();
             burst_service.reset();

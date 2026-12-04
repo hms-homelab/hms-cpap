@@ -25,6 +25,7 @@ import {
 } from './prisma-model';
 import { sourceImage } from '../../utils/source-image';
 import { BridgeSourceComponent } from '../../components/bridge-source/bridge-source.component';
+import { HaOwnerNoticeComponent } from '../../components/ha-owner/ha-owner-notice.component';
 import { bridgeInUse } from '../../components/bridge-source/bridge-source-model';
 
 /** A line under a card: what the last action did. */
@@ -49,7 +50,8 @@ interface UpdateWarning {
 @Component({
   selector: 'app-devices',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, OtaProgressComponent, BridgeSourceComponent],
+  imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, OtaProgressComponent, BridgeSourceComponent,
+            HaOwnerNoticeComponent],
   templateUrl: './devices.component.html',
   styleUrls: ['./devices.component.css', './devices-clock.css', './devices-actions.css'],
 })

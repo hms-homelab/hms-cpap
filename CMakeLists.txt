@@ -302,7 +302,8 @@ unset(CMAKE_POLICY_VERSION_MINIMUM)
 # hms-shared modules
 FetchContent_Declare(hms_shared
     GIT_REPOSITORY https://github.com/hms-homelab/hms-shared.git
-    GIT_TAG        v1.6.18
+    # v1.9.0: the publish tap, the offline client and canPublish() (SDD-090).
+    GIT_TAG        v1.9.0
 )
 FetchContent_Populate(hms_shared)
 
