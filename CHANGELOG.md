@@ -5,6 +5,33 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.8.0] - 2026-12-04
+
+### Added
+- **The CpapDash integration for Home Assistant** (SDD-090). With the new
+  [CpapDash integration](https://github.com/hms-homelab/cpapdash-homeassistant)
+  installed, hms-cpap pushes each machine's nights, the night in progress and
+  its controls straight to Home Assistant, with or without an MQTT broker.
+  - Same entities as MQTT discovery, by the same unique ids, so a machine moved
+    from MQTT to the integration keeps its entity ids and its history.
+  - While the integration owns a machine, hms-cpap stops announcing it over
+    MQTT. Settings locks the MQTT fields and says so, and Devices shows which
+    Home Assistant owns it, with **Send over MQTT again** to take it back.
+    Removing the integration gives the machines back to MQTT.
+  - Found automatically: hms-cpap advertises `_cpapdash._tcp` on its web port.
+  - `/health/details` reports the integration: connected, away, or off.
+- **A Sleep Bridge remembers every card it has seen** (Sleep Bridge component
+  0.4.0). Each card keeps its own image and card read, so moving a bridge
+  between machines no longer mixes their cards. Devices lists the cards a
+  bridge knows, each with **Forget**.
+- **The empty Dashboard points at the hardware** that reads a machine
+  automatically, with a link to cpapdash.com/hardware. All five languages.
+
+### Changed
+- hms-shared 1.9.0.
+- `docker-compose.yml` pulls the image from `ghcr.io/hms-homelab/hms-cpap`,
+  where it is published (it still named an older location).
+
 ## [7.7.0] - 2026-12-03
 
 ### Added

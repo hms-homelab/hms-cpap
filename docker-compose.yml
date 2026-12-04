@@ -5,7 +5,7 @@ services:
   # HMS-CPAP Service
   # =============================================================================
   hms-cpap:
-    image: ghcr.io/aamat09/hms-cpap:latest
+    image: ghcr.io/hms-homelab/hms-cpap:latest
     container_name: hms-cpap
     restart: unless-stopped
 
