@@ -670,10 +670,12 @@ void As11NightWriter::writeSegment(const std::string& serial, const Segment& seg
         s.spo2_pct = spo2;
         s.pulse_bpm = pulse;
         // The 11 series' name for it; a file of the older name from before is
-        // the same recording and would be read twice.
-        std::error_code rm;
-        fs::remove(dir / resmedFileName(wc, "SAD"), rm);
-        writeCardFile(rootFor(serial), dir / resmedFileName(wc, "SA2"), writeCardSAD(s, mid, vid), serial);
+        // the same recording and would be read twice. It goes once its
+        // replacement is written, never before.
+        if (writeCardFile(rootFor(serial), dir / resmedFileName(wc, "SA2"), writeCardSAD(s, mid, vid), serial)) {
+            std::error_code rm;
+            fs::remove(dir / resmedFileName(wc, "SAD"), rm);
+        }
     }
 }
 

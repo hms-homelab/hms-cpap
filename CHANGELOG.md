@@ -5,6 +5,14 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **AirSense 11 Bluetooth: an oximetry segment is never left without its
+  file.** The writer removed a segment's older `_SAD.edf` before writing its
+  `_SA2.edf` replacement, so a write that failed lost the SpO2 and pulse data.
+  The old file now goes only once the new one is written.
+
 ## [8.0.0] - 2026-12-06
 
 ### Added
