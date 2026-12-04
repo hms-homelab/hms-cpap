@@ -127,6 +127,8 @@ std::unique_ptr<hms_cpap::BackfillService> backfill_service;
 // SDD-081: the OSCAR helper's end here, and the _hms-cpap._tcp advertisement.
 std::shared_ptr<hms_cpap::oscar::helper::Host> oscar_helper_host;
 std::unique_ptr<hms_cpap::oscar::helper::Advertiser> mdns_advertiser;
+// SDD-090: _cpapdash._tcp on the web port, for the Home Assistant integration.
+std::unique_ptr<hms_cpap::oscar::helper::Advertiser> ha_mdns_advertiser;
 
 /**
  * Graceful shutdown logic (shared by all platforms)
@@ -2147,6 +2149,13 @@ int main(int argc, char** argv) {
                 });
                 hms_cpap::HaWatchSocket::install();
                 hms_cpap::installHaRoutes();
+                // D5: a native or host-network install is found by Home
+                // Assistant's zeroconf; inside a container's own network the
+                // add-on announces itself to the Supervisor instead.
+                ha_mdns_advertiser = std::make_unique<hms_cpap::oscar::helper::Advertiser>(
+                    config.device_name.empty() ? std::string("CpapDash") : config.device_name, web_port,
+                    config.device_id, HMS_CPAP_VERSION, "_cpapdash._tcp.local", "hms-cpap");
+                ha_mdns_advertiser->start();
             }
 
             drogon::app()
@@ -2692,6 +2701,7 @@ int main(int argc, char** argv) {
         }
         if (oscar_helper_host) oscar_helper_host->shutdown();
         if (mdns_advertiser) mdns_advertiser->stop();
+        if (ha_mdns_advertiser) ha_mdns_advertiser->stop();
         if (burst_service) {
             burst_service->stop();
             burst_service.reset();

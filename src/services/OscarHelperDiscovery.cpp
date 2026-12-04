@@ -319,7 +319,7 @@ struct AdvertCtx {
     std::string host;       // "<name>.local."
     uint16_t    port{0};
     uint32_t    addr{0};    // the interface's, network order
-    std::string txt_id, txt_version;
+    std::string txt_id, txt_version, txt_kind;   // txt_kind: empty = not sent
     std::vector<uint8_t> buf = std::vector<uint8_t>(2048);
 };
 
@@ -342,7 +342,9 @@ std::vector<mdns_record_t> extras(AdvertCtx& c) {
     a.data.a.addr.sin_len = sizeof(sockaddr_in);
 #endif
     r.push_back(a);
-    for (auto [k, v] : {std::pair<const char*, const std::string*>{"install_id", &c.txt_id}, {"version", &c.txt_version}}) {
+    for (auto [k, v] : {std::pair<const char*, const std::string*>{"install_id", &c.txt_id}, {"version", &c.txt_version},
+                        {"kind", &c.txt_kind}}) {
+        if (v->empty() && std::strcmp(k, "kind") == 0) continue;
         mdns_record_t t{};
         t.name = {c.instance.c_str(), c.instance.size()};
         t.type = MDNS_RECORDTYPE_TXT;
@@ -414,8 +416,10 @@ std::string label(const std::string& s) {
 
 }  // namespace
 
-Advertiser::Advertiser(std::string instance, int port, std::string install_id, std::string version)
-    : instance_(label(instance)), install_id_(std::move(install_id)), version_(std::move(version)), port_(port) {}
+Advertiser::Advertiser(std::string instance, int port, std::string install_id, std::string version,
+                       std::string service, std::string kind)
+    : instance_(label(instance)), install_id_(std::move(install_id)), version_(std::move(version)),
+      service_(std::move(service)), kind_(std::move(kind)), port_(port) {}
 
 Advertiser::~Advertiser() { stop(); }
 
@@ -466,13 +470,14 @@ void Advertiser::run() {
         const int s = mdns_socket_open_ipv4(&sa);
         if (s < 0) continue;
         auto c = std::make_unique<AdvertCtx>();
-        c->service = std::string(kMdnsService) + ".";
+        c->service = service_ + ".";
         c->instance = instance_ + "." + c->service;
         c->host = instance_ + ".local.";
         c->port = static_cast<uint16_t>(port_);
         c->addr = ifaddr;
         c->txt_id = install_id_;
         c->txt_version = version_;
+        c->txt_kind = kind_;
         // Announced once, at start (an event); after that only answers.
         auto add = extras(*c);
         mdns_announce_multicast(s, c->buf.data(), c->buf.size(), ptrRecord(*c), nullptr, 0, add.data(), add.size());
@@ -483,7 +488,8 @@ void Advertiser::run() {
                      "on the network, or by its address)" << std::endl;
         return;
     }
-    std::cout << kTag << "advertised as " << instance_ << "." << kMdnsService << " on port " << port_ << std::endl;
+    std::cout << (service_ == kMdnsService ? std::string(kTag) : std::string("mDNS: ")) << "advertised as "
+              << instance_ << "." << service_ << " on port " << port_ << std::endl;
     std::vector<uint8_t> buf(4096);
     while (!stop_) {
         fd_set fds;

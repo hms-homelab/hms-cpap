@@ -61,14 +61,22 @@ std::vector<Found> discover(const Helper::LinkFactory& factory, const std::strin
 /// bound it says so and does nothing.
 class Advertiser {
 public:
-    Advertiser(std::string instance, int port, std::string install_id, std::string version);
+    /// `service` defaults to _hms-cpap._tcp (the OSCAR helper's). SDD-090
+    /// runs a second one as _cpapdash._tcp on the web port, for the CpapDash
+    /// Home Assistant integration's zeroconf discovery. Port 5353 is opened
+    /// with address reuse, so several advertisers coexist, each answering
+    /// only for its own service.
+    /// `kind`, when set, adds a TXT kind=<kind>: Push-C3 units advertise
+    /// _cpapdash._tcp too, and the integration matches kind=hms-cpap only.
+    Advertiser(std::string instance, int port, std::string install_id, std::string version,
+               std::string service = kMdnsService, std::string kind = "");
     ~Advertiser();
     void start();
     void stop();
 
 private:
     void run();
-    std::string instance_, install_id_, version_;
+    std::string instance_, install_id_, version_, service_, kind_;
     int port_;
     std::thread worker_;
     std::atomic<bool> stop_{false};
