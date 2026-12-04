@@ -13,6 +13,13 @@
 #include <sys/types.h>
 #ifdef _WIN32
 #include <sys/utime.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #else
 #include <unistd.h>
 #include <utime.h>
@@ -90,9 +97,19 @@ bool safeCardPath(const std::string& rel) {
 
 long long mtimeSeconds(const std::string& path) {
 #ifdef _WIN32
-    struct _stat64 st;
-    if (_wstat64(fs::path(path).wstring().c_str(), &st) != 0) return 0;
-    return static_cast<long long>(st.st_mtime);
+    // Not _wstat64: it goes through local time and fails for a date that
+    // falls before 1970 there (on US Eastern, the first five hours of 1970
+    // UTC), which a machine whose clock was never set can write. Every such
+    // file then read as 0 and its changes went unseen. The file time itself
+    // is UTC, in 100 ns steps since 1601.
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!GetFileAttributesExW(fs::path(path).wstring().c_str(), GetFileExInfoStandard, &a)) return 0;
+    ULARGE_INTEGER ft;
+    ft.LowPart = a.ftLastWriteTime.dwLowDateTime;
+    ft.HighPart = a.ftLastWriteTime.dwHighDateTime;
+    constexpr long long k1601To1970 = 116444736000000000LL;
+    const long long t = static_cast<long long>(ft.QuadPart) - k1601To1970;
+    return t >= 0 ? t / 10000000LL : -((-t + 9999999LL) / 10000000LL);
 #else
     struct stat st;
     if (::stat(path.c_str(), &st) != 0) return 0;
