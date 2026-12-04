@@ -4,7 +4,8 @@
       "title": "No nights yet",
       "body": "Upload your machine's SD card to see your first night, or choose in Settings how hms-cpap reads your machine.",
       "upload": "Upload a card",
-      "settings": "Open Settings"
+      "settings": "Open Settings",
+      "hardware": "Additionally, explore our hardware for automatic data extraction:"
     },
     "page": {
       "heading": "{{device}} Sleep Therapy",

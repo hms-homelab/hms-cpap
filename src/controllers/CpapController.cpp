@@ -2,6 +2,7 @@
 
 #include "controllers/CpapController.h"
 #include "controllers/DevicesRoutes.h"
+#include "ha/HaWatch.h"
 #include "health/Health.h"
 #include "health/HealthFeed.h"
 #include "utils/AppConfig.h"
@@ -61,6 +62,8 @@ std::function<void(const std::string&)> CpapController::night_restore_;
 std::function<std::vector<std::string>()> CpapController::removed_nights_;
 std::function<void(int)> CpapController::shutdown_with_code_;
 std::function<Json::Value()> CpapController::sleepbridge_status_;
+std::function<std::pair<int, Json::Value>(const std::string&, const std::string&)>
+    CpapController::sleepbridge_forget_card_;
 std::function<uint64_t(const std::string&)> CpapController::cpap_zip_queue_;
 std::function<Json::Value(const std::string&, const std::string&, const std::string&)> CpapController::card_layout_;
 
@@ -409,6 +412,35 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
         return;
     }
     auto& j = *body;
+
+    // SDD-090: while the CpapDash Home Assistant integration owns a machine,
+    // MQTT is its connection and Settings shows it locked. A change to it is
+    // refused (before anything else is applied, so nothing half-saves). The
+    // page sends the whole config on every save, so an unchanged mqtt section
+    // passes; only a real change is refused.
+    if (j.isMember("mqtt") && j["mqtt"].isObject()) {
+        const auto owners = HaWatch::instance().owners();
+        if (!owners.empty()) {
+            const auto& m = j["mqtt"];
+            const auto& cur = config_->mqtt;
+            const bool changed =
+                (m.isMember("enabled") && m["enabled"].asBool() != cur.enabled) ||
+                (m.isMember("broker") && m["broker"].asString() != cur.broker) ||
+                (m.isMember("port") && m["port"].asInt() != cur.port) ||
+                (m.isMember("username") && m["username"].asString() != cur.username) ||
+                (m.isMember("client_id") && m["client_id"].asString() != cur.client_id) ||
+                (m.isMember("password") && m["password"].asString() != "********" &&
+                 m["password"].asString() != cur.password);
+            if (changed) {
+                const std::string who = owners.front().name.empty() ? owners.front().ha_id : owners.front().name;
+                cb(jsonError("The CpapDash integration in Home Assistant (" + who +
+                                 ") owns this connection, so MQTT cannot be changed here. Press Send over MQTT "
+                                 "again on the Devices page first.",
+                             drogon::k409Conflict));
+                return;
+            }
+        }
+    }
 
     // Update fields if present
     if (j.isMember("device_id")) config_->device_id = j["device_id"].asString();
@@ -1001,6 +1033,27 @@ void CpapController::useSleepBridge(const drogon::HttpRequestPtr& req,
 }
 
 /// SDD-073 D3: GET /api/sleepbridge/qr?text=... -> {"size":N,"rows":["0101",...]}.
+/// platform SDD-074 D6: POST /api/sleepbridge/{sender}/cards/forget, {"key":
+/// "<spc>-<data begin>-<volume serial>"} as GET /api/sleepbridge lists it.
+/// The card's image and kept card read go; it starts over when seen again.
+void CpapController::forgetSleepBridgeCard(const drogon::HttpRequestPtr& req,
+                                           std::function<void(const drogon::HttpResponsePtr&)>&& cb,
+                                           const std::string& sender) {
+    if (!sleepbridge_forget_card_) {
+        cb(jsonError("The Sleep Bridge receiver is off", drogon::k404NotFound));
+        return;
+    }
+    const auto body = req->getJsonObject();
+    if (!body || !(*body)["key"].isString()) {
+        cb(jsonError("key required", drogon::k400BadRequest));
+        return;
+    }
+    const auto [status, out] = sleepbridge_forget_card_(sender, (*body)["key"].asString());
+    auto resp = drogon::HttpResponse::newHttpJsonResponse(out);
+    resp->setStatusCode(static_cast<drogon::HttpStatusCode>(status));
+    cb(resp);
+}
+
 void CpapController::sleepBridgeQr(const drogon::HttpRequestPtr& req,
                                    std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
     const std::string text = req->getParameter("text");
@@ -1588,6 +1641,9 @@ void CpapController::capabilities(const drogon::HttpRequestPtr&,
     Json::Value features;
     features["pdf_reports"] = caps.pdf_reports;
     features["mdns_discovery"] = caps.mdns_discovery;
+    // SDD-090: /api/ha/watch and /api/ha/owner are served. The CpapDash Home
+    // Assistant integration asks for this flag, not for a version number.
+    features["ha_watch"] = true;
     // SDD-020. The dashboard gates its myAir card on this, so a user with no
     // myAir account never sees a panel about a service they do not use.
     //

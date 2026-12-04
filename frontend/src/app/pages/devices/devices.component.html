@@ -4,6 +4,9 @@
     <p class="subtitle">{{ 'devices.subtitle' | translate }}</p>
   </header>
 
+  <!-- SDD-090: the Home Assistant integration owns this install's machine. -->
+  <app-ha-owner-notice context="devices"></app-ha-owner-notice>
+
   <div class="loading" *ngIf="loading">{{ 'devices.loading' | translate }}</div>
   <div class="error" *ngIf="loadError">{{ 'devices.loadError' | translate:{ error: loadError } }}</div>
 
@@ -173,6 +176,18 @@
               <div class="hint" *ngIf="l.reason">{{ l.reason }}</div>
               <div class="hint" *ngIf="l.verdict === 'waiting'">{{ 'devices.sleepbridge.learnedWaitingHint' | translate }}</div>
               <div class="hint" *ngIf="l.verdict === 'mismatch'">{{ 'devices.sleepbridge.learnedMismatchHint' | translate }}</div></dd></div>
+          <!-- platform SDD-074 D6: every card this bridge has seen. -->
+          <div *ngIf="bridgeCards(d).length > 1" class="wide"><dt>{{ 'devices.sleepbridge.cards' | translate }}</dt>
+            <dd>
+              <div *ngFor="let c of bridgeCards(d)" class="bridge-card">
+                <span class="mono">{{ c.volume_serial }}</span>
+                · {{ (c.in_use ? 'devices.sleepbridge.cardInSlot' : 'devices.sleepbridge.cardKept') | translate }}
+                <span *ngIf="c.card_read"> · {{ 'devices.sleepbridge.cardRead' | translate }}</span>
+                <button *ngIf="!c.in_use" type="button" class="link" (click)="forgetCard(d, c.key)">
+                  {{ 'devices.sleepbridge.cardForget' | translate }}</button>
+              </div>
+              <div class="hint">{{ 'devices.sleepbridge.cardsHint' | translate }}</div>
+            </dd></div>
           <div *ngIf="d.detail.chip_id"><dt>{{ 'devices.sleepbridge.chip' | translate }}</dt><dd class="mono">{{ d.detail.chip_id }}</dd></div>
           <!-- SDD-073 D8: its folder and card format, and the source set from them. -->
           <div class="wide"><dd>

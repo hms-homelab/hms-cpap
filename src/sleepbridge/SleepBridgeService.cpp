@@ -17,6 +17,8 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
+#include <sstream>
 
 namespace hms_cpap::sleepbridge {
 
@@ -401,8 +403,10 @@ CommandAnswer SleepBridgeService::learnCard(const std::string& cbl1, const std::
                 if (const auto parsed = parseGeometryJson(text)) g = *parsed;
             }
             // SDD-061 D5: a bridge that read its own card's layout, and it is
-            // another one, gets nothing.
-            if (knowsOwnLayout(g) && !sameLayout(*card, g)) {
+            // another one, gets nothing, unless the card in its slot is known
+            // by its volume serial (platform SDD-074 D4): then the read is
+            // kept for its own card and the card in use goes on.
+            if (knowsOwnLayout(g) && !sameLayout(*card, g) && cardInUseKey(bdir.string()).empty()) {
                 v["applied"] = false;
                 v["reason"]  = "it reads another card (layout " + std::to_string(g.sectors_per_cluster) +
                               ":" + std::to_string(g.data_begin_lba) + ")";
@@ -439,6 +443,67 @@ CommandAnswer SleepBridgeService::learnCard(const std::string& cbl1, const std::
     fv["not_placed"]  = skipped;
     a.body["files"]   = fv;
     a.body["rebuild_in_build"] = available_;
+    return a;
+}
+
+CommandAnswer SleepBridgeService::forgetCard(const std::string& sender, const std::string& key) {
+    CommandAnswer a;
+    uint32_t spc = 0, data_begin = 0;
+    std::string volume;
+    if (!parseCardKey(key, spc, data_begin, volume)) {
+        a.status        = 400;
+        a.body["error"] = "not a card's key";
+        return a;
+    }
+    const auto senders = store_.senders();
+    if (std::find(senders.begin(), senders.end(), sender) == senders.end()) {
+        a.status        = 404;
+        a.body["error"] = "no such bridge";
+        return a;
+    }
+    const fs::path bdir = store_.batchesDir(sender);
+    if (cardInUseKey(bdir.string()) == key) {
+        a.status        = 409;
+        a.body["error"] = "this card is in the bridge's slot; it can be forgotten once the bridge is on another card";
+        return a;
+    }
+    std::unique_lock<std::mutex> lk(rebuild_mu_);
+    // Its place in the stream: the bridge's mark now. The replay after a
+    // restart forgets it at the same place, so what the card wrote after a
+    // later return is kept.
+    const auto cursor = readCursorFile(bdir.string());
+    Json::Value list(Json::arrayValue);
+    {
+        std::ifstream f(bdir / kForgottenFile, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        Json::CharReaderBuilder rb;
+        std::string errs;
+        std::istringstream in(text);
+        Json::Value v;
+        if (!text.empty() && Json::parseFromStream(rb, in, &v, &errs) && v.isArray()) list = v;
+    }
+    Json::Value e(Json::objectValue);
+    e["key"]       = key;
+    e["after_seq"] = static_cast<Json::Int64>(cursor ? cursor->high_water : 0);
+    list.append(e);
+    Json::StreamWriterBuilder wb;
+    wb["indentation"] = " ";
+    const std::string text = Json::writeString(wb, list);
+    std::string why;
+    if (!durableWrite((bdir / kForgottenFile).string(), text.data(), text.size(), &why)) {
+        a.status        = 500;
+        a.body["error"] = "not kept: " + why;
+        return a;
+    }
+    const bool read_gone = forgetKeptRead(bdir.string(), key);
+    workers_.erase(sender);   // a fresh rebuild, the forget applied at its place
+    std::cout << "[sleepbridge] " << sender << " card " << key << " forgotten after seq "
+              << e["after_seq"].asInt64() << (read_gone ? ", its card read dropped" : "") << std::endl;
+    lk.unlock();
+    wake(sender);
+    a.status            = 200;
+    a.body["forgotten"] = key;
+    a.body["card_read_dropped"] = read_gone;
     return a;
 }
 
@@ -1290,6 +1355,29 @@ Json::Value SleepBridgeService::status() const {
             v["learned"]       = l;
         } else {
             v["learned"] = Json::Value(Json::nullValue);
+        }
+        // platform SDD-074 D6: the cards this bridge has seen, and whether a
+        // card read is kept for each.
+        {
+            Json::Value cards(Json::arrayValue);
+            std::string text;
+            {
+                std::ifstream f(fs::path(store_.batchesDir(sender)) / kCardsFile, std::ios::binary);
+                text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+            }
+            Json::Value parsed;
+            Json::CharReaderBuilder rb;
+            std::string errs;
+            std::istringstream in(text);
+            std::set<std::string> reads;
+            for (const auto& k : keptReads(store_.batchesDir(sender))) reads.insert(k.key);
+            if (!text.empty() && Json::parseFromStream(rb, in, &parsed, &errs) && parsed.isArray())
+                for (auto c : parsed) {
+                    c["key"]       = learnedCardKey(c);
+                    c["card_read"] = reads.count(c["key"].asString()) > 0;
+                    cards.append(c);
+                }
+            v["cards"] = cards;
         }
         Json::Value cmds(Json::arrayValue);
         for (auto it = b.commands.rbegin(); it != b.commands.rend(); ++it) cmds.append(commandJson(*it));

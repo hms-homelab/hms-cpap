@@ -194,7 +194,7 @@ void LiveSleepStageRunner::persistEpochs(
 // ---------------------------------------------------------------------------
 
 void LiveSleepStageRunner::publishCurrentStage(const ml::SleepStageEpoch& epoch) {
-    if (!mqtt_ || !mqtt_->isConnected()) return;
+    if (!mqtt_ || !mqtt_->canPublish()) return;
 
     std::string topic = "homeassistant/sensor/" + device_id_ +
                         "/sleep_stage_current/state";
@@ -205,7 +205,7 @@ void LiveSleepStageRunner::publishCurrentStage(const ml::SleepStageEpoch& epoch)
 
 void LiveSleepStageRunner::publishElapsedRollup(
         const std::vector<ml::SleepStageEpoch>& epochs) {
-    if (!mqtt_ || !mqtt_->isConnected()) return;
+    if (!mqtt_ || !mqtt_->canPublish()) return;
 
     auto summary = ml::SleepStageSummary::fromEpochs(epochs);
 
@@ -224,7 +224,7 @@ void LiveSleepStageRunner::publishElapsedRollup(
 }
 
 void LiveSleepStageRunner::publishFinalSummary(const ml::SleepStageSummary& summary) {
-    if (!mqtt_ || !mqtt_->isConnected()) return;
+    if (!mqtt_ || !mqtt_->canPublish()) return;
 
     nlohmann::json j;
     j["wake_minutes"] = summary.wake_minutes;

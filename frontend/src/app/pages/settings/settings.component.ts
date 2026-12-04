@@ -10,6 +10,7 @@ import { SleepBridgeWatch } from '../../services/sleepbridge-watch';
 import { localModelOfFrame, streamOfFrame } from '../setup/bridge-setup';
 import { usageTargetHoursOf } from '../dashboard/card-data';
 import { BridgeSourceComponent } from '../../components/bridge-source/bridge-source.component';
+import { HaOwnerNoticeComponent } from '../../components/ha-owner/ha-owner-notice.component';
 import { bridgeInUse } from '../../components/bridge-source/bridge-source-model';
 import { UpdateFlowService } from '../../services/update-flow.service';
 import { AppConfig, As11BleStatus, withoutAs11Machine } from '../../models/config.model';
@@ -19,7 +20,7 @@ import { showLocalModelSection } from './local-model';
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, BridgeSourceComponent],
+  imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, BridgeSourceComponent, HaOwnerNoticeComponent],
   template: `
     <div class="settings">
       <h2>{{ 'settings.title' | translate }}</h2>
@@ -1045,6 +1046,10 @@ import { showLocalModelSection } from './local-model';
             <span class="badge" *ngIf="!config.mqtt.enabled">{{ 'settings.tag.optional' | translate }}</span>
           </div>
           <div class="section-body" *ngIf="open['mqtt']">
+            <!-- SDD-090: while the Home Assistant integration owns a machine,
+                 MQTT is its connection: the fields stay as saved, locked. -->
+            <app-ha-owner-notice context="settings" (ownedChange)="haOwned = $event"></app-ha-owner-notice>
+            <fieldset class="oscar-fields" [disabled]="haOwned">
             <label class="toggle-row">
               {{ 'settings.mqtt.enabled' | translate }}
               <input type="checkbox" [(ngModel)]="config.mqtt.enabled" name="mqtt_enabled" />
@@ -1075,6 +1080,7 @@ import { showLocalModelSection } from './local-model';
                 </small>
               </label>
             </ng-container>
+            </fieldset>
           </div>
         </div>
 
@@ -1849,6 +1855,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
       },
     });
   }
+
+  /** SDD-090: the Home Assistant integration owns a machine; MQTT fields locked. */
+  haOwned = false;
 
   open: Record<string, boolean> = {
     source: true,

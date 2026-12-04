@@ -1,0 +1,17 @@
+{
+  "haOwner": {
+    "title": "A CpapDash integráció küldi a Home Assistantnek ({{name}})",
+    "body": "Amíg az integráció telepítve van, ennél a készüléknél nincs MQTT. Az MQTT újbóli használatához távolítsa el az integrációt a Home Assistantben, vagy nyomja meg az Újra MQTT-n át gombot.",
+    "settingsNote": "Az alábbi MQTT-beállítások mentve maradnak, és újra érvényesek, amint a készülék ismét MQTT-n át küld.",
+    "connected": "Az integráció kapcsolódik.",
+    "lastSeen": {
+      "min": "Az integráció {{n}} perce jelentkezett utoljára.",
+      "hours": "Az integráció {{n}} órája jelentkezett utoljára.",
+      "days": "Az integráció {{n}} napja jelentkezett utoljára."
+    },
+    "never": "Az integráció még nem kapcsolódott.",
+    "release": "Újra MQTT-n át",
+    "releasing": "Átállás MQTT-re...",
+    "releaseFailed": "Nem sikerült visszaállni MQTT-re: {{error}}"
+  }
+}

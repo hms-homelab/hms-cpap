@@ -104,7 +104,16 @@ public:
         }
         out.held.reserve(l.held.size());
         for (auto& h : l.held) out.held.push_back({std::move(h.path), h.size, h.missing_sectors});
+        out.cards.reserve(l.cards.size());
+        for (auto& c : l.cards)
+            out.cards.push_back(
+                {c.sectors_per_cluster, c.data_begin_lba, std::move(c.volume_serial), c.in_use, c.last_seq});
         return out;
+    }
+
+    bool forgetCard(uint32_t sectors_per_cluster, uint32_t data_begin_lba,
+                    const std::string& volume_serial) override {
+        return rebuild_.forgetCard(sectors_per_cluster, data_begin_lba, volume_serial);
     }
 
 private:

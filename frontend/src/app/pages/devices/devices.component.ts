@@ -25,6 +25,7 @@ import {
 } from './prisma-model';
 import { sourceImage } from '../../utils/source-image';
 import { BridgeSourceComponent } from '../../components/bridge-source/bridge-source.component';
+import { HaOwnerNoticeComponent } from '../../components/ha-owner/ha-owner-notice.component';
 import { bridgeInUse } from '../../components/bridge-source/bridge-source-model';
 
 /** A line under a card: what the last action did. */
@@ -49,7 +50,8 @@ interface UpdateWarning {
 @Component({
   selector: 'app-devices',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, OtaProgressComponent, BridgeSourceComponent],
+  imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, OtaProgressComponent, BridgeSourceComponent,
+            HaOwnerNoticeComponent],
   templateUrl: './devices.component.html',
   styleUrls: ['./devices.component.css', './devices-clock.css', './devices-actions.css'],
 })
@@ -352,6 +354,19 @@ export class DevicesComponent implements OnInit, OnDestroy {
     req.subscribe({
       next: () => { this.note(d, this.t.instant('devices.commands.cancelled'), false); this.load(false); },
       error: (e) => this.note(d, this.t.instant('devices.commands.cancelFailed', { error: errorText(e) }), true),
+    });
+  }
+
+  /** platform SDD-074 D6: the cards a Sleep Bridge has seen, the one in its slot first. */
+  bridgeCards(d: DeviceEntry): { key: string; volume_serial: string; in_use: boolean; card_read: boolean }[] {
+    const cards = (d.detail?.cards ?? []) as { key: string; volume_serial: string; in_use: boolean; card_read: boolean }[];
+    return [...cards].sort((a, b) => Number(b.in_use) - Number(a.in_use));
+  }
+
+  forgetCard(d: DeviceEntry, key: string): void {
+    this.api.forgetSleepBridgeCard(d.id, key).subscribe({
+      next: () => { this.note(d, this.t.instant('devices.sleepbridge.cardForgotten'), false); this.load(false); },
+      error: (e) => this.note(d, this.t.instant('devices.sleepbridge.cardForgetFailed', { error: errorText(e) }), true),
     });
   }
 

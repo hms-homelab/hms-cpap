@@ -1,0 +1,17 @@
+{
+  "haOwner": {
+    "title": "Envoyé à Home Assistant par l'intégration CpapDash ({{name}})",
+    "body": "MQTT n'est pas utilisé pour cet appareil tant que l'intégration est installée. Pour utiliser MQTT de nouveau, supprimez l'intégration dans Home Assistant ou appuyez sur Renvoyer par MQTT.",
+    "settingsNote": "Les paramètres MQTT ci-dessous restent enregistrés et servent de nouveau une fois l'appareil renvoyé par MQTT.",
+    "connected": "L'intégration est connectée.",
+    "lastSeen": {
+      "min": "L'intégration a été vue pour la dernière fois il y a {{n}} min.",
+      "hours": "L'intégration a été vue pour la dernière fois il y a {{n}} h.",
+      "days": "L'intégration a été vue pour la dernière fois il y a {{n}} jours."
+    },
+    "never": "L'intégration ne s'est pas encore connectée.",
+    "release": "Renvoyer par MQTT",
+    "releasing": "Renvoi par MQTT...",
+    "releaseFailed": "Impossible de renvoyer par MQTT : {{error}}"
+  }
+}

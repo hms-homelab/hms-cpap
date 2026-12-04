@@ -157,26 +157,75 @@ RebuildWorker::RebuildWorker(BatchStore& store, std::string sender, const Rebuil
     // once, replaced by the file after the next look.
     if (!start.geometry.valid()) readAll(bdir / "rebuild.state", start.legacy_state);
     if (factory) rebuilder_ = factory(start);
-    if (rebuilder_) loadLearned();
+    if (rebuilder_) {
+        loadLearned();
+        loadForgotten();
+    }
+}
+
+void RebuildWorker::loadForgotten() {
+    pending_forgets_.clear();
+    std::string text;
+    if (!readAll(fs::path(store_.batchesDir(sender_)) / kForgottenFile, text)) return;
+    Json::CharReaderBuilder rb;
+    std::string errs;
+    std::istringstream in(text);
+    Json::Value v;
+    if (!Json::parseFromStream(rb, in, &v, &errs) || !v.isArray()) return;
+    for (const auto& e : v)
+        if (e.isObject() && e["key"].isString() && e["after_seq"].isIntegral())
+            pending_forgets_.push_back({e["after_seq"].asInt64(), e["key"].asString()});
+    std::stable_sort(pending_forgets_.begin(), pending_forgets_.end(),
+                     [](const PendingForget& a, const PendingForget& b) { return a.after < b.after; });
+}
+
+// Each forget whose place the stream has reached (`seq` is the last record
+// fed), in order: the card's image goes, so it starts over when seen again.
+void RebuildWorker::applyForgetsThrough(int64_t seq) {
+    while (!pending_forgets_.empty() && seq >= pending_forgets_.front().after) {
+        const auto f = pending_forgets_.front();
+        pending_forgets_.erase(pending_forgets_.begin());
+        uint32_t spc = 0, data_begin = 0;
+        std::string volume;
+        if (!parseCardKey(f.key, spc, data_begin, volume)) continue;
+        const bool gone = rebuilder_->forgetCard(spc, data_begin, volume);
+        std::cout << "[sleepbridge] " << sender_ << " card " << f.key << " forgotten at seq " << seq
+                  << (gone ? "" : " (not parked there)") << std::endl;
+    }
 }
 
 void RebuildWorker::loadLearned() {
-    const fs::path bdir = store_.batchesDir(sender_);
-    const fs::path path = bdir / kBridgeLearned;
+    // platform SDD-074 D4: every card read the bridge keeps, one per card, in
+    // the order of their places in its stream. The status follows the newest.
+    pending_reads_.clear();
+    for (const auto& kept : keptReads(store_.batchesDir(sender_)))
+        if (auto p = loadRead(kept)) pending_reads_.push_back(std::move(*p));
+    std::stable_sort(pending_reads_.begin(), pending_reads_.end(),
+                     [](const PendingRead& a, const PendingRead& b) { return a.after < b.after; });
+}
+
+std::optional<RebuildWorker::PendingRead> RebuildWorker::loadRead(const KeptRead& kept) {
+    const fs::path path = kept.cbl1;
     std::error_code ec;
-    if (!fs::exists(path, ec)) return;
-    const Json::Value held = readBridgeLearned(bdir.string());
-    learned_.summary       = held;
-    auto notFed = [this](const char* state, const std::string& why) {
-        learned_.state = state;
-        learned_.why   = why;
-        std::cout << "[sleepbridge] " << sender_ << " learned card not fed: " << why << std::endl;
+    const Json::Value held = kept.meta;
+    if (kept.newest) learned_.summary = held;
+    auto notFed = [this, &kept](const char* state, const std::string& why) -> std::optional<PendingRead> {
+        if (kept.newest) {
+            learned_.state = state;
+            learned_.why   = why;
+        }
+        std::cout << "[sleepbridge] " << sender_ << " learned card"
+                  << (kept.key.empty() ? std::string() : " " + kept.key) << " not fed: " << why
+                  << std::endl;
+        return std::nullopt;
     };
     std::string bytes, why;
     if (!readAll(path, bytes)) return notFed("unreadable", "the learned card could not be read");
     const auto card = decodeLearnedCard(bytes, &why);
     if (!card) return notFed("unreadable", why);
-    learned_.summary = learnedSummary(*card);
+    LearnedUse use;
+    use.summary = learnedSummary(*card);
+    if (kept.newest) learned_.summary = use.summary;
     if (!card->fat32()) return notFed("fat16", "the card is FAT16; the rebuild reads FAT32 cards");
     // SDD-061 D7, a layout the bridge read from its own card wins, is decided
     // by the rebuild at the read's place in the stream (applyLearned), not
@@ -187,10 +236,13 @@ void RebuildWorker::loadLearned() {
         return notFed("no_position",
                       "the card read was kept before its place in the stream was recorded; "
                       "re-upload the card read");
-    learned_.summary[kLearnedAfterSeq] = held[kLearnedAfterSeq];
-    learned_after_ = held[kLearnedAfterSeq].asInt64();
+    if (kept.newest) learned_.summary[kLearnedAfterSeq] = held[kLearnedAfterSeq];
+    PendingRead pending;
+    pending.after  = held[kLearnedAfterSeq].asInt64();
+    pending.newest = kept.newest;
+    pending.key    = kept.key;
 
-    RebuildCardRead read;
+    RebuildCardRead& read = pending.read;
     read.partition_lba       = card->partition_lba;
     read.sectors_per_cluster = card->sectors_per_cluster;
     read.data_begin_lba      = card->data_begin_lba;
@@ -202,15 +254,18 @@ void RebuildWorker::loadLearned() {
     // whole from its first captured write on. Every captured write after the
     // read still outranks them.
     std::string blob;
-    if (fs::exists(bdir / kBridgeLearnedFiles, ec) && readAll(bdir / kBridgeLearnedFiles, blob)) {
+    if (!kept.files.empty() && fs::exists(kept.files, ec) && readAll(kept.files, blob)) {
         const auto files = decodeLearnedFiles(blob, &why);
         if (!files) {
             std::cout << "[sleepbridge] " << sender_ << " learned files not fed: " << why << std::endl;
         } else {
-            auto seed = seedLearnedFiles(*card, *files);
-            learned_.files         = seed.files;
-            learned_.file_sectors  = static_cast<int>(seed.sectors.size());
-            learned_.files_skipped = seed.skipped;
+            auto seed            = seedLearnedFiles(*card, *files);
+            pending.file_sectors = static_cast<int>(seed.sectors.size());
+            if (kept.newest) {
+                learned_.files         = seed.files;
+                learned_.file_sectors  = pending.file_sectors;
+                learned_.files_skipped = seed.skipped;
+            }
             std::cout << "[sleepbridge] " << sender_ << " learned files: " << seed.files << " of "
                       << files->size() << " file(s), " << seed.sectors.size() << " sector(s)"
                       << std::endl;
@@ -219,32 +274,37 @@ void RebuildWorker::loadLearned() {
             for (auto& s : seed.sectors) read.sectors.push_back(std::move(s));
         }
     }
-    learned_read_  = std::move(read);
-    learned_.state = "pending";
+    if (kept.newest) learned_.state = "pending";
     std::cout << "[sleepbridge] " << sender_ << " learned card (" << card->sectors.size()
               << " sector(s), layout " << card->sectors_per_cluster << ':' << card->data_begin_lba
-              << ", volume " << card->volume_serial << ") applies after seq " << learned_after_
+              << ", volume " << card->volume_serial << ") applies after seq " << pending.after
               << std::endl;
+    return pending;
 }
 
 void RebuildWorker::applyLearned(int64_t seq, StepReport& r) {
-    const bool applied = rebuilder_->cardRead(static_cast<uint64_t>(seq), *learned_read_);
-    const int  card_sectors =
-        static_cast<int>(learned_read_->sectors.size()) - learned_.file_sectors;
-    learned_read_.reset();
+    PendingRead p = std::move(pending_reads_.front());
+    pending_reads_.erase(pending_reads_.begin());
+    const bool applied     = rebuilder_->cardRead(static_cast<uint64_t>(seq), p.read);
+    const int card_sectors = static_cast<int>(p.read.sectors.size()) - p.file_sectors;
     if (!applied) {
-        learned_.state = "another_layout";
-        learned_.why   = "the bridge read another layout from the card's own boot sector";
+        if (p.newest) {
+            learned_.state = "another_layout";
+            learned_.why   = "the bridge read another layout from the card's own boot sector";
+        }
         std::cout << "[sleepbridge] " << sender_ << " learned card not fed at seq " << seq << ": "
-                  << learned_.why << std::endl;
+                  << "the bridge read another layout from the card's own boot sector" << std::endl;
         return;
     }
-    learned_.state   = "fed";
-    learned_.sectors = card_sectors;
-    r.learned_fed += learned_.sectors + learned_.file_sectors;
-    std::cout << "[sleepbridge] " << sender_ << " learned card fed at seq " << seq << ": "
-              << learned_.sectors << " sector(s), " << learned_.file_sectors
-              << " learned file sector(s)" << std::endl;
+    if (p.newest) {
+        learned_.state   = "fed";
+        learned_.sectors = card_sectors;
+    }
+    r.learned_fed += card_sectors + p.file_sectors;
+    std::cout << "[sleepbridge] " << sender_ << " learned card"
+              << (p.key.empty() ? std::string() : " " + p.key) << " fed at seq " << seq << ": "
+              << card_sectors << " sector(s), " << p.file_sectors << " learned file sector(s)"
+              << std::endl;
 }
 
 void RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
@@ -266,10 +326,11 @@ void RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
             continue;
         }
         // SDD-061: the card read, just before the first record past its place.
-        if (learned_read_ && seq > learned_after_) applyLearned(seq, r);
+        while (readDue(seq)) applyLearned(seq, r);
         rebuilder_->record(static_cast<uint64_t>(seq), b.records[i].lba, b.records[i].data, b.reads);
         fed_through_ = seq;
         ++r.records_fed;
+        if (!pending_forgets_.empty()) applyForgetsThrough(seq);
     }
     ++r.batches_fed;
 }
@@ -333,12 +394,20 @@ StepReport RebuildWorker::step(bool force) {
     // after its place, ahead of any record still to come, instead of waiting
     // for the bridge's next batch.
     bool read_now = false;
-    if (learned_read_ && fed_through_.value_or(0) >= learned_after_) {
-        applyLearned(learned_after_ + 1, r);
+    while (!pending_reads_.empty() && fed_through_.value_or(0) >= pending_reads_.front().after) {
+        applyLearned(pending_reads_.front().after + 1, r);
         read_now = true;
     }
 
-    if (items.empty() && !force && !read_now) return r;
+    // A forget saved at the bridge's mark applies once everything up to that
+    // mark is fed (a fresh rebuild after the Forget button, or a replay).
+    bool forgot_now = false;
+    if (!pending_forgets_.empty() && fed_through_ && *fed_through_ >= pending_forgets_.front().after) {
+        applyForgetsThrough(*fed_through_);
+        forgot_now = true;
+    }
+
+    if (items.empty() && !force && !read_now && !forgot_now) return r;
 
     const RebuildLook look = rebuilder_->look();
     r.looked         = true;
@@ -389,6 +458,23 @@ StepReport RebuildWorker::step(bool force) {
     if (held_text != held_json_ &&
         durableWrite((bdir / "held.json").string(), held_text.data(), held_text.size(), &err))
         held_json_ = held_text;
+
+    // platform SDD-074 D6: the cards this bridge has seen, for Settings and
+    // for a card read's upload, rewritten when the list changes.
+    Json::Value cards(Json::arrayValue);
+    for (const auto& c : look.cards) {
+        Json::Value v(Json::objectValue);
+        v["sectors_per_cluster"] = c.sectors_per_cluster;
+        v["data_begin_lba"]      = c.data_begin_lba;
+        v["volume_serial"]       = c.volume_serial;
+        v["in_use"]              = c.in_use;
+        v["last_seq"]            = static_cast<Json::UInt64>(c.last_seq);
+        cards.append(v);
+    }
+    const std::string cards_text = Json::writeString(wb, cards);
+    if (cards_text != cards_json_ &&
+        durableWrite((bdir / kCardsFile).string(), cards_text.data(), cards_text.size(), &err))
+        cards_json_ = cards_text;
 
     // The geometry, durably, when it is first established or changes: a
     // later boot sector that says otherwise rewrites it.
