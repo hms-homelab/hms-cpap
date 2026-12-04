@@ -294,6 +294,8 @@ set(TEST_SOURCES
     sleepbridge/test_SleepBridgeLive.cpp
     # The live night's shared MQTT topics, from every source (mqtt/LiveState.h).
     mqtt/test_LiveState.cpp
+    # SDD-090: the Home Assistant integration's mirror of MQTT discovery.
+    ha/test_HaWatch.cpp
     sleepbridge/test_SleepBridgeLearnedCard.cpp
     # SDD-073: the card read in this computer, "Use this bridge", the setup
     # steps' events and the QR code.

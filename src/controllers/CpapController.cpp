@@ -1588,6 +1588,9 @@ void CpapController::capabilities(const drogon::HttpRequestPtr&,
     Json::Value features;
     features["pdf_reports"] = caps.pdf_reports;
     features["mdns_discovery"] = caps.mdns_discovery;
+    // SDD-090: /api/ha/watch and /api/ha/owner are served. The CpapDash Home
+    // Assistant integration asks for this flag, not for a version number.
+    features["ha_watch"] = true;
     // SDD-020. The dashboard gates its myAir card on this, so a user with no
     // myAir account never sees a panel about a service they do not use.
     //

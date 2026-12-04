@@ -720,7 +720,7 @@ void MLTrainingService::subscribeToCommands() {
 }
 
 void MLTrainingService::publishTrainingStatus(const std::string& status) {
-    if (!mqtt_ || !mqtt_->isConnected()) return;
+    if (!mqtt_ || !mqtt_->canPublish()) return;
 
     nlohmann::json j;
     j["status"] = status;
@@ -750,7 +750,7 @@ void MLTrainingService::publishTrainingStatus(const std::string& status) {
 }
 
 void MLTrainingService::publishPredictions(const Predictions& preds) {
-    if (!mqtt_ || !mqtt_->isConnected()) return;
+    if (!mqtt_ || !mqtt_->canPublish()) return;
 
     nlohmann::json j;
     j["predicted_ahi"] = preds.predicted_ahi;

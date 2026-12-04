@@ -89,7 +89,7 @@ void DataPublisherService::setIdentity(const MachineIdentity& identity) {
     std::cout << "MQTT: machine is " << (identity_.manufacturer.empty() ? "?" : identity_.manufacturer)
               << " " << (identity_.model.empty() ? "?" : identity_.model)
               << ", re-announcing the device" << std::endl;
-    if (mqtt_client_ && mqtt_client_->isConnected()) publishDiscovery();
+    if (mqtt_client_ && mqtt_client_->canPublish()) publishDiscovery();
 }
 
 bool DataPublisherService::publishDiscovery() {
@@ -1080,15 +1080,15 @@ bool DataPublisherService::publishSession(const CPAPSession& session) {
     static bool was_disconnected = false;
 
     std::cerr << "DEBUG: Checking MQTT connection (mqtt_client_=" << (mqtt_client_ ? "valid" : "null") << ")..." << std::endl;
-    bool mqtt_connected = false;
-    if (mqtt_client_) {
-        std::cerr << "DEBUG: Calling mqtt_client_->isConnected()..." << std::endl;
-        mqtt_connected = mqtt_client_->isConnected();
-        std::cerr << "DEBUG: isConnected() returned " << mqtt_connected << std::endl;
-    }
-    std::cerr << "DEBUG: MQTT check done (" << (mqtt_connected ? "connected" : "disconnected") << ")" << std::endl;
+    // SDD-090: two questions, kept apart. The broker's own state drives the
+    // re-announce after a reconnect; whether anyone (the broker or the Home
+    // Assistant integration's tap) takes a publish decides whether to send.
+    const bool broker_up = mqtt_client_ && mqtt_client_->isConnected();
+    const bool can_publish = mqtt_client_ && mqtt_client_->canPublish();
+    std::cerr << "DEBUG: MQTT check done (broker " << (broker_up ? "connected" : "disconnected")
+              << ", publish " << (can_publish ? "possible" : "impossible") << ")" << std::endl;
 
-    if (mqtt_connected) {
+    if (broker_up) {
         // Publish discovery on first run or after reconnection
         // Discovery messages are retained, so safe to republish
         if (!discovery_published || was_disconnected) {
@@ -1096,14 +1096,17 @@ bool DataPublisherService::publishSession(const CPAPSession& session) {
             discovery_published = true;
             was_disconnected = false;
         }
+    } else {
+        was_disconnected = true;  // Mark that we were disconnected
+    }
 
+    if (can_publish) {
         // Publish state
         publishMqttState(session);
         mqtt_success = true;
     } else {
         std::cerr << "⚠️  MQTT: Not connected, skipping MQTT publish" << std::endl;
         mqtt_success = false;
-        was_disconnected = true;  // Mark that we were disconnected
     }
 
     std::cout << std::string(60, '=') << std::endl;
@@ -1122,7 +1125,7 @@ bool DataPublisherService::publishSession(const CPAPSession& session) {
 }
 
 bool DataPublisherService::publishSessionSummary(const std::string& summary) {
-    if (!mqtt_client_ || !mqtt_client_->isConnected()) {
+    if (!mqtt_client_ || !mqtt_client_->canPublish()) {
         std::cerr << "MQTT: Not connected, skipping summary publish" << std::endl;
         return false;
     }
@@ -1142,7 +1145,7 @@ bool DataPublisherService::publishSessionSummary(const std::string& summary) {
 
 bool DataPublisherService::publishRangeSummary(SummaryPeriod period,
                                                 const std::string& summary) {
-    if (!mqtt_client_ || !mqtt_client_->isConnected()) {
+    if (!mqtt_client_ || !mqtt_client_->canPublish()) {
         std::cerr << "MQTT: Not connected, skipping range summary publish" << std::endl;
         return false;
     }
@@ -1278,7 +1281,7 @@ bool DataPublisherService::publishOximetryDiscovery() {
 }
 
 void DataPublisherService::publishOximetrySummary(const std::string& sleep_date_yyyymmdd) {
-    if (!mqtt_client_ || !mqtt_client_->isConnected()) return;
+    if (!mqtt_client_ || !mqtt_client_->canPublish()) return;
     if (device_id_.empty()) return;
 
     // Build date window: sleep_date → next day (same logic as LLM context)
@@ -1316,7 +1319,7 @@ void DataPublisherService::publishOximetrySummary(const std::string& sleep_date_
 
 void DataPublisherService::publishOximetryLive(const std::string& device_id,
                                                 const IO2RingClient::LiveReading& live) {
-    if (!mqtt_client_ || !mqtt_client_->isConnected()) return;
+    if (!mqtt_client_ || !mqtt_client_->canPublish()) return;
 
     std::string prefix = "cpap/" + device_id + "/oximetry/";
     mqtt_client_->publish(prefix + "active", live.active ? "ON" : "OFF", 1, true);

@@ -387,6 +387,20 @@ struct AppConfig {
         std::string read_at = "11:00";     // HH:MM, local, with "daily"
     } prisma_ble;
 
+    // SDD-090: machines the CpapDash Home Assistant integration owns. An
+    // owned machine is sent to Home Assistant only through the integration
+    // (/api/ha/watch), never over MQTT. Changed only by an explicit claim or
+    // release (ha/HaWatch.h), never by a timer.
+    struct HaIntegration {
+        struct Owner {
+            std::string device_id;
+            std::string ha_id;
+            std::string name;
+            int64_t since = 0;
+        };
+        std::vector<Owner> owners;
+    } ha_integration;
+
     // The Sleep Bridge local stream (docs/SLEEP_BRIDGE_LOCAL_STREAM.md): a
     // bridge on the local network streams its card's sector writes to
     // ws://<this host>:<port>/sleepbridge/v1/device, and the card files are
@@ -951,6 +965,19 @@ struct AppConfig {
                 if (b.contains("read_at"))              config.prisma_ble.read_at = b["read_at"];
             }
 
+            if (j.contains("ha_integration") && j["ha_integration"].contains("owners")
+                && j["ha_integration"]["owners"].is_array()) {   // SDD-090
+                for (const auto& o : j["ha_integration"]["owners"]) {
+                    AppConfig::HaIntegration::Owner owner;
+                    owner.device_id = o.value("device_id", std::string());
+                    owner.ha_id = o.value("ha_id", std::string());
+                    owner.name = o.value("name", std::string());
+                    owner.since = o.value("since", static_cast<int64_t>(0));
+                    if (!owner.device_id.empty() && !owner.ha_id.empty())
+                        config.ha_integration.owners.push_back(owner);
+                }
+            }
+
             if (j.contains("sleep_bridge")) {
                 auto& sb = j["sleep_bridge"];
                 if (sb.contains("enabled")) config.sleep_bridge.enabled = sb["enabled"];
@@ -1140,6 +1167,11 @@ struct AppConfig {
             j["prisma_ble"]["address"] = prisma_ble.address;
             j["prisma_ble"]["read_mode"] = prisma_ble.read_mode;
             j["prisma_ble"]["read_at"] = prisma_ble.read_at;
+
+            j["ha_integration"]["owners"] = nlohmann::json::array();   // SDD-090
+            for (const auto& o : ha_integration.owners)
+                j["ha_integration"]["owners"].push_back(
+                    {{"device_id", o.device_id}, {"ha_id", o.ha_id}, {"name", o.name}, {"since", o.since}});
 
             j["sleep_bridge"]["enabled"] = sleep_bridge.enabled;
             j["sleep_bridge"]["port"] = sleep_bridge.port;

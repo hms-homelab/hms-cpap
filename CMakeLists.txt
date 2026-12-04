@@ -302,7 +302,9 @@ unset(CMAKE_POLICY_VERSION_MINIMUM)
 # hms-shared modules
 FetchContent_Declare(hms_shared
     GIT_REPOSITORY https://github.com/hms-homelab/hms-shared.git
-    GIT_TAG        v1.6.18
+    # SDD-090: hms-shared PR #7 (publish tap, offline client, canPublish), by
+    # SHA. A moving target on purpose: it becomes a release tag before this ships.
+    GIT_TAG        a1d2f5549e0138a631db89842e7d2d46de55d16f
 )
 FetchContent_Populate(hms_shared)
 
