@@ -1633,7 +1633,7 @@ bool BurstCollectorService::forceCompleteSession(const std::string& sleep_day) {
             return false;
         }
     }
-    db_service_->markSessionCompleted(device_id_, session_start.value());
+    closeOnStoredSpan(session_start.value());   // the data's end, not the click
     db_service_->setForceCompleted(device_id_, session_start.value());
     if (data_publisher_) {
         data_publisher_->publishSessionCompleted();
@@ -1702,7 +1702,7 @@ void BurstCollectorService::closeNightByHand(std::chrono::system_clock::time_poi
 bool BurstCollectorService::forceCompleteLastSession() {
     auto last_start = db_service_->getLastSessionStart(device_id_);
     if (!last_start) return false;
-    db_service_->markSessionCompleted(device_id_, last_start.value());
+    closeOnStoredSpan(last_start.value());   // the data's end, not the click
     db_service_->setForceCompleted(device_id_, last_start.value());
     if (data_publisher_) {
         data_publisher_->publishSessionCompleted();

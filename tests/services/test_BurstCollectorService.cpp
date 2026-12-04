@@ -6564,3 +6564,39 @@ TEST_F(BurstOrchestrationTest, Issue163_ASettledBlockWithNoRecordsDoesNotKeepIts
 }
 
 }  // namespace burst_orch
+
+namespace burst_orch {
+// Done by hand (the web page's and MQTT's force complete) closes a night where
+// its data ends, not at the moment the button was pressed.
+TEST(BurstForceDone, ADoneByHandClosesAtTheDataEnd) {
+    for (const bool by_day : {true, false}) {
+        const std::string device = "force_end_" + std::to_string(::getpid()) + (by_day ? "_day" : "_last");
+        const auto path = (std::filesystem::temp_directory_path() / (device + ".db")).string();
+        std::filesystem::remove(path);
+        auto db = std::make_shared<SQLiteDatabase>(path);
+        ASSERT_TRUE(db->connect());
+        CPAPSession s;
+        s.device_id = device;
+        s.device_name = "AirSense 10";
+        s.session_start = wall::point(*wall::parseText("2020-03-13 23:00:00"));
+        s.duration_seconds = 600;
+        ASSERT_TRUE(db->saveSession(s));
+
+        setenv("CPAP_DEVICE_ID", device.c_str(), 1);
+        BurstCollectorService svc(60);
+        unsetenv("CPAP_DEVICE_ID");
+        svc.injectDependenciesForTest(db, nullptr,
+            std::make_unique<DataPublisherService>(std::shared_ptr<hms::MqttClient>{}, db));
+        EXPECT_TRUE(by_day ? svc.forceCompleteSession("2020-03-13") : svc.forceCompleteLastSession());
+        svc.injectDependenciesForTest(nullptr, nullptr, nullptr);
+
+        const auto rows = db->executeQuery("SELECT session_end FROM cpap_sessions", {});
+        ASSERT_EQ(rows.size(), 1u);
+        EXPECT_EQ(rows[0]["session_end"].asString().substr(0, 19), "2020-03-13 23:10:00")
+            << (by_day ? "forceCompleteSession" : "forceCompleteLastSession")
+            << " closed the night on the clock";
+        db.reset();
+        std::filesystem::remove(path);
+    }
+}
+}  // namespace burst_orch
