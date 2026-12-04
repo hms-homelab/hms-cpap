@@ -79,6 +79,22 @@ void announceSaved(const std::vector<CPAPSession>& saved) {
     night_landed::announceStarts(starts);
 }
 
+/// Issue #172: true when a folder holds a BRP, PLD or oximetry file, the files
+/// discovery builds sessions from (case-insensitive, as discovery matches).
+/// A folder without one (only CSL and EVE) gives no session, so its CPAP EDFs
+/// are fetched by the second pass, the way its other files are.
+bool makesSessions(const std::vector<EzShareFileEntry>& files) {
+    for (const auto& f : files) {
+        if (f.is_dir) continue;
+        std::string n = f.name;
+        std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+        if (n.find("_brp.edf") != std::string::npos || n.find("_pld.edf") != std::string::npos ||
+            isOximetryFile(n))
+            return true;
+    }
+    return false;
+}
+
 /// SDD-054: a folder listing's signature: how many files, how many KB, the
 /// newest stamp. Two listings with the same one show the same folder.
 std::string listingSig(const std::vector<EzShareFileEntry>& files) {
@@ -2134,9 +2150,12 @@ void BurstCollectorService::downloadDatalogResidue(const std::string& date_folde
     const std::string prefix = date_folder + "/";
     for (const auto& k : fetched_this_burst_)
         if (k.rfind(prefix, 0) == 0) fetched_stems.insert(k.substr(prefix.size()));
+    // Issue #172: a folder no session comes from has its CSL/EVE fetched here,
+    // since downloadSessionFiles() never sees them.
+    const bool sessions = makesSessions(files);
     for (const auto& f : files) {
         if (f.is_dir) continue;
-        if (isCpapEdf(f.name)) continue;  // analytical — already pulled by downloadSessionFiles()
+        if (sessions && isCpapEdf(f.name)) continue;  // analytical — already pulled by downloadSessionFiles()
         uint64_t size_bytes = static_cast<uint64_t>(f.size_kb) * 1024;
         if (residualSkip(f.name, size_bytes)) continue;  // junk / >20 MB
 
@@ -3998,12 +4017,16 @@ bool BurstCollectorService::executeBurstCycle() {
                 }
                 int count = 0;
                 bool edfs = true, everything = true;
+                // Issue #172: in a folder no session comes from, the CSL/EVE
+                // wait for the second pass like any other file, so they do not
+                // hold edf_done (which the second pass needs) back forever.
+                const bool sessions = makesSessions(st.files);
                 for (const auto& file : st.files) {
                     if (file.is_dir) continue;
                     ++count;
                     const bool d = st.done_files.count(file.name) > 0;
                     if (!d) everything = false;
-                    if (!d && isCpapEdf(file.name)) edfs = false;
+                    if (!d && sessions && isCpapEdf(file.name)) edfs = false;
                 }
                 bool night_over = count > 0 && f < tonight && !failed_folders.count(f);
                 const auto w = folder_watch_.find(f);
