@@ -14,6 +14,8 @@
 #include "controllers/MuleDs2Routes.h"
 #include "controllers/DevicesRoutes.h"
 #include "controllers/SetupWatch.h"
+#include "controllers/LiveController.h"
+#include "services/LiveHub.h"
 #include "controllers/HaWatchSocket.h"
 #include "controllers/LocalModelRoutes.h"
 #include "model/LocalModelService.h"
@@ -1031,6 +1033,9 @@ int main(int argc, char** argv) {
              std::getenv("SUPERVISOR_TOKEN") != nullptr, hms_cpap::update::isContainerised(),
              hms_cpap::update::handoffMode() == hms_cpap::update::Handoff::Supervisor)});
     hms_cpap::health::model().databaseEngine(config.database.type);
+    // SDD-092: every change the health model takes (a device seen or gone, a
+    // part's status) is a `device` frame for the open UI tabs.
+    hms_cpap::health::model().listen([] { hms_cpap::liveChanged("device"); });
     hms_cpap::health::feed::configure(hms_cpap::health::model(), config, data_dir,
                                       hms_cpap::BurstCollectorService::airSense11BleCompiled());
 
@@ -1168,6 +1173,7 @@ int main(int argc, char** argv) {
         // A claim or release is saved at once, so it survives a restart. Only
         // the owners are written; everything else is read back from the file.
         watch.setOnOwnersChanged([config_path](const std::vector<hms_cpap::HaWatch::Owner>& now) {
+            hms_cpap::liveChanged("owner");   // SDD-092: a claim or a release
             hms_cpap::AppConfig current;
             if (hms_cpap::AppConfig::loadFile(config_path, current) != hms_cpap::AppConfig::LoadStatus::Ok) {
                 std::cerr << "Home Assistant integration: could not read " << config_path
@@ -1667,7 +1673,10 @@ int main(int argc, char** argv) {
             // Issue #96: an open dashboard hears a night go live (or settle)
             // from the burst that saw it, on the watch socket.
             if (burst_service)
-                burst_service->addLiveNightListener([](bool live) { hms_cpap::SetupWatch::nightEvent(live); });
+                burst_service->addLiveNightListener([](bool live) {
+                    hms_cpap::SetupWatch::nightEvent(live);
+                    hms_cpap::liveChanged("night");   // SDD-092: live, or settled
+                });
 
             // SDD-013: the local sleep model's nightly job. Built even when it
             // is off, so the Settings switch needs no restart. It runs only

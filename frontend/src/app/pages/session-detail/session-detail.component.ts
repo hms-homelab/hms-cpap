@@ -1,4 +1,6 @@
-import { Component, OnInit, ViewChild, ElementRef, OnDestroy } from '@angular/core';
+import { Component, OnInit, ViewChild, ElementRef, OnDestroy, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { LiveService } from '../../services/live.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -434,7 +436,10 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
   isLive = false;
   liveStartTime = '';
   liveDuration = '';
-  private pollTimer: any = null;
+  // SDD-092: a live night reloads when the server stores a minute of it.
+  private readonly live = inject(LiveService);
+  private liveSub: Subscription | null = null;
+  // Ticks the shown duration on this screen; asks the server nothing.
   private durationTimer: any = null;
   private sessionStart: Date | null = null;
   /**
@@ -552,7 +557,8 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
   }
 
   private stopPolling() {
-    if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; }
+    this.liveSub?.unsubscribe();
+    this.liveSub = null;
     if (this.durationTimer) { clearInterval(this.durationTimer); this.durationTimer = null; }
   }
 
@@ -687,7 +693,8 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
           : this.sessionStart.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         this.updateLiveDuration();
         this.durationTimer = setInterval(() => this.updateLiveDuration(), 10000);
-        this.pollTimer = setInterval(() => this.refreshLiveData(), 65000);
+        this.liveSub?.unsubscribe();
+        this.liveSub = this.live.changes('night', 'oximetry').subscribe(() => this.refreshLiveData());
       }
 
       this.signalData = signals;

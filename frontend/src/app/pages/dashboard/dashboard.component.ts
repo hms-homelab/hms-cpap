@@ -1,4 +1,6 @@
-import { Component, OnInit, OnDestroy, ViewChild, ElementRef, AfterViewInit, NgZone } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, ElementRef, AfterViewInit, NgZone, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { LiveService } from '../../services/live.service';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -290,6 +292,8 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   data: DashboardData | null = null;
   deviceName = 'CPAP'; // overridden from /api/config in ngOnInit
+  private readonly live = inject(LiveService);   // SDD-092
+  private liveSub: Subscription | null = null;
 
   /** Loaded, and there is no night and no live session: a fresh install. */
   get isEmpty(): boolean {
@@ -438,6 +442,17 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
     }, () => { this.watch = null; });
     this.watch.connect();
 
+    // SDD-092: the night's figures, now and each time the server stores a
+    // night (a parse, an STR day, a summary) or the stream comes back.
+    this.loadNightData();
+    this.liveSub = this.live.changes('night', 'oximetry').subscribe(() => {
+      this.loadNightData();
+      this.loadRealtime();
+    });
+  }
+
+  /** The dashboard, its summary, insights and predictions (SDD-092: reloadable). */
+  private loadNightData() {
     this.api.getDashboard().subscribe(d => {
       this.data = d;
       const mode = d.latest_night.therapy_mode || '0';
@@ -717,6 +732,7 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.liveSub?.unsubscribe();
     this.watch?.close();
     this.watch = null;
     this.liveCharts.forEach(c => c.destroy());

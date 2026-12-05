@@ -9,6 +9,7 @@
 #include "utils/MachineClocks.h"
 #include "utils/MachineIdentity.h"
 #include "services/SleepHqExportService.h"
+#include "services/LiveHub.h"
 #include "services/PrismaCardTree.h"
 #include "services/CpapCard.h"
 #include "services/DeviceDiscoveryService.h"
@@ -724,6 +725,8 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
     Json::parseFromStream(builder, stream, &result, &errs);
 
     cb(jsonResp(result));
+    // SDD-092: another open tab shows Settings too; it reloads them.
+    liveChanged("settings");
 }
 
 // ---------------------------------------------------------------------------

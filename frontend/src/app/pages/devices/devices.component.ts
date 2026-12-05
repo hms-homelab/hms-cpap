@@ -1,4 +1,6 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { LiveService } from '../../services/live.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -143,6 +145,10 @@ export class DevicesComponent implements OnInit, OnDestroy {
   rereads: Record<string, Reread> = {};
   rereadNotes: Record<string, Note> = {};
 
+  // SDD-092: reload when a device, a night or oximetry changes, not every 3 s.
+  private readonly live = inject(LiveService);
+  private liveSub: Subscription | null = null;
+  // Moves `now` on so "seen N ago" keeps counting; asks the server nothing.
   private timer: any = null;
   private tables = new Map<string, { src: unknown; table: { rows: ConfigRow[]; read: boolean; risks: any[] } }>();
 
@@ -165,14 +171,13 @@ export class DevicesComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.loadConfig();
     this.load(true);
-    // D15: 3 s polling while the page is visible, nothing while hidden.
-    this.timer = setInterval(() => {
-      if (!document.hidden) this.load(false);
-    }, 3000);
+    this.liveSub = this.live.changes('device', 'night', 'oximetry').subscribe(() => this.load(false));
+    this.timer = setInterval(() => { this.now += 5; }, 5000);
   }
 
   ngOnDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    this.liveSub?.unsubscribe();
     this.ds2StopPolling();
     this.prismaStopPolling();
   }

@@ -1,4 +1,5 @@
 #include "services/ReportGeneratorService.h"
+#include "services/LiveHub.h"
 #include "services/reports/RangeReportGenerator.h"
 #include "services/reports/DailyReportGenerator.h"
 #include "services/reports/ClinicianReportGenerator.h"
@@ -72,8 +73,10 @@ int ReportGeneratorService::triggerReport(const std::string& start, const std::s
                 " WHERE id=" + sql::param(2, dt_),
                 {ex.what(), std::to_string(id)});
         }
+        liveChanged("report", {{"report_id", std::to_string(id)}});   // SDD-092: done or failed
     }).detach();
 
+    liveChanged("report", {{"report_id", std::to_string(id)}});       // SDD-092: queued
     return id;
 }
 
