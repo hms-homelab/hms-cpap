@@ -1,6 +1,7 @@
 #include "database/SQLiteDatabase.h"
 #include "database/NightWrite.h"
 #include "database/SqlDialect.h"
+#include "services/LiveHub.h"
 #include "database/StrPercentile.h"
 #include "database/StrSettings.h"
 #include "health/Health.h"
@@ -896,7 +897,7 @@ void SQLiteDatabase::createSchema() {
 // saveSession
 // ---------------------------------------------------------------------------
 
-bool SQLiteDatabase::saveSession(const CPAPSession& session) {
+bool SQLiteDatabase::saveSessionImpl(const CPAPSession& session) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_) { std::cerr << "SQLite: Not connected" << std::endl; return false; }
 
@@ -956,7 +957,7 @@ bool SQLiteDatabase::saveSession(const CPAPSession& session) {
 // replaceNight: the delete and every save of the night, one transaction
 // ---------------------------------------------------------------------------
 
-IDatabase::NightReplaceResult SQLiteDatabase::replaceNight(
+IDatabase::NightReplaceResult SQLiteDatabase::replaceNightImpl(
     const std::string& device_id, const std::string& date_folder,
     const std::vector<NightSessionWrite>& sessions) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -1664,7 +1665,7 @@ std::optional<SessionMetrics> SQLiteDatabase::getSessionMetrics(
 // markSessionCompleted
 // ---------------------------------------------------------------------------
 
-bool SQLiteDatabase::markSessionCompleted(const std::string& device_id,
+bool SQLiteDatabase::markSessionCompletedImpl(const std::string& device_id,
                                            const std::chrono::system_clock::time_point& session_start) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_) return false;
@@ -1701,7 +1702,7 @@ bool SQLiteDatabase::markSessionCompleted(const std::string& device_id,
 
 // SDD-037 D2: the same close, with the end the parse computed. Same IS NULL
 // guard, so a night that was already closed keeps the end it was given.
-bool SQLiteDatabase::markSessionCompletedAt(
+bool SQLiteDatabase::markSessionCompletedAtImpl(
     const std::string& device_id,
     const std::chrono::system_clock::time_point& session_start,
     const std::chrono::system_clock::time_point& session_end) {
@@ -1832,7 +1833,7 @@ std::string isoDateOf(const std::string& night) {
 }
 }  // namespace
 
-IDatabase::RemoveNightResult SQLiteDatabase::removeNight(const std::string& device_id,
+IDatabase::RemoveNightResult SQLiteDatabase::removeNightImpl(const std::string& device_id,
                                                          const std::string& night) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     RemoveNightResult r;
@@ -1906,7 +1907,7 @@ std::vector<std::string> SQLiteDatabase::removedNights(const std::string& device
     return out;
 }
 
-bool SQLiteDatabase::restoreNight(const std::string& device_id, const std::string& night) {
+bool SQLiteDatabase::restoreNightImpl(const std::string& device_id, const std::string& night) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_) return false;
     StmtGuard g;
@@ -2433,7 +2434,7 @@ bool SQLiteDatabase::updateDeviceLastSeen(const std::string& device_id) {
 // saveSTRDailyRecords
 // ---------------------------------------------------------------------------
 
-bool SQLiteDatabase::saveSTRDailyRecords(const std::vector<STRDailyRecord>& records) {
+bool SQLiteDatabase::saveSTRDailyRecordsImpl(const std::vector<STRDailyRecord>& records) {
     if (records.empty()) return true;
 
     std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -3426,7 +3427,7 @@ bool SQLiteDatabase::saveOximetrySession(const std::string& device_id,
     return saveOximetrySessionFrom(device_id, session, OximetryOrigin{});
 }
 
-bool SQLiteDatabase::saveOximetrySessionFrom(const std::string& device_id,
+bool SQLiteDatabase::saveOximetrySessionFromImpl(const std::string& device_id,
                                               const cpapdash::parser::OximetrySession& session,
                                               const OximetryOrigin& origin) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -4925,6 +4926,68 @@ int SQLiteDatabase::deletePrismaCursors(const std::string& device_id, const std:
     bind_text(g.stmt, 2, night);
     if (sqlite3_step(g.stmt) != SQLITE_DONE) return -1;
     return sqlite3_changes(db_);
+}
+
+// ── SDD-092: a stored night tells the web UI ────────────────────────────────
+// Each write the UI shows sends one `night` frame once it is committed. Inside
+// replaceNight() the night's own transaction is open, so the steps stay quiet
+// and replaceNight sends the frame after its commit.
+
+bool SQLiteDatabase::saveSession(const CPAPSession& session) {
+    const bool ok = saveSessionImpl(session);
+    if (ok && !night_txn_) liveChanged("night", {{"device_id", session.device_id}});
+    return ok;
+}
+
+bool SQLiteDatabase::markSessionCompleted(
+    const std::string& device_id, const std::chrono::system_clock::time_point& session_start) {
+    const bool ok = markSessionCompletedImpl(device_id, session_start);
+    if (ok && !night_txn_) liveChanged("night", {{"device_id", device_id}});
+    return ok;
+}
+
+bool SQLiteDatabase::markSessionCompletedAt(
+    const std::string& device_id, const std::chrono::system_clock::time_point& session_start,
+    const std::chrono::system_clock::time_point& session_end) {
+    const bool ok = markSessionCompletedAtImpl(device_id, session_start, session_end);
+    if (ok && !night_txn_) liveChanged("night", {{"device_id", device_id}});
+    return ok;
+}
+
+IDatabase::NightReplaceResult SQLiteDatabase::replaceNight(
+    const std::string& device_id, const std::string& date_folder,
+    const std::vector<NightSessionWrite>& sessions) {
+    auto r = replaceNightImpl(device_id, date_folder, sessions);
+    if (r.ok) liveChanged("night", {{"device_id", device_id}, {"date", date_folder}});
+    return r;
+}
+
+IDatabase::RemoveNightResult SQLiteDatabase::removeNight(const std::string& device_id,
+                                                         const std::string& night) {
+    auto r = removeNightImpl(device_id, night);
+    if (r.ok) liveChanged("night", {{"device_id", device_id}, {"date", night}});
+    return r;
+}
+
+bool SQLiteDatabase::restoreNight(const std::string& device_id, const std::string& night) {
+    const bool ok = restoreNightImpl(device_id, night);
+    if (ok) liveChanged("night", {{"device_id", device_id}, {"date", night}});
+    return ok;
+}
+
+bool SQLiteDatabase::saveSTRDailyRecords(const std::vector<STRDailyRecord>& records) {
+    const bool ok = saveSTRDailyRecordsImpl(records);
+    if (ok && !records.empty())
+        liveChanged("night", {{"device_id", records.front().device_id}});
+    return ok;
+}
+
+bool SQLiteDatabase::saveOximetrySessionFrom(const std::string& device_id,
+                                             const cpapdash::parser::OximetrySession& session,
+                                             const OximetryOrigin& origin) {
+    const bool ok = saveOximetrySessionFromImpl(device_id, session, origin);
+    if (ok) liveChanged("oximetry", {{"device_id", device_id}});
+    return ok;
 }
 
 } // namespace hms_cpap

@@ -153,15 +153,12 @@ public:
 
     bool saveOximetrySession(const std::string& device_id,
                               const cpapdash::parser::OximetrySession& session) override {
-        if (db_) return db_->saveOximetrySession(device_id, session);
-        return false;
+        return saveOximetrySessionFrom(device_id, session, OximetryOrigin{});
     }
+    // SDD-092: defined in the .cpp, where it tells the web UI.
     bool saveOximetrySessionFrom(const std::string& device_id,
                                  const cpapdash::parser::OximetrySession& session,
-                                 const OximetryOrigin& origin) override {
-        if (db_) return db_->saveOximetrySessionFrom(device_id, session, origin);
-        return false;
-    }
+                                 const OximetryOrigin& origin) override;
     bool oximetrySessionExists(const std::string& device_id,
                                 const std::string& filename) override {
         if (db_) return db_->oximetrySessionExists(device_id, filename);
