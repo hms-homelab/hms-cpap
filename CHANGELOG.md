@@ -5,6 +5,28 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.8.3] - 2026-12-05
+
+### Changed
+- **The web UI updates when something changes, not on a timer.** Pages hear
+  changes on one Server-Sent Events stream, `GET /api/live` (a new night, a
+  session, the mask on or off, a device), and fetch only what changed. The
+  periodic polls are gone. It works through Home Assistant ingress and any
+  proxy that passes `text/event-stream` unbuffered.
+- **A ResMed AirSense 10's mask-off is read from its STR.** The machine
+  rewrites STR.edf at mask-off, with the day's last MaskOff equal to the
+  BRP's end, so that rewrite now calls the mask-off, at the machine's MaskOff
+  time, instead of waiting for BRP files to go quiet:
+  - Sleep Bridge: the STR the machine writes every ~10 minutes during
+    therapy no longer calls a mask-off mid-therapy when it arrives on its
+    own. If the mask came off in a checkpoint's minute, the mask-off is
+    called 90 s after the last BRP write.
+  - ez Share and a local card: the mask-off comes one listing sooner, and
+    the STR is read at mask-off, so the night's summary and the archive's
+    STR.edf are current right away instead of an hour later.
+  - An AirSense 11 keeps the rules it had until one is checked on the bench.
+    Other machines are unchanged.
+
 ## [7.8.2] - 2026-12-04
 
 ### Fixed
