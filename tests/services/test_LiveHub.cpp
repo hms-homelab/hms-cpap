@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include <unistd.h>
+#include "../PosixCompat.h"
 
 #include "database/SQLiteDatabase.h"
 #include "services/LiveHub.h"
