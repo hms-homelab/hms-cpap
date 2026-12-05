@@ -80,4 +80,11 @@ std::optional<CardMask::Change> CardMask::listed(const std::string& session, boo
     return Change{false, session_, end_s_ > 0 ? end_s_ : grew_at_};
 }
 
+std::optional<CardMask::Change> CardMask::strOff(const std::string& session, long long occurred_s) {
+    if (!on_ || session != session_) return std::nullopt;
+    on_        = false;
+    unchanged_ = 0;
+    return Change{false, session_, occurred_s};
+}
+
 }  // namespace hms_cpap
