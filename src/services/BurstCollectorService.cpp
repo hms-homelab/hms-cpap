@@ -4,6 +4,7 @@
 #include "utils/TimeCompat.h"
 #include "services/LiveHub.h"
 #include "utils/KbRepairStore.h"
+#include "utils/StrMaskOff.h"
 #include "utils/OximetryDevice.h"
 #include "utils/MachineClocks.h"
 #include "utils/ActiveTherapy.h"
@@ -1353,17 +1354,76 @@ void BurstCollectorService::observeCardListing(
             }
             const std::string sig = std::to_string(f.size_kb) + "|" + std::to_string(f.size_bytes) +
                                     "|" + std::to_string(machine_clock::stampOf(f));
-            const auto change = card_mask_.listed(stem, at_eof, sig);
+            auto change = card_mask_.listed(stem, at_eof, sig);
+            bool by_str = false;
+            // SDD-093 D2: at the first listing that shows the BRP at EOF and
+            // unchanged, the machine's STR is read once (once each time the
+            // BRP stops growing, never each burst).
+            if (!change && card_mask_.on() && stem == card_mask_.session() &&
+                card_mask_.unchangedListings() == 1) {
+                const std::string key = stem + "|" + std::to_string(card_mask_.endS());
+                if (key != str_read_key_) {
+                    str_read_key_ = key;
+                    change = strMaskOff(stem, in_place, now_s);
+                    by_str = change.has_value();
+                }
+            }
             if (!change) continue;
-            std::cout << "CPAP: mask off (" << source << ", session " << change->session
-                      << ": its BRP is at EOF and unchanged across " << CardMask::kUnchangedLists
-                      << " listings, " << (now_s - change->occurred_s) << " s ago)" << std::endl;
+            if (by_str)
+                std::cout << "CPAP: mask off (" << source << ", session " << change->session
+                          << ": its STR's MaskOff is the BRP's end, " << (now_s - change->occurred_s)
+                          << " s ago)" << std::endl;
+            else
+                std::cout << "CPAP: mask off (" << source << ", session " << change->session
+                          << ": its BRP is at EOF and unchanged across " << CardMask::kUnchangedLists
+                          << " listings, " << (now_s - change->occurred_s) << " s ago)" << std::endl;
             live->mask({source, "card", false,
                         LiveState::Clock::time_point(std::chrono::seconds(change->occurred_s)),
                         change->session},
                        LiveState::Clock::time_point(std::chrono::seconds(now_s)));
         }
     }
+}
+
+std::optional<CardMask::Change> BurstCollectorService::strMaskOff(const std::string& stem,
+                                                                 bool in_place, long long now_s) {
+    // The machine's STR: in place on a card read where it is, else pulled
+    // from the card's root into the working folder.
+    std::string path;
+    if (in_place) {
+        const std::string root = data_source_ ? data_source_->rootPath() : local_source_dir_;
+        for (const char* name : {"STR.edf", "STR.EDF"}) {
+            std::error_code ec;
+            const auto p = std::filesystem::path(root) / name;
+            if (std::filesystem::exists(p, ec)) { path = p.string(); break; }
+        }
+    } else if (data_source_) {
+        std::error_code ec;
+        std::filesystem::create_directories(workingDir(), ec);
+        const std::string dest = workingDir() + "/STR.edf";
+        if (data_source_->downloadRootFile("STR.edf", dest) ||
+            data_source_->downloadRootFile("STR.EDF", dest))
+            path = dest;
+    }
+    if (path.empty()) return std::nullopt;
+
+    const auto read = str_mask::readStrLastPair(path);
+    // D5: an AirSense 10's STR only; any other keeps the two listings.
+    if (!str_mask::ruleApplies(read) || !read.last) return std::nullopt;
+    // The BRP's start and end as labels, the STR's own clock (SDD-074 D4).
+    const long long start_label = machine_clock::nameTimeOf(stem + "_BRP.edf");
+    if (start_label == 0) return std::nullopt;
+    const long long end_label = start_label + (card_mask_.endS() - card_mask_.startS());
+    const auto off = str_mask::strSaysOff(*read.last, start_label, end_label,
+                                          /*str_after_brp=*/true, /*grid_from_s=*/std::nullopt);
+    if (!off) return std::nullopt;   // a checkpoint: the second listing still decides
+    // D4: the machine's MaskOff, read on the real clock.
+    const long long offset = machineOffset(machine_clock_, machine_clocks::zoneFor(device_id_), now_s);
+    auto change = card_mask_.strOff(stem, *off - offset);
+    // D3: the STR read now is the night's, stored as the hour read stores it
+    // (that read stays, for a later session the same day).
+    if (change && db_service_) str_summary_ok_ = processSTRFile(in_place ? std::string() : path);
+    return change;
 }
 
 void BurstCollectorService::cardMaskTick(long long now_s) {
@@ -2607,7 +2667,7 @@ void BurstCollectorService::processSessionSummary() {
     db_service_->aggregateDailySummaryFromSessions(device_id_);
 }
 
-bool BurstCollectorService::processSTRFile() {
+bool BurstCollectorService::processSTRFile(const std::string& pulled) {
     try {
         std::string str_local_path;
 
@@ -2654,12 +2714,14 @@ bool BurstCollectorService::processSTRFile() {
             std::string local_base = workingDir();
             std::filesystem::create_directories(local_base);
             str_local_path = local_base + "/STR.edf";
-            // Try both cases (ResMed uses STR.edf on newer firmware)
-            if (!data_source_->downloadRootFile("STR.edf", str_local_path)) {
-                if (!data_source_->downloadRootFile("STR.EDF", str_local_path)) {
-                    std::cerr << "STR: Download failed (non-fatal)" << std::endl;
-                    return false;
-                }
+            // SDD-093 D3: one just pulled at mask-off is read as it is.
+            // Else both cases are tried (ResMed uses STR.edf on newer firmware).
+            if (!pulled.empty()) {
+                str_local_path = pulled;
+            } else if (!data_source_->downloadRootFile("STR.edf", str_local_path) &&
+                       !data_source_->downloadRootFile("STR.EDF", str_local_path)) {
+                std::cerr << "STR: Download failed (non-fatal)" << std::endl;
+                return false;
             }
             // Archive to permanent storage alongside DATALOG
             std::string archive_dir = ConfigManager::get("CPAP_ARCHIVE_DIR", "");
