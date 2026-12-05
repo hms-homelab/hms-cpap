@@ -128,7 +128,7 @@ TEST(As11SdCard, PowerAndHistoryLossBoundariesInvalidateOlderEvidence) {
     for (unsigned code : {16, 17, 134})
         EXPECT_EQ(inspect(history({page({event(62, kFrom + 1000), event(code, kFrom + 2000)})}),
                           history()).state, State::Unknown);
-    for (unsigned code : {107, 109, 110, 133})
+    for (unsigned code : {34, 61, 107, 109, 110, 133})
         EXPECT_EQ(inspect(history({page({event(62, kFrom + 1000)})}),
                           history({page({event(code, kFrom + 2000)})})).state, State::Unknown);
 }

@@ -70,7 +70,7 @@ Event eventOf(bool frequent, uint64_t type, int64_t at) {
         case 66: return {at, "SDCardReadError", S::Unknown, false};
         case 67: return {at, "SDCardWriteError", S::Unknown, false};
         case 74: return {at, "SDReadOnlyCardInserted", S::Unknown, false};
-        case 107: case 109: case 110: case 133:
+        case 34: case 61: case 107: case 109: case 110: case 133:
             return {at, "reset or event-history boundary", S::Unknown, true};
         default: break;
         }
