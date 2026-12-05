@@ -418,7 +418,8 @@
         "sleepStage": "los ajustes de fases del sueño",
         "logging": "los ajustes del registro de soporte",
         "database": "los ajustes de la base de datos",
-        "deviceId": "el ID del dispositivo"
+        "deviceId": "el ID del dispositivo",
+        "mlTraining": "los ajustes del entrenamiento de ML"
       }
     }
   }

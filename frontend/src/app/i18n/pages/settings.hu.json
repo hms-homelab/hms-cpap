@@ -418,7 +418,8 @@
         "sleepStage": "az alvásfázis beállításai",
         "logging": "a támogatási napló beállításai",
         "database": "az adatbázis beállításai",
-        "deviceId": "az eszközazonosító"
+        "deviceId": "az eszközazonosító",
+        "mlTraining": "az ML-tanítás beállításai"
       }
     }
   }

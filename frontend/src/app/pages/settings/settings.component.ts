@@ -1925,6 +1925,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
     // SDD-042: the id every night is stored and read under. A live switch moved
     // the collector alone and left the pages reading the old one (ticket 129).
     ['device_id', 'settings.restart.key.deviceId'],
+    // main.cpp builds the ML training service once, at start, from these: switched on
+    // in Settings it is not running until then, and Train answers not_configured.
+    ['ml_training', 'settings.restart.key.mlTraining'],
   ];
 
   // ── SDD-073 D10: the Sleep Bridges, in Source ─────────────────────────────

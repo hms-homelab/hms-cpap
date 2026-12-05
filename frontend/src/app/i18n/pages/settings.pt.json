@@ -418,7 +418,8 @@
         "sleepStage": "as configurações de estágios do sono",
         "logging": "as configurações do registro de suporte",
         "database": "as configurações do banco de dados",
-        "deviceId": "o ID do dispositivo"
+        "deviceId": "o ID do dispositivo",
+        "mlTraining": "as definições do treino de ML"
       }
     }
   }
