@@ -1,4 +1,6 @@
 import { Component, OnInit, OnDestroy, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { LiveService } from '../../services/live.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -24,7 +26,9 @@ export class ReportsComponent implements OnInit, OnDestroy {
   generateError = '';
   reports: any[] = [];
   downloading: Record<number, boolean> = {};
-  private refreshTimer: any = null;
+  // SDD-092: reload when a report is queued, done or failed.
+  private readonly live = inject(LiveService);
+  private liveSub: Subscription | null = null;
 
   // SDD-082: CpapDash's three report kinds.
   kind: ReportKind = 'standard';
@@ -45,7 +49,7 @@ export class ReportsComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.setDefaultDates();
     this.loadReports();
-    this.refreshTimer = setInterval(() => this.loadReports(), 15000);
+    this.liveSub = this.live.changes('report').subscribe(() => this.loadReports());
     this.api.getConfig().subscribe({
       // D-082-2: the rule the last compliance report was generated with.
       next: (cfg) => {
@@ -66,7 +70,7 @@ export class ReportsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    if (this.refreshTimer) clearInterval(this.refreshTimer);
+    this.liveSub?.unsubscribe();
   }
 
   private setDefaultDates() {

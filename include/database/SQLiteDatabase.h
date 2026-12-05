@@ -239,6 +239,24 @@ private:
     /// instead of opening (and committing) its own. Guarded by mutex_.
     bool night_txn_ = false;
 
+    // SDD-092: the writes themselves; the public overrides call these and
+    // then tell the web UI (LiveHub) once the change is committed.
+    bool saveSessionImpl(const CPAPSession& session);
+    bool markSessionCompletedImpl(const std::string& device_id,
+                                  const std::chrono::system_clock::time_point& session_start);
+    bool markSessionCompletedAtImpl(const std::string& device_id,
+                                    const std::chrono::system_clock::time_point& session_start,
+                                    const std::chrono::system_clock::time_point& session_end);
+    NightReplaceResult replaceNightImpl(const std::string& device_id,
+                                        const std::string& date_folder,
+                                        const std::vector<NightSessionWrite>& sessions);
+    RemoveNightResult removeNightImpl(const std::string& device_id, const std::string& night);
+    bool restoreNightImpl(const std::string& device_id, const std::string& night);
+    bool saveSTRDailyRecordsImpl(const std::vector<STRDailyRecord>& records);
+    bool saveOximetrySessionFromImpl(const std::string& device_id,
+                                     const cpapdash::parser::OximetrySession& session,
+                                     const OximetryOrigin& origin);
+
     /// Create all tables (called from connect())
     void createSchema();
 

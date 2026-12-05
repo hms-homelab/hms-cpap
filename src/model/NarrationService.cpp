@@ -1,4 +1,5 @@
 #include "model/NarrationService.h"
+#include "services/LiveHub.h"
 
 #include "database/SqlDialect.h"
 #include "services/AiGrounding.h"
@@ -242,6 +243,7 @@ Narration narrateAndStore(IDatabase& db, const std::string& device_id, const std
         r.why = "the summary could not be stored";
         return r;
     }
+    liveChanged("night", {{"device_id", device_id}, {"date", sleep_day}});   // SDD-092
     // The new row is the one not there before: it gets its fact block, and
     // the night's earlier local summaries go, so a night has one.
     const auto t = db.dbType();

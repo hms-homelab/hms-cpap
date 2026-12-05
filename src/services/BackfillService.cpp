@@ -19,7 +19,29 @@
 #include <regex>
 #include <sstream>
 
+#include "services/LiveHub.h"
+
 namespace hms_cpap {
+
+namespace {
+// SDD-092: the lock for every WRITE to progress_ or upload_. On release it
+// tells the web UI (`upload`), after unlocking, so the frame never waits on
+// the lock. Reads keep a plain lock_guard: a frame from a read would make
+// every reload ask for the next one.
+class ProgressWrite {
+public:
+    explicit ProgressWrite(std::mutex& m) : lock_(m) {}
+    ~ProgressWrite() {
+        lock_.unlock();
+        liveChanged("upload");
+    }
+    ProgressWrite(const ProgressWrite&) = delete;
+    ProgressWrite& operator=(const ProgressWrite&) = delete;
+
+private:
+    std::unique_lock<std::mutex> lock_;
+};
+}  // namespace
 
 BackfillService::BackfillService(Config config, std::shared_ptr<IDatabase> db)
     : config_(std::move(config)), db_(std::move(db)) {}
@@ -75,7 +97,7 @@ uint64_t BackfillService::triggerZipImport(const std::string& zip_path,
     {
         // Before the reply goes out, so the page's first poll already sees
         // its upload rather than whatever the last job left behind.
-        std::lock_guard<std::mutex> lock(progress_mutex_);
+        ProgressWrite lock(progress_mutex_);
         upload_ = Json::Value(Json::objectValue);
         upload_["id"] = static_cast<Json::UInt64>(id);
         upload_["state"] = "queued";
@@ -96,7 +118,7 @@ void BackfillService::executeZipImport(
     const std::function<Json::Value(const std::string&)>& job) {
     cpapdash::parser::WallClockLabels labels;   // SDD-074 D4
     {
-        std::lock_guard<std::mutex> lock(progress_mutex_);
+        ProgressWrite lock(progress_mutex_);
         progress_ = Progress{};
         progress_.status = "running";
         progress_.started_at = currentTimestamp();
@@ -112,7 +134,7 @@ void BackfillService::executeZipImport(
     }
     if (!r.isObject()) r = Json::Value(Json::objectValue);
 
-    std::lock_guard<std::mutex> lock(progress_mutex_);
+    ProgressWrite lock(progress_mutex_);
     if (!upload_.isObject() || upload_["id"].asUInt64() != id) {
         // A newer upload was queued while this one ran; it owns the slot.
         upload_ = Json::Value(Json::objectValue);
@@ -141,7 +163,7 @@ void BackfillService::executeZipImport(
 void BackfillService::executeCardImport(UploadedCard kind, const std::string& root) {
     cpapdash::parser::WallClockLabels labels;   // SDD-074 D4
     {
-        std::lock_guard<std::mutex> lock(progress_mutex_);
+        ProgressWrite lock(progress_mutex_);
         progress_ = Progress{};
         progress_.status = "running";
         progress_.started_at = currentTimestamp();
@@ -151,11 +173,11 @@ void BackfillService::executeCardImport(UploadedCard kind, const std::string& ro
         const auto counts = importCardSessions(
             *db_, kind, root, config_.device_id, config_.device_name,
             [this](int done, int total) {
-                std::lock_guard<std::mutex> lock(progress_mutex_);
+                ProgressWrite lock(progress_mutex_);
                 progress_.folders_total = total;
                 progress_.folders_done = done;
             });
-        std::lock_guard<std::mutex> lock(progress_mutex_);
+        ProgressWrite lock(progress_mutex_);
         progress_.folders_total = counts.found;
         progress_.folders_done = counts.found;
         progress_.sessions_parsed = counts.imported + counts.refused;
@@ -178,7 +200,7 @@ void BackfillService::executeCardImport(UploadedCard kind, const std::string& ro
         // derived by the import).
         night_landed::announceDays(counts.nights);
     } catch (const std::exception& e) {
-        std::lock_guard<std::mutex> lock(progress_mutex_);
+        ProgressWrite lock(progress_mutex_);
         progress_.status = "error";
         progress_.error_message = e.what();
         progress_.completed_at = currentTimestamp();
@@ -197,11 +219,13 @@ void BackfillService::notifySessionsSaved(int saved) {
 
 bool BackfillService::busy() const {
     if (backfill_requested_ || card_import_requested_ || zip_import_requested_) return true;
-    std::lock_guard<std::mutex> lock(progress_mutex_);
+    std::lock_guard<std::mutex> lock(progress_mutex_);   // a read: no frame
     return progress_.status == "running";
 }
 
 Json::Value BackfillService::getStatus() const {
+    // A read: a plain lock, no frame (a frame here would make every reload
+    // ask for the next one).
     std::lock_guard<std::mutex> lock(progress_mutex_);
     Json::Value j;
     j["status"] = progress_.status;
@@ -295,7 +319,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
     cpapdash::parser::WallClockLabels labels;
     // Reset progress
     {
-        std::lock_guard<std::mutex> lock(progress_mutex_);
+        ProgressWrite lock(progress_mutex_);
         progress_ = Progress{};
         progress_.status = "running";
         progress_.started_at = currentTimestamp();
@@ -307,7 +331,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
         auto date_folders = listDateFolders(start_date, end_date);
 
         {
-            std::lock_guard<std::mutex> lock(progress_mutex_);
+            ProgressWrite lock(progress_mutex_);
             progress_.folders_total = static_cast<int>(date_folders.size());
         }
 
@@ -333,13 +357,13 @@ void BackfillService::executeBackfill(const std::string& start_date,
 
             if (removed.count(folder)) {
                 spdlog::info("BackfillService: {} is a removed night, skipped", folder);
-                std::lock_guard<std::mutex> lock(progress_mutex_);
+                ProgressWrite lock(progress_mutex_);
                 progress_.folders_done++;
                 continue;
             }
 
             if (!std::filesystem::exists(folder_path)) {
-                std::lock_guard<std::mutex> lock(progress_mutex_);
+                ProgressWrite lock(progress_mutex_);
                 progress_.folders_done++;
                 continue;
             }
@@ -348,7 +372,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
             auto sessions = SessionDiscoveryService::groupLocalFolder(folder_path, folder);
 
             if (sessions.empty()) {
-                std::lock_guard<std::mutex> lock(progress_mutex_);
+                ProgressWrite lock(progress_mutex_);
                 progress_.folders_done++;
                 continue;
             }
@@ -393,7 +417,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
                 for (const auto& f : session.eve_files) stageFile(f);
 
                 {
-                    std::lock_guard<std::mutex> lock(progress_mutex_);
+                    ProgressWrite lock(progress_mutex_);
                     progress_.sessions_parsed++;
                 }
 
@@ -405,7 +429,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
                 if (!parsed) {
                     spdlog::warn("BackfillService: failed to parse session {} in {}",
                                 session.session_prefix, folder);
-                    std::lock_guard<std::mutex> lock(progress_mutex_);
+                    ProgressWrite lock(progress_mutex_);
                     progress_.errors++;
                     std::filesystem::remove_all(temp_dir);
                     continue;
@@ -441,7 +465,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
             const auto written = db_->replaceNight(config_.device_id, folder, night);
             if (written.ok) {
                 {
-                    std::lock_guard<std::mutex> lock(progress_mutex_);
+                    ProgressWrite lock(progress_mutex_);
                     progress_.sessions_deleted += written.deleted;
                     progress_.sessions_saved += written.saved;
                 }
@@ -454,7 +478,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
                 if (written.saved > 0) landed.push_back(folder);
             } else {
                 spdlog::warn("BackfillService: could not write night {}, kept as it was", folder);
-                std::lock_guard<std::mutex> lock(progress_mutex_);
+                ProgressWrite lock(progress_mutex_);
                 progress_.errors += std::max(1, static_cast<int>(night.size()));
             }
 
@@ -477,7 +501,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
             }
 
             {
-                std::lock_guard<std::mutex> lock(progress_mutex_);
+                ProgressWrite lock(progress_mutex_);
                 progress_.folders_done++;
             }
         }
@@ -516,7 +540,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
         }
 
         {
-            std::lock_guard<std::mutex> lock(progress_mutex_);
+            ProgressWrite lock(progress_mutex_);
             progress_.status = progress_.errors > 0 ? "complete" : "complete";
             progress_.completed_at = currentTimestamp();
         }
@@ -528,7 +552,7 @@ void BackfillService::executeBackfill(const std::string& start_date,
 
     } catch (const std::exception& e) {
         spdlog::error("BackfillService: error — {}", e.what());
-        std::lock_guard<std::mutex> lock(progress_mutex_);
+        ProgressWrite lock(progress_mutex_);
         progress_.status = "error";
         progress_.error_message = e.what();
         progress_.completed_at = currentTimestamp();

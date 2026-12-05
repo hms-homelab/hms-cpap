@@ -583,6 +583,7 @@ add_executable(hms_cpap_narrator_facts
     src/model/NarrationService.cpp
     src/services/NightFacts.cpp
     src/services/AiGrounding.cpp
+    src/services/LiveHub.cpp          # SDD-092: a stored summary tells the web UI
 )
 target_include_directories(hms_cpap_narrator_facts PRIVATE include)
 target_link_libraries(hms_cpap_narrator_facts

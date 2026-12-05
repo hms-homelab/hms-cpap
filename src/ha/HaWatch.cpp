@@ -1,4 +1,5 @@
 #include "ha/HaWatch.h"
+#include "services/LiveHub.h"
 
 #include <algorithm>
 #include <ctime>
@@ -490,11 +491,14 @@ void HaWatch::setOnOwnersChanged(std::function<void(const std::vector<Owner>&)> 
 // Presence is kept per Home Assistant, owner or not: the integration says
 // hello before it claims anything.
 void HaWatch::hello(const std::string& ha_id, const std::string& version, int64_t now) {
-    std::lock_guard<std::recursive_mutex> lk(mu_);
-    auto& p = presence_[ha_id];
-    p.connected = true;
-    p.version = version;
-    p.last_ping = now;
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        auto& p = presence_[ha_id];
+        p.connected = true;
+        p.version = version;
+        p.last_ping = now;
+    }
+    liveChanged("owner");   // SDD-092: the owner notice says who is connected
 }
 
 void HaWatch::ping(const std::string& ha_id, int64_t now, int64_t rtt_ms) {
@@ -506,9 +510,12 @@ void HaWatch::ping(const std::string& ha_id, int64_t now, int64_t rtt_ms) {
 }
 
 void HaWatch::disconnected(const std::string& ha_id) {
-    std::lock_guard<std::recursive_mutex> lk(mu_);
-    auto it = presence_.find(ha_id);
-    if (it != presence_.end()) it->second.connected = false;
+    {
+        std::lock_guard<std::recursive_mutex> lk(mu_);
+        auto it = presence_.find(ha_id);
+        if (it != presence_.end()) it->second.connected = false;
+    }
+    liveChanged("owner");   // SDD-092
 }
 
 HaWatch::Owner HaWatch::withPresence(const Owner& o) const {

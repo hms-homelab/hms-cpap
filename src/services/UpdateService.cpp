@@ -1,6 +1,7 @@
 #include "services/UpdateService.h"
 
 #include "health/Health.h"
+#include "services/LiveHub.h"
 
 #include <curl/curl.h>
 #include <nlohmann/json.hpp>
@@ -18,6 +19,25 @@
 using json = nlohmann::json;
 
 namespace hms_cpap {
+
+namespace {
+// SDD-092: the lock for every WRITE to status_ that GET /api/update shows. On
+// release it tells the web UI (`update`), after unlocking. Reads keep a
+// plain lock_guard.
+class StatusWrite {
+public:
+    explicit StatusWrite(std::mutex& m) : lock_(m) {}
+    ~StatusWrite() {
+        lock_.unlock();
+        liveChanged("update");
+    }
+    StatusWrite(const StatusWrite&) = delete;
+    StatusWrite& operator=(const StatusWrite&) = delete;
+
+private:
+    std::unique_lock<std::mutex> lock_;
+};
+}  // namespace
 
 namespace update {
 
@@ -405,7 +425,7 @@ UpdateService::ApplyRefusal UpdateService::apply(bool now) {
     if (!snapshot.available) return ApplyRefusal::NotAvailable;
     if (!snapshot.can_apply) return ApplyRefusal::NoInstaller;
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        StatusWrite lock(mutex_);
         if (status_.applying) return ApplyRefusal::AlreadyApplying;
         // §3.5: not while a night is still arriving, unless the user said now.
         if (!now && hooks_.busy && hooks_.busy()) return ApplyRefusal::Busy;
@@ -423,7 +443,7 @@ void UpdateService::waitForApply() {
 }
 
 void UpdateService::failApply(const std::string& why) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    StatusWrite lock(mutex_);
     spdlog::warn("Updates: not applied: {}", why);
     status_.applying = false;
     status_.apply_step.clear();
@@ -463,7 +483,7 @@ void UpdateService::runApply(UpdateStatus snapshot) {
         req << snapshot.latest << "\n";
         req.close();
         if (!req) return failApply("cannot write " + dir + "/request");
-        std::lock_guard<std::mutex> lock(mutex_);
+        StatusWrite lock(mutex_);
         status_.apply_step = "handing_off";
         spdlog::info("Updates: asked systemd to install {}", snapshot.latest);
         return;   // the root unit stops this service; nothing more to do here
@@ -479,7 +499,7 @@ void UpdateService::runApply(UpdateStatus snapshot) {
         return failApply("download of " + asset->name + " failed");
     }
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        StatusWrite lock(mutex_);
         status_.apply_step = "verifying";
     }
     const auto size = static_cast<long long>(fs::file_size(part, ec));
@@ -517,7 +537,7 @@ void UpdateService::runApply(UpdateStatus snapshot) {
     if (!out) return failApply("cannot write " + dir + "/pending.json");
 
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        StatusWrite lock(mutex_);
         status_.apply_step = "handing_off";
     }
     spdlog::info("Updates: {} verified and staged; handing over to the supervisor", snapshot.latest);
@@ -555,7 +575,7 @@ UpdateStatus UpdateService::checkNow() {
 
     auto fail = [&](const std::string& why) {
         {
-            std::lock_guard<std::mutex> lock(mutex_);
+            StatusWrite lock(mutex_);
             // One quiet line, and the last good answer stands: a network blip
             // is not a reason to take a banner away or to put one up.
             if (status_.error != why) spdlog::warn("Updates: check failed: {}", why);
@@ -606,7 +626,7 @@ UpdateStatus UpdateService::checkNow() {
     }
 
     {
-        std::lock_guard<std::mutex> lock(mutex_);
+        StatusWrite lock(mutex_);
         if (next.available && (!status_.available || status_.latest != next.latest)) {
             spdlog::info("Updates: {} is available (running {})", next.latest, current_);
         }

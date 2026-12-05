@@ -2,6 +2,7 @@
 #include <chrono>
 #include <thread>
 #include "utils/TimeCompat.h"
+#include "services/LiveHub.h"
 #include "utils/KbRepairStore.h"
 #include "utils/OximetryDevice.h"
 #include "utils/MachineClocks.h"
@@ -5743,6 +5744,7 @@ void BurstCollectorService::generateRangeSummary(SummaryPeriod period, int days_
             total_hours / count,
             100.0 * compliant / count,
             summary.value());
+        liveChanged("night", {{"device_id", device_id_}});   // SDD-092: a range summary
     }
 }
 
@@ -5819,6 +5821,7 @@ void BurstCollectorService::generateAndPublishSummary(const SessionMetrics& metr
         db_service_->saveSummary(
             device_id_, "daily", sleep_day, sleep_day,
             1, metrics.ahi, hours, compliance, summary.value());
+        liveChanged("night", {{"device_id", device_id_}, {"date", sleep_day}});   // SDD-092
         // SDD-082 D-082-7: the full night replaces what its daily record gave.
         if (const int n = daily_only::dropSummaryOnly(*db_service_, device_id_, sleep_day); n > 0)
             std::cout << "LLM: " << sleep_day << "'s summary-only summary replaced by the full night's"

@@ -1,4 +1,6 @@
-import { Injectable, OnDestroy } from '@angular/core';
+import { Injectable, OnDestroy, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { LiveService } from './live.service';
 import { HttpErrorResponse } from '@angular/common/http';
 import { CpapApiService, UpdateStatus } from './cpap-api.service';
 
@@ -24,8 +26,9 @@ export class UpdateFlowService implements OnDestroy {
   step = '';        // the service's apply_step while applying
   error = '';
   target = '';      // the version being installed
-  private timer: ReturnType<typeof setInterval> | null = null;
-  private deadline = 0;
+  private readonly live = inject(LiveService);
+  private sub: Subscription | null = null;
+  private deadline: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private api: CpapApiService) {}
 
@@ -54,17 +57,25 @@ export class UpdateFlowService implements OnDestroy {
     this.stopPolling();
     // Fifteen minutes covers a slow download of the largest file, the swap and
     // the new version's first start. Past that, say so rather than spin.
-    this.deadline = Date.now() + 15 * 60 * 1000;
-    this.timer = setInterval(() => this.poll(), 2000);
-  }
-
-  private poll() {
-    if (Date.now() > this.deadline) {
+    this.deadline = setTimeout(() => {
       this.stopPolling();
       this.phase = 'failed';
       this.error = 'The update did not finish. Open Settings, Updates for the last result.';
-      return;
-    }
+    }, 15 * 60 * 1000);
+    // SDD-092: ask now, then on each step the server reports (`update`), and
+    // once it is back after the hand-off (`reconnected`). The stream dropping
+    // while it applies is the hand-off itself.
+    this.poll();
+    this.sub = this.live.changes('update', 'dropped').subscribe(c => {
+      if (c.kind === 'dropped') {
+        if (this.phase === 'applying') this.phase = 'restarting';
+        return;
+      }
+      this.poll();
+    });
+  }
+
+  private poll() {
     if (this.phase === 'applying') {
       this.api.getUpdateStatus().subscribe({
         next: s => {
@@ -103,6 +114,8 @@ export class UpdateFlowService implements OnDestroy {
   }
 
   private stopPolling() {
-    if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    this.sub?.unsubscribe();
+    this.sub = null;
+    if (this.deadline) { clearTimeout(this.deadline); this.deadline = null; }
   }
 }
