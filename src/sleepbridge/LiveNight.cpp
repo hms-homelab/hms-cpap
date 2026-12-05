@@ -3,6 +3,7 @@
 #include "parsers/CpapdashBridge.h"
 #include "services/BmcIngestion.h"
 #include "utils/MachineClocks.h"
+#include "utils/StrMaskOff.h"
 
 #include <cpapdash/parser/WallClock.h>
 
@@ -166,8 +167,8 @@ std::chrono::system_clock::time_point instantOf(std::chrono::system_clock::time_
     return wall::point(machine_clocks::instantOf(machine_clocks::primaryDevice(), wall::seconds(label)));
 }
 
-/// The stem as a moment (SDD-074 D4: a label, then the machine's clock).
-std::optional<std::chrono::system_clock::time_point> stemTime(const std::string& stem) {
+/// The stem as a label (SDD-074 D4), the machine's wall clock.
+std::optional<long long> stemLabel(const std::string& stem) {
     if (stem.size() != 15) return std::nullopt;
     std::tm tm{};
     tm.tm_year  = std::stoi(stem.substr(0, 4)) - 1900;
@@ -176,7 +177,14 @@ std::optional<std::chrono::system_clock::time_point> stemTime(const std::string&
     tm.tm_hour  = std::stoi(stem.substr(9, 2));
     tm.tm_min   = std::stoi(stem.substr(11, 2));
     tm.tm_sec   = std::stoi(stem.substr(13, 2));
-    return instantOf(wall::point(wall::labelOf(tm)));
+    return wall::labelOf(tm);
+}
+
+/// The stem as a moment (a label, then the machine's clock).
+std::optional<std::chrono::system_clock::time_point> stemTime(const std::string& stem) {
+    const auto label = stemLabel(stem);
+    if (!label) return std::nullopt;
+    return instantOf(wall::point(*label));
 }
 
 }  // namespace
@@ -205,7 +213,7 @@ LiveNight::LiveNight(std::string card_root, LiveSink sink, std::chrono::seconds 
       stall_limit_(std::max(stall_limit, mask_quiet)),
       computed_events_(computed_events) {}
 
-void LiveNight::setMask(bool on) {
+void LiveNight::setMask(bool on, std::optional<Clock::time_point> occurred_known) {
     if (mask_on_ == on) return;
     mask_on_ = on;
     if (sink_.mask) sink_.mask(on);
@@ -243,7 +251,9 @@ void LiveNight::setMask(bool on) {
     const auto        start = stemTime(stem);
     // Unknown: the last write seen stands in.
     Clock::time_point occurred = last_therapy_write_;
-    if (on && start) {
+    if (occurred_known) {
+        occurred = *occurred_known;
+    } else if (on && start) {
         occurred = *start;
     } else if (!on && start) {
         // The end of the session's last record, from its header.
@@ -279,6 +289,7 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
         return;
     }
     bool therapy = false, str = false;
+    bool str_last = false;   // SDD-093: the STR came after the step's last therapy write
     // SDD-086 P9, P10: the prisma's stop write, and whether it came after
     // the step's last write of a run's signal.
     bool prisma_stop = false, prisma_stop_last = false;
@@ -299,12 +310,14 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
             therapy_file_ = p;
         } else if (isTherapyWrite(p)) {
             therapy = true;
+            str_last = false;
             // The newest session's file, its BRP when it has one.
             const std::string s = stemOf(p), cur = stemOf(therapy_file_);
             if (therapy_file_.empty() || s > cur || (s == cur && endsWith(p, "_BRP.edf")))
                 therapy_file_ = p;
         } else if (p == "STR.edf") {
             str = true;
+            str_last = true;
         }
     }
     if (therapy) {
@@ -319,8 +332,13 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
     for (const auto& p : paths)
         if (isPrismaEvents(p)) readPrismaEvents(p, /*report=*/true);
     if (total_ != before && sink_.counts) sink_.counts(counts_, total_);
-    // The STR written after therapy is the machine closing the session.
-    if (str && !therapy && mask_on_) setMask(false);
+    if (str) {
+        last_str_write_ = now;
+        // SDD-093 D1: an AirSense 10's STR is read; any other keeps the rule
+        // before it, the STR written after therapy closing the session.
+        const bool decided = readStr(str_last || !therapy);
+        if (!decided && !therapy && mask_on_) setMask(false);
+    }
     // SDD-086 P9: a prisma's stop write after its last signal write.
     if (prisma_stop && (prisma_stop_last || !therapy) && mask_on_ && isPrismaSignal(therapy_file_))
         setMask(false);
@@ -328,8 +346,58 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
 
 void LiveNight::onDelivered(Clock::time_point now) { last_delivery_ = now; }
 
+bool LiveNight::readStr(bool after_brp) {
+    const auto read = str_mask::readStrLastPair((std::filesystem::path(root_) / "STR.edf").string());
+    if (!str_mask::ruleApplies(read)) {
+        str_rule_ = false;
+        return false;
+    }
+    str_rule_ = true;
+    // The newest session's BRP, beside its newest therapy write.
+    const std::string stem = stemOf(therapy_file_);
+    const auto start = stemLabel(stem);
+    if (!start || !isTherapyWrite(therapy_file_)) return true;
+    const std::string brp =
+        therapy_file_.substr(0, therapy_file_.rfind('/') + 1) + stem + "_BRP.edf";
+    EDFFile edf;
+    if (!edf.open((std::filesystem::path(root_) / brp).string()) || edf.record_duration <= 0)
+        return true;
+    const long long end = *start + static_cast<long long>(edf.actual_records * edf.record_duration);
+
+    // The grid starts at the session's MaskOn (its BRP's start when the STR
+    // does not list it yet) and moves with every checkpoint seen.
+    if (str_grid_stem_ != stem) {
+        str_grid_stem_ = stem;
+        str_grid_from_ = *start;
+        str_match_off_.reset();
+    }
+    if (!read.last) return true;
+    if (!str_mask::matchesBrpEnd(*read.last, *start, end)) {
+        str_match_off_.reset();
+        return true;
+    }
+    if (!mask_on_) return true;
+    if (const auto off = str_mask::strSaysOff(*read.last, *start, end, after_brp, str_grid_from_)) {
+        setMask(false, instantOf(wall::point(*off)));
+        return true;
+    }
+    // A checkpoint, or the mask off in a checkpoint's minute: the fallback
+    // in tick tells which.
+    str_grid_from_ = read.last->off_s;
+    str_match_off_ = read.last->off_s;
+    return true;
+}
+
 void LiveNight::tick(Clock::time_point now) {
     if (!mask_on_) return;
+    // SDD-093 D1 fallback: no BRP write for 90 s, an STR written after it.
+    if (str_rule_ && last_str_write_ > last_therapy_write_ &&
+        now - last_therapy_write_ >= std::chrono::seconds(str_mask::kFallbackS)) {
+        std::optional<Clock::time_point> occurred;
+        if (str_match_off_) occurred = instantOf(wall::point(*str_match_off_));
+        setMask(false, occurred);
+        return;
+    }
     const auto quiet = now - last_therapy_write_;
     if (quiet < mask_quiet_) return;
     // The stream is alive and had no therapy to bring: a batch landed after

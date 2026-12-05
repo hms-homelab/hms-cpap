@@ -630,6 +630,10 @@ public:
     /// After a burst: the live state's own tick (the card's off is in
     /// observeCardListing, SDD-068).
     void cardMaskTick(long long now_s);
+    /// SDD-093 D2: the open session's BRP at EOF and unchanged for the first
+    /// listing: the machine's STR read once; the off at its MaskOff when it
+    /// is the BRP's end (an AirSense 10's STR only, D5). Public for the suite.
+    std::optional<CardMask::Change> strMaskOff(const std::string& stem, bool in_place, long long now_s);
     /// The AirSense 11's live figures (leak, pressure...), fed from its
     /// stream and always kept: the Dashboard card shows them whenever the
     /// machine streams; airsense11_ble.live_stats decides only whether they
@@ -651,6 +655,7 @@ private:
     std::shared_ptr<LiveState> live_;
     std::shared_ptr<mule::LivePublisher> as11_live_;   // the Bluetooth night, on live_
     CardMask card_mask_;
+    std::string str_read_key_;   // SDD-093 D2: the session and BRP end the STR was read for
     std::unique_ptr<OximetryService> oximetry_service_;
 
     // An AirSense 11 read over its own Bluetooth, through the bridge or
@@ -1383,7 +1388,9 @@ private:
      *         The caller uses this to decide whether the dashboard still needs a
      *         summary derived from the sessions themselves — see issue #16.
      */
-    bool processSTRFile();
+    /// pulled: an STR.edf already pulled from a network card (SDD-093 D3),
+    /// read instead of downloading it again; empty: fetched as always.
+    bool processSTRFile(const std::string& pulled = std::string());
 
     /**
      * Generate LLM summary of session metrics and publish to MQTT.
