@@ -418,7 +418,8 @@
         "sleepStage": "les paramètres des stades du sommeil",
         "logging": "les paramètres du journal de support",
         "database": "les paramètres de la base de données",
-        "deviceId": "l'ID de l'appareil"
+        "deviceId": "l'ID de l'appareil",
+        "mlTraining": "les réglages de l'entraînement ML"
       }
     }
   }
