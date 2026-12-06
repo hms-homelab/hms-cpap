@@ -1,4 +1,5 @@
 #include "services/DailyOnlySummary.h"
+#include "services/LiveHub.h"
 
 #include "database/SqlDialect.h"
 
@@ -110,6 +111,7 @@ Result summarize(IDatabase& db, const std::string& device_id, const std::string&
         r.why = "the summary could not be stored";
         return r;
     }
+    liveChanged("night", {{"device_id", device_id}, {"date", sleep_day}});   // SDD-092
     // The new row is the one not there before: it gets its facts, and the
     // night's earlier LLM summaries go, so a night has one.
     const auto t = db.dbType();

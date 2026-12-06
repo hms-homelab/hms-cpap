@@ -6,6 +6,7 @@
 // broker (TestBroker.h) and skips without one.
 
 #include "TestBroker.h"
+#include "../utils/StrTestUtil.h"
 #include "mqtt/LiveState.h"
 #include "mqtt_client.h"
 #include "mule/LivePublisher.h"
@@ -841,6 +842,69 @@ TEST(LiveSources, CardABrpsCrcDoesNotHoldTheOff) {
     EXPECT_EQ(rec.last("mask"), "ON");
     svc.observeCardListing(listings, archive.string(), false, kT0 + 445);
     EXPECT_EQ(rec.last("mask"), "OFF");
+}
+
+// SDD-093 D2: a card read where it is (a local folder). A session started
+// 2026-11-04 23:00:30 (the machine keeps UTC), 23 records: its BRP ends at
+// 23:23:30, and the machine's MaskOff minute is 23:23.
+namespace {
+constexpr long long kStrStart = 1793833230;   // 2026-11-04T23:00:30Z
+struct StrCard {
+    TempDir dir;
+    Recorder rec;
+    std::shared_ptr<LiveState> live;
+    BurstCollectorService svc{300};
+    std::map<std::string, std::vector<EzShareFileEntry>> listings;
+    explicit StrCard(int str_off_min) {
+        strtest::write(dir.p / "DATALOG" / "20261104" / "20261104_230030_BRP.edf",
+                       strtest::brp("04.11.26", "23.00.30", 23));
+        writeStr(str_off_min);
+        live = std::make_shared<LiveState>(rec.publish(), "cpap_test", "Test CPAP", at(kStrStart));
+        svc.setSourceForTest("local");
+        svc.setLocalDirForTest(dir.p.string());
+        svc.setMachineClockForTest(MachineClock{0, 0, true});
+        svc.setLiveState(live);
+        SessionFileSet s;
+        s.date_folder    = "20261104";
+        s.session_prefix = "20261104_230030";
+        s.brp_files      = {"20261104_230030_BRP.edf"};
+        svc.observeCardSession(s, (dir.p / "DATALOG" / "20261104").string(), kStrStart + 1400);
+        EzShareFileEntry brp;
+        brp.name    = "20261104_230030_BRP.edf";
+        brp.size_kb = 1;
+        brp.size_bytes = 512;
+        brp.year = 2026; brp.month = 11; brp.day = 4; brp.hour = 23; brp.minute = 23; brp.second = 30;
+        listings = {{"20261104", {brp}}};
+    }
+    void writeStr(int off_min) {   // MaskOn 23:00 (minute 660 from noon)
+        strtest::write(dir.p / "STR.edf", strtest::str("04.11.26", {{{{660, 660 + off_min}}, off_min}}));
+    }
+    void list(long long now_s) { svc.observeCardListing(listings, dir.p.string(), /*in_place=*/true, now_s); }
+};
+}  // namespace
+
+TEST(LiveSources, CardStrSaysOffAtTheFirstUnchangedListingAtItsMaskOff) {
+    StrCard card(23);
+    ASSERT_EQ(card.rec.last("mask"), "ON");
+    card.list(kStrStart + 1420);   // the first listing: the count starts
+    EXPECT_EQ(card.rec.last("mask"), "ON");
+    card.list(kStrStart + 1485);   // one unchanged: the STR is read
+    EXPECT_EQ(card.rec.last("mask"), "OFF") << "one listing, not two";
+    const auto c = card.rec.change();
+    EXPECT_EQ(c["occurred_at"].asString(), "2026-11-04T23:23:00Z") << "D4: the machine's MaskOff";
+}
+
+TEST(LiveSources, CardStrAtACheckpointLeavesItToTheSecondListingAndIsReadOnce) {
+    StrCard card(20);   // the 20-minute checkpoint: not the BRP's end
+    card.list(kStrStart + 1420);
+    card.list(kStrStart + 1485);
+    EXPECT_EQ(card.rec.last("mask"), "ON") << "the STR is not the BRP's end";
+    // Were it read again it would now say 23:23:00; read once, the two
+    // listings decide, at the BRP's end.
+    card.writeStr(23);
+    card.list(kStrStart + 1550);
+    EXPECT_EQ(card.rec.last("mask"), "OFF");
+    EXPECT_EQ(card.rec.change()["occurred_at"].asString(), "2026-11-04T23:23:30Z");
 }
 
 // SDD-068 D4: a new session's BRP is the off of the one before, then its on.

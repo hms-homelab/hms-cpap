@@ -3,6 +3,7 @@
 #include "database/MySQLDatabase.h"
 #include "database/NightWrite.h"
 #include "database/SqlDialect.h"
+#include "services/LiveHub.h"
 #include "database/StrPercentile.h"
 #include "database/StrSettings.h"
 #include "health/Health.h"
@@ -1351,7 +1352,7 @@ void MySQLDatabase::migrateSchema() {
 // saveSession
 // ---------------------------------------------------------------------------
 
-bool MySQLDatabase::saveSession(const CPAPSession& session) {
+bool MySQLDatabase::saveSessionImpl(const CPAPSession& session) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!conn_) { std::cerr << "MySQL: Not connected" << std::endl; return false; }
 
@@ -1411,7 +1412,7 @@ bool MySQLDatabase::saveSession(const CPAPSession& session) {
 // replaceNight: the delete and every save of the night, one transaction
 // ---------------------------------------------------------------------------
 
-IDatabase::NightReplaceResult MySQLDatabase::replaceNight(
+IDatabase::NightReplaceResult MySQLDatabase::replaceNightImpl(
     const std::string& device_id, const std::string& date_folder,
     const std::vector<NightSessionWrite>& sessions) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -2109,7 +2110,7 @@ std::optional<SessionMetrics> MySQLDatabase::getSessionMetrics(
 // markSessionCompleted
 // ---------------------------------------------------------------------------
 
-bool MySQLDatabase::markSessionCompleted(const std::string& device_id,
+bool MySQLDatabase::markSessionCompletedImpl(const std::string& device_id,
                                           const std::chrono::system_clock::time_point& session_start) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!conn_) return false;
@@ -2150,7 +2151,7 @@ bool MySQLDatabase::markSessionCompleted(const std::string& device_id,
 }
 
 // SDD-037 D2: the same close, with the end the parse computed.
-bool MySQLDatabase::markSessionCompletedAt(
+bool MySQLDatabase::markSessionCompletedAtImpl(
     const std::string& device_id,
     const std::chrono::system_clock::time_point& session_start,
     const std::chrono::system_clock::time_point& session_end) {
@@ -2298,7 +2299,7 @@ std::string mysqlIsoDateOf(const std::string& night) {
 }
 }  // namespace
 
-IDatabase::RemoveNightResult MySQLDatabase::removeNight(const std::string& device_id,
+IDatabase::RemoveNightResult MySQLDatabase::removeNightImpl(const std::string& device_id,
                                                         const std::string& night) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     RemoveNightResult r;
@@ -2368,7 +2369,7 @@ std::vector<std::string> MySQLDatabase::removedNights(const std::string& device_
     return out;
 }
 
-bool MySQLDatabase::restoreNight(const std::string& device_id, const std::string& night) {
+bool MySQLDatabase::restoreNightImpl(const std::string& device_id, const std::string& night) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!conn_) return false;
     const char* sql = "DELETE FROM cpap_removed_nights WHERE device_id = ? AND night = ?";
@@ -2935,7 +2936,7 @@ bool MySQLDatabase::updateDeviceLastSeen(const std::string& device_id) {
 // saveSTRDailyRecords
 // ---------------------------------------------------------------------------
 
-bool MySQLDatabase::saveSTRDailyRecords(const std::vector<STRDailyRecord>& records) {
+bool MySQLDatabase::saveSTRDailyRecordsImpl(const std::vector<STRDailyRecord>& records) {
     if (records.empty()) return true;
 
     std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -3887,7 +3888,7 @@ bool MySQLDatabase::saveOximetrySession(const std::string& device_id,
     return saveOximetrySessionFrom(device_id, session, OximetryOrigin{});
 }
 
-bool MySQLDatabase::saveOximetrySessionFrom(const std::string& device_id,
+bool MySQLDatabase::saveOximetrySessionFromImpl(const std::string& device_id,
                                             const cpapdash::parser::OximetrySession& session,
                                             const OximetryOrigin& origin) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -5981,6 +5982,67 @@ int MySQLDatabase::deletePrismaCursors(const std::string& device_id, const std::
     return static_cast<int>(mysql_stmt_affected_rows(g.stmt));
 }
 
+
+// ── SDD-092: a stored night tells the web UI ────────────────────────────────
+// As in SQLiteDatabase: one frame per committed write; replaceNight's steps
+// stay quiet inside the night's transaction and replaceNight sends it after.
+
+bool MySQLDatabase::saveSession(const CPAPSession& session) {
+    const bool ok = saveSessionImpl(session);
+    if (ok && !night_txn_) liveChanged("night", {{"device_id", session.device_id}});
+    return ok;
+}
+
+bool MySQLDatabase::markSessionCompleted(
+    const std::string& device_id, const std::chrono::system_clock::time_point& session_start) {
+    const bool ok = markSessionCompletedImpl(device_id, session_start);
+    if (ok && !night_txn_) liveChanged("night", {{"device_id", device_id}});
+    return ok;
+}
+
+bool MySQLDatabase::markSessionCompletedAt(
+    const std::string& device_id, const std::chrono::system_clock::time_point& session_start,
+    const std::chrono::system_clock::time_point& session_end) {
+    const bool ok = markSessionCompletedAtImpl(device_id, session_start, session_end);
+    if (ok && !night_txn_) liveChanged("night", {{"device_id", device_id}});
+    return ok;
+}
+
+IDatabase::NightReplaceResult MySQLDatabase::replaceNight(
+    const std::string& device_id, const std::string& date_folder,
+    const std::vector<NightSessionWrite>& sessions) {
+    auto r = replaceNightImpl(device_id, date_folder, sessions);
+    if (r.ok) liveChanged("night", {{"device_id", device_id}, {"date", date_folder}});
+    return r;
+}
+
+IDatabase::RemoveNightResult MySQLDatabase::removeNight(const std::string& device_id,
+                                                        const std::string& night) {
+    auto r = removeNightImpl(device_id, night);
+    if (r.ok) liveChanged("night", {{"device_id", device_id}, {"date", night}});
+    return r;
+}
+
+bool MySQLDatabase::restoreNight(const std::string& device_id, const std::string& night) {
+    const bool ok = restoreNightImpl(device_id, night);
+    if (ok) liveChanged("night", {{"device_id", device_id}, {"date", night}});
+    return ok;
+}
+
+bool MySQLDatabase::saveSTRDailyRecords(const std::vector<STRDailyRecord>& records) {
+    const bool ok = saveSTRDailyRecordsImpl(records);
+    if (ok && !records.empty())
+        liveChanged("night", {{"device_id", records.front().device_id}});
+    return ok;
+}
+
+bool MySQLDatabase::saveOximetrySessionFrom(const std::string& device_id,
+                                            const cpapdash::parser::OximetrySession& session,
+                                            const OximetryOrigin& origin) {
+    const bool ok = saveOximetrySessionFromImpl(device_id, session, origin);
+    if (ok) liveChanged("oximetry", {{"device_id", device_id}});
+    return ok;
+}
 
 } // namespace hms_cpap
 

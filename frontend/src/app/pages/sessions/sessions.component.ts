@@ -1,5 +1,7 @@
 import { isGradable, indexLabelKey, isSummaryOnlyNight } from '../../utils/index-kind';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, HostListener, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { LiveService } from '../../services/live.service';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -20,7 +22,9 @@ export class SessionsComponent implements OnInit, OnDestroy {
   actionMessage: Record<string, string> = {};
   openMenu: string | null = null;
   sleephqEnabled = false;   // gates the per-session "Upload to SleepHQ" action
-  private refreshTimer: any = null;
+  // SDD-092: reload when a night is stored, not on a clock.
+  private readonly live = inject(LiveService);
+  private liveSub: Subscription | null = null;
 
   // Recency-based pagination: load the latest `pageSize` nights, then "Load more"
   // walks back through history a page at a time.
@@ -76,7 +80,7 @@ export class SessionsComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.loadSessions(true);
-    this.refreshTimer = setInterval(() => this.loadSessions(), 30000);
+    this.liveSub = this.live.changes('night').subscribe(() => this.loadSessions());
     this.api.getConfig().subscribe({
       next: (cfg) => this.sleephqEnabled = !!cfg.sleephq?.enabled,
       error: () => {},
@@ -84,7 +88,7 @@ export class SessionsComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    if (this.refreshTimer) clearInterval(this.refreshTimer);
+    this.liveSub?.unsubscribe();
   }
 
   @HostListener('document:click')

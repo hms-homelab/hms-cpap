@@ -1,8 +1,9 @@
-import { Component, NgZone, OnInit, OnDestroy } from '@angular/core';
+import { Component, NgZone, OnInit, OnDestroy, inject } from '@angular/core';
+import { LiveService } from '../../services/live.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { Subject, Subscription, timer } from 'rxjs';
+import { Subject, Subscription, merge, of, timer } from 'rxjs';
 import { switchMap, takeUntil, takeWhile, tap } from 'rxjs/operators';
 import { RouterLink } from '@angular/router';
 import { CpapApiService, CpapDashStreamStatus, SleepBridge, UpdateStatus } from '../../services/cpap-api.service';
@@ -1673,6 +1674,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
   backfillProgress: any = null;
 
   private destroy$ = new Subject<void>();
+  private readonly live = inject(LiveService);   // SDD-092
 
   // SDD-020 myAir. Held apart from `config` on purpose: the password is
   // exchanged for a token by its own endpoint and is never saved, so binding it
@@ -2430,15 +2432,15 @@ export class SettingsComponent implements OnInit, OnDestroy {
   }
 
   private pollBackfillStatus(): void {
-    let polls = 0;
-    timer(0, 3000).pipe(
+    // SDD-092: read once now, then again each time the server says the
+    // backfill moved (an `upload` step or a stored night); no clock.
+    merge(of(null), this.live.changes('upload', 'night')).pipe(
       takeUntil(this.destroy$),
       switchMap(() => this.api.getBackfillStatus()),
       tap((status) => {
         this.backfillProgress = status;
-        polls++;
       }),
-      takeWhile((status) => status.status === 'running' && polls <= 200),
+      takeWhile((status) => status.status === 'running'),
     ).subscribe({
       complete: () => {
         this.backfillRunning = false;

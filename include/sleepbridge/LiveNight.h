@@ -7,8 +7,13 @@
 // oximetry file growing is the machine writing therapy: the mask is on. The
 // EVE and CSL grow by one annotation per machine event; each look that
 // rewrites one is read and the annotations past the ones already seen are
-// the new events. The STR is written by a ResMed at mask-off (SDD-053), so
-// the STR growing after therapy is the mask coming off; a mask that writes
+// the new events. The STR is written by a ResMed at mask-off (SDD-053), and
+// also at mask-on and every ~10 minutes of therapy (a checkpoint). On an
+// AirSense 10 (SDD-093) an STR is the mask off when its MaskOff is the BRP's
+// end, it came after the last BRP write, and it is off the checkpoints'
+// 10-minute grid; or, failing that, when no BRP has been written for 90 s
+// with an STR after it. Any other STR keeps the rule before it: the STR
+// growing after therapy is the mask coming off. A mask that writes
 // nothing for `mask_quiet` is taken off too, but only once the bridge has
 // shown it is still delivering (issue #57).
 //
@@ -58,6 +63,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -122,7 +128,14 @@ public:
     const std::map<std::string, int>& counts() const { return counts_; }
 
 private:
-    void setMask(bool on);
+    /// occurred: the moment to say, when known better than the therapy
+    /// file's header (SDD-093 D4: the machine's own MaskOff).
+    void setMask(bool on, std::optional<Clock::time_point> occurred = std::nullopt);
+    /// SDD-093 D1: an STR.edf this step wrote, read against the newest BRP.
+    /// after_brp: it came after the step's last therapy write (or the step
+    /// wrote none). False when the STR is not an AirSense 10's (D5): the
+    /// rule before it then decides.
+    bool readStr(bool after_brp);
     void readEvents(const std::string& path, bool report);
     /// SDD-058 D1: the Luna card's new apneas, the machine's (when its .evt
     /// was written) and the computed ones (when on and the .000 grew).
@@ -149,6 +162,15 @@ private:
     Clock::time_point           last_therapy_write_{};
     Clock::time_point           last_delivery_{};
     std::string                 therapy_file_;   // the newest therapy write, card-relative
+    // SDD-093: the STR rule, once an AirSense 10's STR has been read; the
+    // session the checkpoint grid belongs to and where it stands (a label);
+    // the last STR write; and the MaskOff of the last STR that matched the
+    // BRP's end (the 90 s fallback's moment).
+    bool                        str_rule_{false};
+    std::string                 str_grid_stem_;
+    long long                   str_grid_from_{0};
+    Clock::time_point           last_str_write_{};
+    std::optional<long long>    str_match_off_;
     std::map<std::string, size_t> seen_;      // annotations already reported, per file
     // SDD-086 P10: per prisma signal, the records read, its start (the
     // machine's clock read on the real one) and its record length; per event

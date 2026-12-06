@@ -55,8 +55,19 @@ public:
     /// sig: its listed size and stamp. The off of D1, once proven.
     std::optional<Change> listed(const std::string& session, bool at_eof, const std::string& sig);
 
+    /// SDD-093 D2: the machine's STR says the open session's mask came off
+    /// at occurred_s (its MaskOff, read on the real clock). The off, when
+    /// that session is the open one and still on.
+    std::optional<Change> strOff(const std::string& session, long long occurred_s);
+
     bool on() const { return on_; }
     const std::string& session() const { return session_; }
+    /// Listings in a row that showed the open session's BRP at EOF and
+    /// unchanged (SDD-093 D2 reads the STR at the first).
+    int unchangedListings() const { return unchanged_; }
+    /// The open session's last record's end, its start before any is read.
+    long long endS() const { return end_s_ > 0 ? end_s_ : start_s_; }
+    long long startS() const { return start_s_; }
 
 private:
     bool        on_{false};

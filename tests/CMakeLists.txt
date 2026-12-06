@@ -91,6 +91,8 @@ set(TEST_SOURCES
     database/test_ReportBackends.cpp
     database/test_KbRepairBackends.cpp
     services/test_BurstCollectorService.cpp
+    services/test_LiveHub.cpp
+    utils/test_StrMaskOff.cpp
     services/test_DataPublisherService.cpp
     models/test_CPAPModels.cpp
     utils/test_ConfigManager.cpp
@@ -483,6 +485,10 @@ if(BUILD_WITH_WEB AND NOT WIN32)
         ${CMAKE_SOURCE_DIR}/src/health/Health.cpp
         # SDD-090: /health/details reports the Home Assistant integration.
         ${CMAKE_SOURCE_DIR}/src/ha/HaWatch.cpp
+        # SDD-092: HaWatch tells the web UI when a Home Assistant comes or goes.
+        ${CMAKE_SOURCE_DIR}/src/services/LiveHub.cpp
+        # SDD-093: the live night reads the STR for the mask off.
+        ${CMAKE_SOURCE_DIR}/src/utils/StrMaskOff.cpp
         ${STR_LAYOUTS_SOURCE}
     )
     # CURL::libcurl: the Mule & Miner's firmware updater (src/mule/MuleFirmware.cpp)

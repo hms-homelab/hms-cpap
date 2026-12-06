@@ -1,6 +1,7 @@
 #ifdef WITH_POSTGRESQL
 
 #include "database/PostgresDatabase.h"
+#include "services/LiveHub.h"
 #include <iostream>
 
 namespace hms_cpap {
@@ -24,8 +25,13 @@ bool PostgresDatabase::isConnected() const { return db_->isConnected(); }
 
 // -- Session CRUD -------------------------------------------------------------
 
+// SDD-092: the writes the web UI shows send one LiveHub frame once committed.
+// DatabaseService's replaceNight writes its steps internally, so its own
+// saveSession calls never pass through here: replaceNight sends the frame.
 bool PostgresDatabase::saveSession(const CPAPSession& session) {
-    return db_->saveSession(session);
+    const bool ok = db_->saveSession(session);
+    if (ok) liveChanged("night", {{"device_id", session.device_id}});
+    return ok;
 }
 
 bool PostgresDatabase::sessionExists(const std::string& device_id,
@@ -53,7 +59,9 @@ std::optional<SessionMetrics> PostgresDatabase::getSessionMetrics(
 
 bool PostgresDatabase::markSessionCompleted(const std::string& device_id,
                                             const std::chrono::system_clock::time_point& session_start) {
-    return db_->markSessionCompleted(device_id, session_start);
+    const bool ok = db_->markSessionCompleted(device_id, session_start);
+    if (ok) liveChanged("night", {{"device_id", device_id}});
+    return ok;
 }
 
 IDatabase::QueryOutcome PostgresDatabase::executeQueryChecked(
@@ -65,7 +73,9 @@ bool PostgresDatabase::markSessionCompletedAt(
     const std::string& device_id,
     const std::chrono::system_clock::time_point& session_start,
     const std::chrono::system_clock::time_point& session_end) {
-    return db_->markSessionCompletedAt(device_id, session_start, session_end);
+    const bool ok = db_->markSessionCompletedAt(device_id, session_start, session_end);
+    if (ok) liveChanged("night", {{"device_id", device_id}});
+    return ok;
 }
 
 bool PostgresDatabase::reopenSession(const std::string& device_id,
@@ -81,12 +91,16 @@ int PostgresDatabase::deleteSessionsByDateFolder(const std::string& device_id,
 IDatabase::NightReplaceResult PostgresDatabase::replaceNight(
     const std::string& device_id, const std::string& date_folder,
     const std::vector<NightSessionWrite>& sessions) {
-    return db_->replaceNight(device_id, date_folder, sessions);
+    auto r = db_->replaceNight(device_id, date_folder, sessions);
+    if (r.ok) liveChanged("night", {{"device_id", device_id}, {"date", date_folder}});
+    return r;
 }
 
 IDatabase::RemoveNightResult PostgresDatabase::removeNight(const std::string& device_id,
                                                            const std::string& night) {
-    return db_->removeNight(device_id, night);
+    auto r = db_->removeNight(device_id, night);
+    if (r.ok) liveChanged("night", {{"device_id", device_id}, {"date", night}});
+    return r;
 }
 
 std::vector<std::string> PostgresDatabase::removedNights(const std::string& device_id) {
@@ -94,7 +108,9 @@ std::vector<std::string> PostgresDatabase::removedNights(const std::string& devi
 }
 
 bool PostgresDatabase::restoreNight(const std::string& device_id, const std::string& night) {
-    return db_->restoreNight(device_id, night);
+    const bool ok = db_->restoreNight(device_id, night);
+    if (ok) liveChanged("night", {{"device_id", device_id}, {"date", night}});
+    return ok;
 }
 
 IDatabase::SessionKeyReport PostgresDatabase::inspectSessionKey() {   // SDD-034
@@ -163,7 +179,9 @@ bool PostgresDatabase::updateDeviceLastSeen(const std::string& device_id) {
 // -- STR daily records --------------------------------------------------------
 
 bool PostgresDatabase::saveSTRDailyRecords(const std::vector<STRDailyRecord>& records) {
-    return db_->saveSTRDailyRecords(records);
+    const bool ok = db_->saveSTRDailyRecords(records);
+    if (ok && !records.empty()) liveChanged("night", {{"device_id", records.front().device_id}});
+    return ok;
 }
 
 std::optional<std::string> PostgresDatabase::getLastSTRDate(const std::string& device_id) {
@@ -437,6 +455,15 @@ int PostgresDatabase::deletePrismaCursors(const std::string& device_id, const st
     return db_->deletePrismaCursors(device_id, night);
 }
 
+
+bool PostgresDatabase::saveOximetrySessionFrom(const std::string& device_id,
+                                               const cpapdash::parser::OximetrySession& session,
+                                               const OximetryOrigin& origin) {
+    if (!db_) return false;
+    const bool ok = db_->saveOximetrySessionFrom(device_id, session, origin);
+    if (ok) liveChanged("oximetry", {{"device_id", device_id}});   // SDD-092
+    return ok;
+}
 
 } // namespace hms_cpap
 

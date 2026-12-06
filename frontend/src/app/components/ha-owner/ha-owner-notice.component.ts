@@ -1,4 +1,6 @@
-import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, inject } from '@angular/core';
+import { Subscription } from 'rxjs';
+import { LiveService } from '../../services/live.service';
 import { CommonModule } from '@angular/common';
 import { TranslatePipe } from '@ngx-translate/core';
 import { CpapApiService, HaOwner } from '../../services/cpap-api.service';
@@ -56,18 +58,19 @@ export class HaOwnerNoticeComponent implements OnInit, OnDestroy {
   owners: HaOwner[] = [];
   busy = false;
   error = '';
-  private timer: any;
+  // SDD-092: reload on a claim, a release, a Home Assistant arriving or leaving.
+  private readonly live = inject(LiveService);
+  private liveSub: Subscription | null = null;
 
   constructor(private api: CpapApiService) {}
 
   ngOnInit(): void {
     this.load();
-    // Presence only changes what this line says; refreshed while the page is open.
-    this.timer = setInterval(() => this.load(), 15000);
+    this.liveSub = this.live.changes('owner').subscribe(() => this.load());
   }
 
   ngOnDestroy(): void {
-    if (this.timer) clearInterval(this.timer);
+    this.liveSub?.unsubscribe();
   }
 
   get ownerName(): string {

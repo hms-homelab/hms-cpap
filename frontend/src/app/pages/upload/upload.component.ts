@@ -1,4 +1,6 @@
-import { Component, OnDestroy } from '@angular/core';
+import { Component, OnDestroy, inject } from '@angular/core';
+import { Subscription, merge, of } from 'rxjs';
+import { LiveService } from '../../services/live.service';
 import { CommonModule } from '@angular/common';
 import { TranslatePipe } from '@ngx-translate/core';
 import { CpapApiService } from '../../services/cpap-api.service';
@@ -30,7 +32,9 @@ export class UploadComponent implements OnDestroy {
   zipDates: string[] = [];
   zipStatusText = '';
   layout: CardLayoutResult | null = null;
-  private pollTimer: any = null;
+  // SDD-092: follows an upload job on the server's changes.
+  private readonly live = inject(LiveService);
+  private pollTimer: Subscription | null = null;
 
   // O2Ring CSV
   oxiState: ZoneState = 'idle';
@@ -42,7 +46,7 @@ export class UploadComponent implements OnDestroy {
   constructor(private api: CpapApiService) {}
 
   ngOnDestroy() {
-    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer?.unsubscribe();
   }
 
   // ---- CPAP zip ----
@@ -93,8 +97,10 @@ export class UploadComponent implements OnDestroy {
   }
 
   private pollBackfill(uploadId: number | undefined, replyDates: string[]) {
-    if (this.pollTimer) clearInterval(this.pollTimer);
-    this.pollTimer = setInterval(() => {
+    // SDD-092: read the job now, then each time the server says it moved
+    // (an `upload` step or a stored night); no clock.
+    this.pollTimer?.unsubscribe();
+    this.pollTimer = merge(of(null), this.live.changes('upload', 'night')).subscribe(() => {
       this.api.getBackfillStatus().subscribe({
         next: (s) => {
           const out = zipOutcome(uploadId, s, replyDates);
@@ -103,7 +109,7 @@ export class UploadComponent implements OnDestroy {
               : s?.upload?.state === 'queued' ? this.zipStatusText : 'Parsing nights...';
             return;
           }
-          clearInterval(this.pollTimer);
+          this.pollTimer?.unsubscribe();
           this.pollTimer = null;
           if (out.error !== null) {
             this.zipState = 'error';
@@ -113,9 +119,9 @@ export class UploadComponent implements OnDestroy {
             this.zipState = 'complete';
           }
         },
-        error: () => { /* keep polling */ }
+        error: () => { /* the next change asks again */ }
       });
-    }, 2000);
+    });
   }
 
   // ---- O2Ring CSV ----
