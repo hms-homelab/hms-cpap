@@ -210,6 +210,7 @@ set(TEST_SOURCES
     clients/test_As11Stream.cpp
     services/test_As11CardEdf.cpp
     services/test_As11StoredNight.cpp
+    services/test_As11SdCard.cpp
     services/test_As11NightWriter.cpp
     services/test_As11LiveStats.cpp
     services/test_As11Settings.cpp
