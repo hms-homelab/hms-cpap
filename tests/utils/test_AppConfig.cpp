@@ -714,6 +714,26 @@ TEST(AppConfigDataDirTest, EmptyOverrideFallsBackToHome) {
     unsetenv("HMS_CPAP_DATA_DIR");
 }
 
+// The ML models follow the data folder. They were kept under $HOME whatever
+// HMS_CPAP_DATA_DIR said, so the Docker image trained into its own writable layer
+// and lost every model on a recreate.
+TEST(AppConfigDataDirTest, MlModelsLiveInTheDataFolder) {
+    setenv("HMS_CPAP_DATA_DIR", "/config", 1);
+    const std::string want = (std::filesystem::path("/config") / "models").string();
+    EXPECT_EQ(hms_cpap::AppConfig::mlModelDir(nullptr), want);
+    hms_cpap::AppConfig cfg;
+    EXPECT_EQ(hms_cpap::AppConfig::mlModelDir(&cfg), want);
+    unsetenv("HMS_CPAP_DATA_DIR");
+}
+
+TEST(AppConfigDataDirTest, MlModelDirSettingWins) {
+    setenv("HMS_CPAP_DATA_DIR", "/config", 1);
+    hms_cpap::AppConfig cfg;
+    cfg.ml_training.model_dir = "/srv/models";
+    EXPECT_EQ(hms_cpap::AppConfig::mlModelDir(&cfg), "/srv/models");
+    unsetenv("HMS_CPAP_DATA_DIR");
+}
+
 TEST(AppConfigDataDirTest, UnsetOverrideUsesLegacyHomeLocation) {
     unsetenv("HMS_CPAP_DATA_DIR");
     EXPECT_EQ(hms_cpap::AppConfig::dataDir(), hms_cpap::AppConfig::legacyDataDir());

@@ -1367,13 +1367,7 @@ int main(int argc, char** argv) {
             ml_cfg.max_training_days = config.ml_training.max_training_days;
             ml_cfg.device_id = config.device_id;
 
-            // Determine model directory
-            if (!config.ml_training.model_dir.empty()) {
-                ml_cfg.model_dir = config.ml_training.model_dir;
-            } else {
-                std::string data_dir = std::getenv("HOME") ? std::string(std::getenv("HOME")) + "/.hms-cpap" : ".";
-                ml_cfg.model_dir = data_dir + "/models";
-            }
+            ml_cfg.model_dir = hms_cpap::AppConfig::mlModelDir(&config);
 
             // Separate DB connection for ML (client libs are not thread-safe)
             std::shared_ptr<hms_cpap::IDatabase> ml_db;

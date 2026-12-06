@@ -418,7 +418,8 @@
         "sleepStage": "sleep stage settings",
         "logging": "support log settings",
         "database": "database settings",
-        "deviceId": "the device ID"
+        "deviceId": "the device ID",
+        "mlTraining": "the ML training settings"
       }
     }
   }

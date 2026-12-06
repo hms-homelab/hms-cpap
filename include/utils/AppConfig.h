@@ -749,6 +749,15 @@ struct AppConfig {
         return (std::filesystem::path(dataDir()) / "llm_prompt.txt").string();
     }
 
+    /// Where the ML training service keeps its models: ml_training.model_dir, else
+    /// "models" in the data folder. It was $HOME/.hms-cpap/models whatever the data
+    /// folder, so in the Docker image (HMS_CPAP_DATA_DIR=/config, $HOME in the
+    /// container's own layer) trained models were lost on every recreate or update.
+    static std::string mlModelDir(const AppConfig* cfg) {
+        if (cfg && !cfg->ml_training.model_dir.empty()) return cfg->ml_training.model_dir;
+        return (std::filesystem::path(dataDir()) / "models").string();
+    }
+
     /// The pre-HMS_CPAP_DATA_DIR location, kept only so an existing install that
     /// bind-mounted the home directory as a workaround is migrated instead of
     /// silently reset to a fresh config. See migrateLegacyDataDir().

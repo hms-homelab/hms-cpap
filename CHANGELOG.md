@@ -5,6 +5,21 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **ML Training's models are kept in the data folder.** With no Model
+  directory set they went to `$HOME/.hms-cpap/models` whatever
+  `HMS_CPAP_DATA_DIR` said, so the Docker image (data in `/config`) trained
+  into the container's own layer and lost every model on a recreate or an
+  update. They now go to `models` in the data folder; a Model directory set in
+  Settings still wins.
+- **Changing ML Training in Settings asks for a restart.** The training
+  service is built once, at start, so switching it on had no effect until
+  then and Train answered "Failed to start training" with no reason. Saving
+  any ML Training setting now raises Restart now, as the other start-only
+  settings do.
+
 ## [7.8.3] - 2026-12-05
 
 ### Changed
