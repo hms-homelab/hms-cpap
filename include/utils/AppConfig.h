@@ -55,7 +55,7 @@ struct AppConfig {
     // so an upgrade that gets rolled back does not strand the user. See
     // migrateSource() below, which is the ONLY place the mapping lives.
     std::string transport = "ezshare";  // ezshare | flashair | local
-    std::string format    = "resmed";   // resmed | lowenstein | sefam | philips
+    std::string format    = "resmed";   // resmed | lowenstein | sefam | bmc | philips | resvent
 
     /// LEGACY. Kept so a config written by an older build still loads, and so
     /// this build keeps writing something an older build can read. Do not branch
@@ -83,7 +83,7 @@ struct AppConfig {
     /// remove. These are that table; migrateSource() above is a thin caller.
     static std::string transportForSource(const std::string& src) {
         if (src == "lowenstein" || src == "sefam" || src == "bmc" || src == "philips" ||
-            src == "local")
+            src == "resvent" || src == "local")
             return "local";
         if (src == "fysetc") return supportedTransport(src);   // removed: says so
         if (src == "flashair") return "flashair";               // SDD-056
@@ -94,6 +94,7 @@ struct AppConfig {
         if (src == "sefam")      return "sefam";
         if (src == "bmc")        return "bmc";      // SDD-049: BMC / React Health Luna
         if (src == "philips")    return "philips";
+        if (src == "resvent")    return "resvent";  // SDD-095: Resvent iBreeze
         return "resmed";    // local, ezshare, and anything unknown
     }
 
@@ -117,6 +118,7 @@ struct AppConfig {
             if (format == "sefam")      return "sefam";
             if (format == "bmc")        return "bmc";
             if (format == "philips")    return "philips";
+            if (format == "resvent")    return "resvent";
             return "local";
         }
         return transport;   // ezshare
@@ -129,6 +131,8 @@ struct AppConfig {
     /// "sefam_flashair" and "bmc_flashair" for the same cards behind a
     /// FlashAir, read the same way, else the transport. A Löwenstein behind an
     /// ez Share is not a pair: the Prisma answers the ez Share with error 601.
+    /// Nor is a Resvent behind one (SDD-095 D2): no WiFi SD card has been
+    /// tried in an iBreeze, so that pair reads as the transport alone.
     static std::string collectorSource(const std::string& transport,
                                        const std::string& format) {
         if (transport == "local") return format == "resmed" ? "local" : format;

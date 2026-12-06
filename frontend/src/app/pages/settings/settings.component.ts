@@ -85,6 +85,7 @@ import { showLocalModelSection } from './local-model';
                 <option value="sefam">Sefam S.Box</option>
                 <option value="bmc">{{ 'settings.source.bmc' | translate }}</option>
                 <option value="philips">{{ 'settings.source.philips' | translate }}</option>
+                <option value="resvent">Resvent iBreeze</option>
               </select>
             </label>
             <label *ngIf="config.transport === 'ezshare'">
@@ -110,6 +111,10 @@ import { showLocalModelSection } from './local-model';
                  mask is off, never during it. -->
             <small class="hint" *ngIf="config.transport === 'ezshare' && config.format === 'bmc'">
               {{ 'settings.source.bmcEzshareHint' | translate }}
+            </small>
+            <!-- SDD-095 D6: an iBreeze writes a session only when it has ended. -->
+            <small class="hint" *ngIf="config.format === 'resvent'">
+              {{ 'settings.source.resventHint' | translate }}
             </small>
             <!-- hms-cpap does not decrypt: a DreamStation 2 card is read only
                  when its files are plain. -->

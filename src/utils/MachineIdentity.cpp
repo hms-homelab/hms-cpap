@@ -125,6 +125,7 @@ std::string manufacturerName(DeviceManufacturer m) {
         case DeviceManufacturer::PHILIPS:    return "Philips";
         case DeviceManufacturer::BMC:        return "BMC";
         case DeviceManufacturer::SEFAM:      return "Sefam";
+        case DeviceManufacturer::RESVENT:    return "Resvent";
         case DeviceManufacturer::UNKNOWN:    break;
     }
     return "";
@@ -238,7 +239,11 @@ MachineIdentity readBluetoothIdentification(const std::string& data_dir) {
 MachineIdentity identityFromSession(const CPAPSession& session) {
     MachineIdentity id;
     id.manufacturer = manufacturerName(session.manufacturer);
-    id.model = readableModel(session.product_name);
+    // A Resvent card writes its name spaced already ("iBreeze 20A"); spacing a
+    // ResMed product code's letters from its digits would make it "20 A".
+    id.model = session.manufacturer == DeviceManufacturer::RESVENT
+                   ? trim(session.product_name)
+                   : readableModel(session.product_name);
     id.serial = trim(session.serial_number);
     id.firmware = trim(session.firmware);
     return id;

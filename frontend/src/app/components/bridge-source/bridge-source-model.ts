@@ -22,6 +22,7 @@ export function formatLabel(format: string | undefined | null): string | null {
   if (format === 'philips') return 'Philips DreamStation';   // SDD-080 D1
   if (format === 'sefam') return 'Sefam S.Box';
   if (format === 'lowenstein') return 'Löwenstein Prisma';   // SDD-086 P12, as Settings names it
+  if (format === 'resvent') return 'Resvent iBreeze';        // SDD-095
   return format ? format : null;
 }
 

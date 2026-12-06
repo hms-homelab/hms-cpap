@@ -19,6 +19,7 @@
       "format": "Melyik gép írta",
       "philips": "Philips Respironics (kísérleti)",
       "bmc": "BMC / React Health Luna",
+      "resventHint": "Az iBreeze a munkamenetet annak végén írja a kártyára, ezért az éjszaka a maszk levétele után jelenik meg, nem közben. Mappában lévő kártyáról, Sleep Bridge-ről vagy feltöltött kártyáról olvassuk be.",
       "bmcEzshareHint": "ezShare-en keresztül a Luna munkamenete a maszk levétele után jelenik meg, nem közben.",
       "philipsHint": "A titkosítatlan fájlokat tartalmazó DreamStation kártya közvetlenül olvasható: a folyamatban lévő kezelés áramlása menet közben látszik, a nyomása a végén. A DreamStation 2 titkosítja a kártyáját; a hms-cpap nem fejti vissza, hanem az Ön OSCAR programjával olvassa (lent).",
       "oscar": {

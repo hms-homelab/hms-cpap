@@ -5,6 +5,22 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **A Resvent iBreeze card is read.** A new format, "Resvent iBreeze", for a
+  card in a folder and for an uploaded card (a zip of the card): flow and
+  pressure at 25 Hz, the machine's own pressure, leak, respiratory rate,
+  tidal volume, minute ventilation, Ti and I:E per minute, SpO2 and pulse
+  with an oximeter, the obstructive apneas the machine marks, its name and
+  serial, and its settings (CPAP or APAP, pressures, ramp, humidifier, heated
+  tube). The machine writes a session only when it ends, so a night appears
+  after the mask comes off and nothing is live; a day folder is read again
+  only when a file in it changed. A Sleep Bridge's folder holding an iBreeze
+  card is recognised by its files. Measured on one iBreeze 20A, on short
+  sessions in CPAP and APAP: a full night and the bi-level modes have not been
+  through it (docs/REFERENCE.md, "Resvent iBreeze").
+
 ## [7.8.4] - 2026-12-06
 
 ### Fixed

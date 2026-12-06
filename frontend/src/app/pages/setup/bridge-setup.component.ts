@@ -315,7 +315,8 @@ export class BridgeSetupComponent implements OnDestroy {
   }
 
   formatName(f: string): string {
-    return f === 'bmc' ? 'BMC / React Health Luna' : f === 'resmed' ? 'ResMed' : f;
+    return f === 'bmc' ? 'BMC / React Health Luna' : f === 'resmed' ? 'ResMed'
+      : f === 'resvent' ? 'Resvent iBreeze' : f;
   }
 
   pickCard(ev: Event): void {

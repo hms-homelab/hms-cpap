@@ -66,6 +66,7 @@ Automatically extracts sleep therapy data from ResMed and Lowenstein Prisma CPAP
 | **Lowenstein** | Prisma Line (20A, 20C, 25S, 25ST), Prisma Smart (Max, Plus, Soft) | No -- files written post-session | Yes |
 | **Sefam** | S.Box AUTO (1263R), SleepBox AUTO (1200R) | No -- the card is read after the night | Yes |
 | **BMC / React Health** | Luna | No -- the card is read after the night | Yes |
+| **Resvent** | iBreeze 20A | No -- the machine writes a session when it ends | Yes |
 
 An ezShare WiFi SD card works with a ResMed, Löwenstein or Sefam machine, and
 a Luna. A Toshiba FlashAir works with a ResMed machine; a Luna or Sefam card in
@@ -442,6 +443,56 @@ as 0. There is no breath-by-breath (25 Hz) view yet.
 The format was decoded from a donated card without reference to any GPL or
 vendor source. See `docs/BMC_FORMAT.md` in the parser repository for what is
 confirmed, what is supported, and what is still unknown.
+
+### Resvent iBreeze
+
+Set `CPAP_SOURCE=resvent` (format "Resvent iBreeze" in Setup and Settings) and
+point `CPAP_LOCAL_DIR` at the card contents or a copy. Point at the card root
+or a folder up to three levels above it, and hms-cpap finds the card by its
+tree:
+
+```
+THERAPY/
+  CONFIG/                 # the machine's settings
+  RECORD/202612/05/       # one folder a night
+    STAT  STAT01          # the day's and the session's summary
+    W01_01  P01_01        # waveforms and trends
+    EV01  ALM01           # events and alarms
+```
+
+Configuration example:
+```json
+{
+  "source": "resvent",
+  "local_dir": "/mnt/archive/ibreeze",
+  "device_name": "iBreeze"
+}
+```
+
+The card is also read from the upload page (a zip of the card), which keeps
+it under `<data_dir>/uploads/resvent/`. A WiFi SD card (ezShare, FlashAir) is
+not offered for an iBreeze: none has been tried in one.
+
+**What you get, and what you do not.** Flow and pressure at 25 Hz, and per
+minute the machine's own pressure, leak, respiratory rate, tidal volume,
+minute ventilation, inspiratory time and I:E ratio; SpO2 and pulse when an
+oximeter is attached to the machine; the obstructive apneas the machine
+marks; the machine's name and serial; its mode (CPAP or APAP), pressures,
+ramp, humidifier and heated tube levels.
+
+- **Nothing is live.** The machine writes a session to its card only when the
+  session ends, so a night appears after the mask comes off. A session under
+  about three minutes leaves no record.
+- An event the machine marks with an id this build has not measured is kept
+  as "other" and counted in no index.
+- IPAP and EPAP are not charted yet. The SleepHQ and OSCAR exports do not
+  carry an iBreeze night.
+- Measured on one iBreeze 20A in CPAP and APAP, on sessions of a few minutes.
+  A full night, and the machine's bi-level modes, have not been through it.
+
+The format was decoded from the machine's own card without reference to any
+GPL or vendor source. See `docs/RESVENT_FORMAT.md` in the parser repository
+for what is measured and what is still open.
 
 ### Philips DreamStation card (plain files)
 

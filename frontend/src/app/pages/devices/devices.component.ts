@@ -1442,7 +1442,8 @@ export class DevicesComponent implements OnInit, OnDestroy {
 
   /** The machine as the device names it; nothing assumed beyond that. */
   machineName(reported: string): string {
-    const known: Record<string, string> = { resmed: 'ResMed', luna: 'Luna', bmc: 'Luna' };
+    const known: Record<string, string> = { resmed: 'ResMed', luna: 'Luna', bmc: 'Luna',
+                                            resvent: 'Resvent iBreeze' };
     return known[reported] ?? reported;
   }
 

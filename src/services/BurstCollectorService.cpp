@@ -310,6 +310,16 @@ void BurstCollectorService::initDataSource() {
         std::cout << "CPAP: Philips card mode — reading from " << data_dir << std::endl;
     } else if (source == "philips_ezshare") {
         startPhilipsOverEzShare(ConfigManager::get("CPAP_ARCHIVE_DIR", ""));
+    } else if (source == "resvent") {
+        // SDD-095: a Resvent iBreeze card in a folder: a card reader, or the
+        // folder a Sleep Bridge rebuilds.
+        std::string data_dir = ConfigManager::get("CPAP_LOCAL_DIR", "");
+        if (data_dir.empty()) {
+            std::cerr << "format=resvent but CPAP_LOCAL_DIR not set!" << std::endl;
+            throw std::runtime_error("CPAP_LOCAL_DIR required when format=resvent");
+        }
+        resvent_ingestion_ = std::make_unique<ResventIngestion>(data_dir);
+        std::cout << "CPAP: Resvent iBreeze card mode — reading from " << data_dir << std::endl;
     } else if (source == "flashair") {
         // SDD-056: a FlashAir card answers the same interface as an ez Share.
         data_source_ = std::make_unique<FlashAirClient>();
@@ -2634,7 +2644,7 @@ void BurstCollectorService::processSessionSummary() {
     // so there is nothing for processSTRFile() to read and cpap_daily_summary can
     // only come from the sessions we just parsed.
     if (cpap_source_ == "lowenstein" || cpap_source_ == "sefam" || cpap_source_ == "bmc" ||
-        cpap_source_ == "philips") {
+        cpap_source_ == "philips" || cpap_source_ == "resvent") {
         // TODO(#15): avg_mask_pressure/avg_spo2/avg_epr_pressure etc. are always 0 in
         // cpap_session_metrics because PrismaParser never aggregates the per-minute
         // WMEDF signal samples (pressure/leak/SpO2/HR) into those fields. Once that
@@ -3506,6 +3516,10 @@ bool BurstCollectorService::executeBurstCycle() {
     } else if (philips_ingestion_) {
         // ===== PHILIPS CARD, PLAIN FILES =====
         return executePhilipsBurst();
+
+    } else if (resvent_ingestion_) {
+        // ===== RESVENT iBREEZE CARD (SDD-095) =====
+        return executeResventBurst();
 
     } else if (cpap_source_ == "local" && !localSourceIsReady()) {
         // SDD-010: the folder is unset or wrong. Nothing is inserted while the
@@ -5093,6 +5107,26 @@ bool BurstCollectorService::executePhilipsBurst() {
     return true;
 }
 
+bool BurstCollectorService::executeResventBurst() {
+    const auto cycle_start = std::chrono::steady_clock::now();
+    auto read = resvent_ingestion_->readSessions(device_id_, device_name_);
+    if (!read.ok) {
+        if (read.error != resvent_error_logged_) std::cerr << "CPAP: " << read.error << std::endl;
+        resvent_error_logged_ = read.error;
+        return false;
+    }
+    resvent_error_logged_.clear();
+    for (const auto& p : read.problems)
+        std::cerr << "CPAP: Resvent file left out: " << p << std::endl;
+    // Nothing on the card changed and nothing waits for the broker: a quiet burst.
+    if (read.sessions.empty() && !card_pending_publish_) return true;
+    std::vector<CardSession> sessions;
+    // The machine writes a session only when it has ended (SDD-095 D3).
+    for (auto& s : read.sessions) sessions.push_back({std::move(s), 1});
+    storeCardSessions(std::move(sessions), "Resvent", cycle_start);
+    return true;
+}
+
 void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions, const char* what,
                                               std::chrono::steady_clock::time_point cycle_start) {
     // D4: every session the database does not hold. A stored one is read again
@@ -5406,6 +5440,7 @@ void BurstCollectorService::runLoop() {
     try {
         const bool reads_card_in_place = !local_source_dir_.empty() || prisma_ingestion_ ||
                                          bmc_ingestion_ || philips_ingestion_ ||
+                                         resvent_ingestion_ ||
                                          (sefam_ingestion_ && !sefam_over_ezshare_);
         if (!reads_card_in_place) {
             const std::string archive = ConfigManager::get(
@@ -6062,6 +6097,7 @@ void BurstCollectorService::reloadConfig() {
         bmc_ingestion_.reset();   // SDD-049: only the bmc branches below build one
         philips_over_ezshare_ = false;
         philips_ingestion_.reset();   // only the philips branches below build one
+        resvent_ingestion_.reset();   // SDD-095: only the resvent branch below builds one
         const bool over_flashair = nc.source == "sefam_flashair" || nc.source == "bmc_flashair";
         if (nc.source == "sefam_ezshare" || nc.source == "bmc_ezshare" || over_flashair) {
             // SDD-060: the card (or a Mule and Miner) the URL names.
@@ -6091,6 +6127,13 @@ void BurstCollectorService::reloadConfig() {
             prisma_ingestion_.reset();
             sefam_ingestion_.reset();
             philips_ingestion_ = std::make_unique<PhilipsCardIngestion>(nc.local_dir);
+        } else if (nc.source == "resvent") {
+            local_source_dir_.clear();
+            data_source_.reset();
+            discovery_service_.reset();
+            prisma_ingestion_.reset();
+            sefam_ingestion_.reset();
+            resvent_ingestion_ = std::make_unique<ResventIngestion>(nc.local_dir);
         } else if (nc.source == "lowenstein") {
             local_source_dir_.clear();
             data_source_.reset();

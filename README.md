@@ -38,6 +38,7 @@ and shows you the data. It is a fully local-first experience.
 | BMC / React Health | Luna |
 | Löwenstein | Prisma Line (20A, 20C, 25S, 25ST), Prisma Smart (Max, Plus, Soft) |
 | Sefam | S.Box AUTO (1263R), SleepBox AUTO (1200R) |
+| Resvent | iBreeze 20A |
 
 **How each machine gets here**
 
@@ -51,6 +52,7 @@ and shows you the data. It is a fully local-first experience.
 | BMC / React Health Luna | ✅ after the night | ✅ live | ❌ | ❌ | ✅ after the night | Not tested yet |
 | Löwenstein prisma20A (Prisma Line) | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
 | Löwenstein Prisma Line (20C, 25S, 25ST), Prisma Smart | ✅ after the night | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Resvent iBreeze 20A | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
 | Sefam S.Box, SleepBox | ✅ after the night | Not tested yet | ❌ | ❌ | Not tested yet | Not tested yet |
 
 ✅ live: charts update during therapy. ✅ after the night: the night arrives

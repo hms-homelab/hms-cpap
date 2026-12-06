@@ -19,6 +19,7 @@
       "format": "Quelle machine les a écrites",
       "philips": "Philips Respironics (expérimental)",
       "bmc": "BMC / React Health Luna",
+      "resventHint": "Un iBreeze écrit la session sur sa carte quand elle se termine : la nuit apparaît une fois le masque retiré, pas pendant qu'elle se déroule. Elle est lue depuis une carte dans un dossier, un Sleep Bridge ou une carte importée.",
       "bmcEzshareHint": "Avec un ezShare, une session de la Luna apparaît une fois le masque retiré, pas pendant qu'elle se déroule.",
       "philipsHint": "Une carte DreamStation aux fichiers non chiffrés est lue directement : une séance en cours montre son débit au fur et à mesure, et sa pression à la fin. Une DreamStation 2 chiffre sa carte ; hms-cpap ne la déchiffre pas et la lit au moyen de votre OSCAR (ci-dessous).",
       "oscar": {

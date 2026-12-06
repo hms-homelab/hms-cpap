@@ -19,6 +19,7 @@
       "format": "What machine wrote it",
       "philips": "Philips Respironics (experimental)",
       "bmc": "BMC / React Health Luna",
+      "resventHint": "An iBreeze writes a session to its card when the session ends, so a night appears after the mask comes off, not while it is running. It is read from a card in a folder, from a Sleep Bridge, or from an uploaded card.",
       "bmcEzshareHint": "Over an ezShare, a Luna session appears after the mask comes off, not while it is running.",
       "philipsHint": "A DreamStation card with plain files is read directly: a session being recorded shows its flow as it goes, and its pressure when it ends. A DreamStation 2 encrypts its card; hms-cpap does not decrypt it and reads it through your OSCAR instead (below).",
       "oscar": {

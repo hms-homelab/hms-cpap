@@ -315,6 +315,7 @@ import type { SetupSource } from './setup-source';
                   <option value="sefam">Sefam S.Box</option>
                   <option value="bmc">{{ 'setup.source.bmc' | translate }}</option>
                   <option value="philips">{{ 'setup.source.philips' | translate }}</option>
+                  <option value="resvent">Resvent iBreeze</option>
                 </select>
               </label>
               <div class="source-config">

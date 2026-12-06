@@ -5,7 +5,7 @@ export interface AppConfig {
   machine_name?: string;
   /** SDD-022: WHERE files come from. ezshare | flashair | local */
   transport: string;
-  /** SDD-022: WHAT wrote them. resmed | lowenstein | sefam | bmc | philips */
+  /** SDD-022: WHAT wrote them. resmed | lowenstein | sefam | bmc | philips | resvent */
   format: string;
   /**
    * LEGACY. The backend still writes it for one release so a rollback is not

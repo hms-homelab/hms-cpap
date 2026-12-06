@@ -6,6 +6,7 @@
 #include "services/PhilipsCardIngestion.h"
 #include "services/PrismaIngestion.h"
 #include "services/RemovedNights.h"
+#include "services/ResventIngestion.h"
 #include "services/SefamIngestion.h"
 #include "services/SyncFolderState.h"
 #include "utils/SessionEnd.h"
@@ -76,6 +77,7 @@ const char* uploadedCardName(UploadedCard kind) {
         case UploadedCard::Lowenstein: return "lowenstein";
         case UploadedCard::Bmc:        return "bmc";
         case UploadedCard::Philips:    return "philips";
+        case UploadedCard::Resvent:    return "resvent";
         case UploadedCard::Unknown:    break;
     }
     return "unknown";
@@ -91,6 +93,11 @@ UploadedCard classifyUploadedCard(const std::string& dir) {
     // SDD-049: the parser's own test (a serial-named .usr beside a .evt), in the
     // folder or in one a zip wrapped it in.
     if (BmcIngestion::findCardDir(dir, kZipDepth)) return UploadedCard::Bmc;
+    // SDD-095: a THERAPY/RECORD tree, in the folder or one a zip wrapped it in.
+    // A folder with no day in it yet is not a card anybody can read.
+    if (const auto card = ResventIngestion::findCardDir(dir, kZipDepth);
+        card && !ResventParser::listDays(*card).empty())
+        return UploadedCard::Resvent;
     if (cpapdash::parser::detectManufacturer(dir) == DeviceManufacturer::RESMED)
         return UploadedCard::ResMed;
     return UploadedCard::Unknown;
@@ -343,6 +350,10 @@ std::set<std::string> cardNights(UploadedCard kind, const std::string& root) {
         const auto read = PhilipsCardIngestion(root).readSessions("upload", "DreamStation");
         for (const auto& s : read.sessions)
             if (s.parsed && s.parsed->session_start) nights.insert(nightOf(*s.parsed->session_start));
+    } else if (kind == UploadedCard::Resvent) {
+        // SDD-095: a session exists once its files are read, as a BMC's.
+        const auto read = ResventIngestion(root).readAll("upload", "iBreeze");
+        for (const auto& s : read.sessions) nights.insert(nightOf(*s->session_start));
     }
     return nights;
 }
@@ -433,6 +444,24 @@ CardImportCounts importCardSessions(IDatabase& db, UploadedCard kind, const std:
             if (isRemovedNight(removed, start)) { ++c.removed; continue; }
             if (db.sessionExists(device_id, start)) { ++c.already_stored; continue; }
             if (!save(*s.parsed, start)) ++c.refused;
+        }
+    } else if (kind == UploadedCard::Resvent) {
+        // SDD-095: every session on the card the database does not hold.
+        const auto read = ResventIngestion(root).readAll(device_id, device_name);
+        if (!read.ok) {
+            std::cerr << "CardUpload: " << read.error << std::endl;
+            return c;
+        }
+        for (const auto& p : read.problems)
+            std::cerr << "CardUpload: Resvent file left out: " << p << std::endl;
+        c.found = static_cast<int>(read.sessions.size());
+        int done = 0;
+        for (const auto& s : read.sessions) {
+            const auto start = *s->session_start;
+            if (progress) progress(done++, c.found);
+            if (isRemovedNight(removed, start)) { ++c.removed; continue; }
+            if (db.sessionExists(device_id, start)) { ++c.already_stored; continue; }
+            if (!save(*s, start)) ++c.refused;
         }
     } else {
         return c;
