@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A Sleep Bridge no longer writes a `therapy.pdat` made of two versions of
+  the file (#180).** A Löwenstein prisma 20A writes a whole new `therapy.pdat`
+  and renames it over the old one. Where the new copy landed on sectors a card
+  read held for the old copy, and the bridge had not captured the new ones, the
+  rebuild filled them with the old copy's bytes and wrote the file as
+  complete: a zip with no index. A card read's sector now counts only for the
+  file it belonged to when the card was read, so such a file is held, and
+  listed as held, until its own sectors arrive (Sleep Bridge component 0.5.1).
 - **A `therapy.pdat` that will not open no longer empties the nights already
   read (#180).** A Löwenstein container that arrived torn was extracted over
   the working copy, so one bad file left nothing to read, and the same line
