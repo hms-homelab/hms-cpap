@@ -94,12 +94,37 @@ bool PrismaIngestion::extractIfChanged(const fs::path& zip, const std::string& d
     // Unchanged in both: what was extracted is still the card's.
     if (seen.done && seen.mtime == mtime && seen.size == size && fs::is_directory(dest, ec)) return true;
 
+    const bool have_last = seen.done && fs::is_directory(dest, ec);
+    // The same container that would not open last time: nothing new to try.
+    if (seen.refused && seen.refused_mtime == mtime && seen.refused_size == size) return have_last;
+
     std::cout << "PrismaIngestion: extracting " << name << (seen.done ? " (changed on the card)" : "")
               << "..." << std::endl;
-    seen.done = false;
+    // Into a folder beside the working copy, swapped in only once the
+    // container opened (#180): a torn container used to empty the working
+    // copy first, and every night it held went with it.
+    const std::string fresh = dest + ".new";
+    fs::remove_all(fresh, ec);
+    fs::create_directories(fresh, ec);
+    if (!extractZip(zip.string(), fresh)) {
+        fs::remove_all(fresh, ec);
+        seen.refused = true;
+        seen.refused_mtime = mtime;
+        seen.refused_size = size;
+        if (have_last)
+            std::cerr << "PrismaIngestion: " << name << " kept as last extracted, until the card's copy changes"
+                      << std::endl;
+        return have_last;
+    }
     fs::remove_all(dest, ec);
-    fs::create_directories(dest, ec);
-    if (!extractZip(zip.string(), dest)) return false;
+    fs::rename(fresh, dest, ec);
+    if (ec) {
+        std::cerr << "PrismaIngestion: cannot put the extracted " << name << " in place: " << ec.message()
+                  << std::endl;
+        seen.done = false;
+        return false;
+    }
+    seen.refused = false;
     seen.done = true;
     seen.mtime = mtime;
     seen.size = size;
@@ -125,11 +150,15 @@ std::optional<std::string> PrismaIngestion::safeZipEntryName(const std::string& 
 bool PrismaIngestion::extractZip(const std::string& zip_path, const std::string& dest_dir) {
     mz_zip_archive zip{};
     if (!mz_zip_reader_init_file(&zip, zip_path.c_str(), 0)) {
-        std::cerr << "PrismaIngestion: cannot open ZIP: " << zip_path << std::endl;
+        // miniz's own reason (#180): "failed finding central directory" is a
+        // container cut short or torn, "not a ZIP archive" is another file.
+        std::cerr << "PrismaIngestion: cannot open ZIP: " << zip_path << " ("
+                  << mz_zip_get_error_string(mz_zip_get_last_error(&zip)) << ")" << std::endl;
         return false;
     }
 
     int num_files = static_cast<int>(mz_zip_reader_get_num_files(&zip));
+    int damaged = 0;
     for (int i = 0; i < num_files; ++i) {
         mz_zip_archive_file_stat stat;
         if (!mz_zip_reader_file_stat(&zip, i, &stat)) continue;
@@ -150,8 +179,16 @@ bool PrismaIngestion::extractZip(const std::string& zip_path, const std::string&
         }
 
         fs::create_directories(dest.parent_path());
-        mz_zip_reader_extract_to_file(&zip, i, dest.string().c_str(), 0);
+        if (!mz_zip_reader_extract_to_file(&zip, i, dest.string().c_str(), 0)) {
+            ++damaged;
+            std::error_code rec;
+            fs::remove(dest, rec);   // never a file cut short among the good ones
+        }
     }
+    if (damaged > 0)
+        std::cerr << "PrismaIngestion: " << damaged << " of " << num_files << " entries of " << zip_path
+                  << " would not extract (" << mz_zip_get_error_string(mz_zip_get_last_error(&zip))
+                  << "); the rest is used" << std::endl;
 
     mz_zip_reader_end(&zip);
     return true;

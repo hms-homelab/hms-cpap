@@ -17,7 +17,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <sstream>
 
 #ifdef HMS_WITH_SLEEPBRIDGE
@@ -394,6 +396,29 @@ TEST(SleepBridgeLinked, ABootSectorOfAnotherCardWinsOverTheLearn) {
     const auto b = bridgeOf(svc);
     EXPECT_EQ(b["rebuild"]["geometry"]["layout"].asString(), "16:1000");
     EXPECT_EQ(b["learned"]["verdict"].asString(), "mismatch") << b["learned"]["reason"].asString();
+}
+
+// A bridge folder from a real install, replayed through the linked component
+// as a restart replays it: the whole bank, the kept card reads at their
+// places. For looking into a report; skipped unless
+// HMS_SLEEPBRIDGE_REPLAY_ROOT names a data root holding <bridge>/batches/ and
+// HMS_SLEEPBRIDGE_REPLAY_BRIDGE the bridge. The files are written into that
+// root, so point it at a copy.
+TEST(SleepBridgeLinked, ReplaysABridgeFolder) {
+    const char* root   = std::getenv("HMS_SLEEPBRIDGE_REPLAY_ROOT");
+    const char* bridge = std::getenv("HMS_SLEEPBRIDGE_REPLAY_BRIDGE");
+    if (!root || !bridge) GTEST_SKIP() << "no bridge folder to replay";
+    BatchStore    store(root);
+    RebuildWorker w(store, bridge, [](const RebuildStart& start) {
+        return makeRebuilder(start, [](const std::string& line) { std::cout << "  component: " << line << "\n"; });
+    });
+    ASSERT_TRUE(w.ready());
+    const auto r = w.step(true);
+    std::cout << "replay: machine=" << r.machine << " batches=" << r.batches_fed << " records=" << r.records_fed
+              << " learned=" << r.learned_fed << " written=" << r.written << " complete=" << r.complete_files
+              << " held=" << r.held_files << " holding=" << (r.holding ? r.holding_reason : "no") << "\n";
+    for (const auto& p : r.written_paths) std::cout << "  written: " << p << "\n";
+    EXPECT_TRUE(r.looked);
 }
 
 #endif  // HMS_WITH_SLEEPBRIDGE

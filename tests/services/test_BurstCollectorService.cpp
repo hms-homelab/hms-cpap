@@ -4883,6 +4883,31 @@ TEST_F(BurstOrchestrationTest, Sdd054_AFullyDoneFolderIsNeverListedAgain) {
     EXPECT_EQ(src_raw->folder_lists["20261012"], settled) << "fully done: never listed again";
 }
 
+TEST_F(BurstOrchestrationTest, Issue179_AnOldFolderThatListedEmptyIsNotImportedAgain) {
+    // Issue #179: an old folder in the card's index with no files in it was
+    // stored with an empty listing, is never done (on purpose) and is not
+    // listed again, so it was imported from nothing on every burst.
+    long long now = kSdd054T0;
+    auto svc = makeService([](FakeDataSource& ds) {
+        ds.date_folders = {"20240722"};
+        ds.folder_files["20240722"] = {};
+    });
+    onSdd054Clock(*svc, now);
+    expectFreshDownload(*db_raw);
+
+    svc->runBurstCycleForTest();
+    ASSERT_TRUE(svc->storedListingsForTest().count("20240722"));
+    EXPECT_FALSE(svc->storedListingsForTest().at("20240722").edf_done) << "an empty folder is never done";
+
+    for (int i = 0; i < 2; ++i) {
+        now += kSdd054Min;
+        ::testing::internal::CaptureStdout();
+        svc->runBurstCycleForTest();
+        const std::string out = ::testing::internal::GetCapturedStdout();
+        EXPECT_EQ(out.find("from their stored listing"), std::string::npos) << out;
+    }
+}
+
 TEST_F(BurstOrchestrationTest, Issue172_AFolderWithOnlyCslAndEveSettles) {
     // Issue #172: a past night's folder holding only a CSL and an EVE gives no
     // session, so nothing fetched them, it never became edf_done, and D9

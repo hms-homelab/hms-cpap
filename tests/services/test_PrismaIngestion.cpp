@@ -594,6 +594,69 @@ TEST_F(PrismaIngestionTest, ZipModeCorruptArchiveFailsInit) {
     EXPECT_FALSE(ingestion.initialize());
 }
 
+// #180: a therapy.pdat that arrives torn (its end, where a zip keeps its
+// index, missing) is refused, and the nights of the last one that opened stay
+// readable. It used to empty the working copy first, so nothing was left.
+TEST_F(PrismaIngestionTest, ZipModeATornTherapyPdatKeepsTheLastOneThatOpened) {
+    const std::string pdat = tmp_dir + "/therapy.pdat";
+    ASSERT_TRUE(buildZip(pdat, oneRun("20260601", "000500")));
+    PrismaIngestion ingestion(tmp_dir);
+    ASSERT_TRUE(ingestion.initialize());
+    ASSERT_EQ(ingestion.discoverSessions(std::nullopt).size(), 1u);
+
+    // Two runs, cut before the index at its end.
+    auto two = oneRun("20260601", "000500");
+    for (auto& e : oneRun("20260602", "000501")) two.push_back(e);
+    ASSERT_TRUE(buildZip(pdat, two));
+    fs::resize_file(pdat, fs::file_size(pdat) / 2);
+
+    testing::internal::CaptureStderr();
+    auto sessions = ingestion.discoverSessions(std::nullopt);
+    const std::string first_log = testing::internal::GetCapturedStderr();
+    ASSERT_EQ(sessions.size(), 1u) << "the torn therapy.pdat emptied the working copy";
+    EXPECT_EQ(sessions[0].sequence_number, 500);
+    EXPECT_NE(first_log.find("cannot open ZIP"), std::string::npos);
+    EXPECT_NE(first_log.find("("), std::string::npos) << "the reason miniz gives is not in the log";
+
+    // The same torn file again: not tried again, not logged again.
+    testing::internal::CaptureStderr();
+    sessions = ingestion.discoverSessions(std::nullopt);
+    EXPECT_EQ(testing::internal::GetCapturedStderr().find("therapy.pdat"), std::string::npos);
+    EXPECT_EQ(sessions.size(), 1u);
+
+    // The whole file arrives: read.
+    ASSERT_TRUE(buildZip(pdat, two));
+    sessions = ingestion.discoverSessions(std::nullopt);
+    ASSERT_EQ(sessions.size(), 2u) << "the repaired therapy.pdat was not read";
+    EXPECT_EQ(sessions[1].sequence_number, 501);
+}
+
+// #180: an entry that does not pass its check is left out, the others are read.
+TEST_F(PrismaIngestionTest, ZipModeADamagedEntryIsLeftOutAndTheRestIsRead) {
+    const std::string pdat = tmp_dir + "/therapy.pdat";
+    auto two = oneRun("20260601", "000500");
+    for (auto& e : oneRun("20260602", "000501")) two.push_back(e);
+    two[3].second = std::string(4000, 'x') + "the-second-signal";   // big enough to find and break
+    ASSERT_TRUE(buildZip(pdat, two));
+    {
+        std::fstream f(pdat, std::ios::in | std::ios::out | std::ios::binary);
+        std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        const auto at = all.find("signal_000501.wmedf");
+        ASSERT_NE(at, std::string::npos);
+        f.clear();
+        f.seekp(static_cast<std::streamoff>(at + 19 + 4));   // inside that entry's data
+        f.write("\xFF\xFF\xFF\xFF", 4);
+    }
+    const std::string out = tmp_dir + "/out";
+    testing::internal::CaptureStderr();
+    ASSERT_TRUE(PrismaIngestion::extractZip(pdat, out));
+    const std::string log = testing::internal::GetCapturedStderr();
+    EXPECT_NE(log.find("1 of 4 entries"), std::string::npos) << log;
+    EXPECT_TRUE(fs::exists(out + "/mnt/flash/data/therapy/signals/20260601/signal_000500.wmedf"));
+    EXPECT_FALSE(fs::exists(out + "/mnt/flash/data/therapy/signals/20260602/signal_000501.wmedf"))
+        << "a damaged entry was left among the good ones";
+}
+
 // ── deviceXmlPath fallbacks ─────────────────────────────────────────────────
 
 // device.xml sitting directly in the data dir (no conf/ subdir) is the last

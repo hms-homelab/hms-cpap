@@ -21,6 +21,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sessions in CPAP and APAP: a full night and the bi-level modes have not been
   through it (docs/REFERENCE.md, "Resvent iBreeze").
 
+### Fixed
+- **A Sleep Bridge no longer writes a `therapy.pdat` made of two versions of
+  the file (#180).** A Löwenstein prisma 20A writes a whole new `therapy.pdat`
+  and renames it over the old one. Where the new copy landed on sectors a card
+  read held for the old copy, and the bridge had not captured the new ones, the
+  rebuild filled them with the old copy's bytes and wrote the file as
+  complete: a zip with no index. A card read's sector now counts only for the
+  file it belonged to when the card was read, so such a file is held, and
+  listed as held, until its own sectors arrive (Sleep Bridge component 0.5.1).
+  Still open: the bridge records only the start of each long write a prisma
+  20A makes, so its `therapy.pdat` stays held and its nights come in from a
+  card read (`.cpapcard`) taken after the night, not live.
+- **A `therapy.pdat` that will not open no longer empties the nights already
+  read (#180).** A Löwenstein container that arrived torn was extracted over
+  the working copy, so one bad file left nothing to read, and the same line
+  was logged on every burst. It is now extracted beside the working copy and
+  swapped in only once it opened; a container that will not open leaves the
+  last good one in use and is not tried again until it changes. The log gives
+  the reason (`cannot open ZIP: ... (failed finding central directory)`), and
+  an entry that fails its check is left out while the rest is read.
+- **An old folder that listed empty is not imported again on every burst
+  (#179).** A folder in the card's index with no files in it is never done
+  and is not listed again, so every burst logged `importing N folder(s) from
+  their stored listing` for it, forever. A stored listing with no files is no
+  longer imported; the folder is still listed again when there is a reason to.
+
 ## [7.8.4] - 2026-12-06
 
 ### Fixed
