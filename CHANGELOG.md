@@ -5,6 +5,23 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **A `therapy.pdat` that will not open no longer empties the nights already
+  read (#180).** A Löwenstein container that arrived torn was extracted over
+  the working copy, so one bad file left nothing to read, and the same line
+  was logged on every burst. It is now extracted beside the working copy and
+  swapped in only once it opened; a container that will not open leaves the
+  last good one in use and is not tried again until it changes. The log gives
+  the reason (`cannot open ZIP: ... (failed finding central directory)`), and
+  an entry that fails its check is left out while the rest is read.
+- **An old folder that listed empty is not imported again on every burst
+  (#179).** A folder in the card's index with no files in it is never done
+  and is not listed again, so every burst logged `importing N folder(s) from
+  their stored listing` for it, forever. A stored listing with no files is no
+  longer imported; the folder is still listed again when there is a reason to.
+
 ## [7.8.4] - 2026-12-06
 
 ### Fixed

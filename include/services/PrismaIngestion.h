@@ -85,11 +85,18 @@ private:
         bool done = false;
         std::filesystem::file_time_type mtime{};
         std::uintmax_t size = 0;
+        /// The container that last would not open (#180): not tried again,
+        /// nor logged again, until its mtime or size moves.
+        bool refused = false;
+        std::filesystem::file_time_type refused_mtime{};
+        std::uintmax_t refused_size = 0;
     };
     Extracted therapy_extracted_;
     Extracted config_extracted_;
     /// Extract [zip] into [dest] unless it is unchanged since the last time.
-    /// True when [dest] holds its current contents.
+    /// True when [dest] holds its current contents, or, when the container
+    /// would not open, the contents of the last one that did (#180): a torn
+    /// container never empties the working copy.
     bool extractIfChanged(const std::filesystem::path& zip, const std::string& dest, Extracted& seen,
                           const char* name);
 
