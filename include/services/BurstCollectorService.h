@@ -26,6 +26,7 @@
 #include "services/SefamIngestion.h"
 #include "services/BmcIngestion.h"
 #include "services/PhilipsCardIngestion.h"
+#include "services/ResventIngestion.h"
 #include "services/OscarCardReader.h"
 #include "services/SessionDiscoveryService.h"
 #include "services/ListingPlan.h"
@@ -360,6 +361,12 @@ public:
         cpap_source_ = "philips";
     }
 
+    /// Read a Resvent iBreeze card from [root] on the next burst. Test-only.
+    void useResventCardForTest(const std::string& root) {
+        resvent_ingestion_ = std::make_unique<ResventIngestion>(root);
+        cpap_source_ = "resvent";
+    }
+
     /// SDD-058 D2: how long a live card session may go without growing before
     /// it is closed. Test-only.
     void setCardMaskQuietForTest(std::chrono::seconds quiet) { card_mask_quiet_ = quiet; }
@@ -473,6 +480,7 @@ private:
     std::unique_ptr<SefamIngestion> sefam_ingestion_;
     std::unique_ptr<BmcIngestion> bmc_ingestion_;   // SDD-049
     std::unique_ptr<PhilipsCardIngestion> philips_ingestion_;
+    std::unique_ptr<ResventIngestion> resvent_ingestion_;   // SDD-095
 
     // ── A card read whole each burst, whose newest session grows: a Luna
     //    (SDD-049) and a Philips card with plain files. One source at a time.
@@ -538,6 +546,13 @@ private:
     /// One burst of a Philips card with plain files (a folder, or the copy
     /// an ez Share or a Mule & Miner in proxy mode keeps).
     bool executePhilipsBurst();
+
+    /// SDD-095: one burst of a Resvent iBreeze card in a folder. Only the day
+    /// folders that changed are read; every session is closed, as the machine
+    /// writes one only when it has ended.
+    bool executeResventBurst();
+    /// A card that cannot be read is said once per stretch, not every burst.
+    std::string resvent_error_logged_;
 
     /// A Philips card behind an ez Share, or a Mule & Miner in proxy mode:
     /// data_source_ is the client; each burst copies the card's session files

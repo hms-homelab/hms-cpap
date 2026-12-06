@@ -19,6 +19,7 @@
       "format": "Qué máquina los escribió",
       "philips": "Philips Respironics (experimental)",
       "bmc": "BMC / React Health Luna",
+      "resventHint": "Un iBreeze escribe la sesión en su tarjeta cuando la sesión termina, así que la noche aparece después de quitarse la mascarilla, no mientras está en curso. Se lee de una tarjeta en una carpeta, de un Sleep Bridge o de una tarjeta subida.",
       "bmcEzshareHint": "Con un ezShare, una sesión de la Luna aparece después de quitarse la mascarilla, no mientras está en curso.",
       "philipsHint": "Una tarjeta de DreamStation con archivos sin cifrar se lee directamente: una sesión en curso muestra su flujo a medida que avanza, y su presión cuando termina. Una DreamStation 2 cifra su tarjeta; hms-cpap no la descifra y la lee a través de su OSCAR (abajo).",
       "oscar": {

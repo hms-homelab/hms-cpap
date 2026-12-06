@@ -231,6 +231,9 @@ void printConfiguration() {
     } else if (source == "philips") {
         std::cout << "  Source:             Philips Respironics (experimental)" << std::endl;
         std::cout << "  Card Dir:           " << hms_cpap::ConfigManager::get("CPAP_LOCAL_DIR", "(not set)") << std::endl;
+    } else if (source == "resvent") {
+        std::cout << "  Source:             Resvent iBreeze" << std::endl;
+        std::cout << "  Card Dir:           " << hms_cpap::ConfigManager::get("CPAP_LOCAL_DIR", "(not set)") << std::endl;
     } else if (source == "flashair") {
         std::cout << "  Source:             Toshiba FlashAir" << std::endl;
         std::cout << "  FlashAir URL:       " << hms_cpap::ConfigManager::get("FLASHAIR_BASE_URL", "http://flashair.local") << std::endl;
@@ -2031,7 +2034,8 @@ int main(int argc, char** argv) {
                         if (kind == hms_cpap::UploadedCard::Sefam ||
                             kind == hms_cpap::UploadedCard::Lowenstein ||
                             kind == hms_cpap::UploadedCard::Bmc ||        // SDD-049
-                            kind == hms_cpap::UploadedCard::Philips) {    // SDD-083 D10
+                            kind == hms_cpap::UploadedCard::Philips ||    // SDD-083 D10
+                            kind == hms_cpap::UploadedCard::Resvent) {    // SDD-095
                             const std::string fmt = hms_cpap::uploadedCardName(kind);
                             const std::string store =
                                 hms_cpap::AppConfig::dataDir() + "/uploads/" + fmt;
@@ -2041,7 +2045,8 @@ int main(int argc, char** argv) {
                             std::string merge_error;
                             fs::path ready = staging;   // what goes into the store
                             if (kind == hms_cpap::UploadedCard::Sefam ||
-                                kind == hms_cpap::UploadedCard::Bmc) {
+                                kind == hms_cpap::UploadedCard::Bmc ||
+                                kind == hms_cpap::UploadedCard::Resvent) {
                                 nights = hms_cpap::cardNights(kind, staging.string());
                             } else if (kind == hms_cpap::UploadedCard::Philips) {
                                 nights = hms_cpap::cardNights(kind, *plain_ds);
@@ -2102,8 +2107,9 @@ int main(int argc, char** argv) {
                         if (dates.empty()) {
                             r["error"] = "Not a card this build reads: no ResMed DATALOG "
                                          "date folders (YYYYMMDD), no Sefam S.Box sessions, "
-                                         "no Löwenstein Prisma data, no BMC card and no "
-                                         "DreamStation card in the zip";
+                                         "no Löwenstein Prisma data, no BMC card, no "
+                                         "DreamStation card and no Resvent iBreeze card "
+                                         "in the zip";
                             return r;
                         }
                         auto dash = [](const std::string& d) {

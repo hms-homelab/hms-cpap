@@ -1,5 +1,6 @@
 #include "sleepbridge/BridgeSource.h"
 
+#include "parsers/CpapdashBridge.h"    // ResventParser::listDays
 #include "services/SefamIngestion.h"   // SefamIngestion::holdsCard
 
 #include <algorithm>
@@ -36,6 +37,9 @@ std::string formatForBrand(const std::string& brand) {
         return "philips";
     // A Sefam card learned on a computer (the upload page's name for it).
     if (b.find("sefam") != std::string::npos) return "sefam";
+    // SDD-095: a Resvent iBreeze.
+    if (b.find("resvent") != std::string::npos || b.find("ibreeze") != std::string::npos)
+        return "resvent";
     // SDD-086 P12: a Löwenstein prisma, spelled with or without the umlaut.
     if (b.find("lowenstein") != std::string::npos || b.find("l\xc3\xb6wenstein") != std::string::npos ||
         b.find("l\xc3\x96wenstein") != std::string::npos || b.find("prisma") != std::string::npos)
@@ -89,6 +93,14 @@ bool holdsSefamCard(const std::string& dir) {
     return SefamIngestion::holdsCard(dir);
 }
 
+bool holdsResventCard(const std::string& dir) {
+    // THERAPY/RECORD/<yyyymm>/<dd>/ with a day in it: two folder listings, no
+    // file is opened.
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(fs::path(dir) / "THERAPY" / "RECORD", ec)) return false;
+    return !ResventParser::listDays(dir).empty();
+}
+
 bool holdsPhilipsCard(const std::string& dir) {
     // P-SERIES/<machine>/ with its identity file, any case, as the Philips
     // card reader finds one (PhilipsCardIngestion::findCardDir).
@@ -128,6 +140,8 @@ std::optional<BridgeSource> bridgeSource(const Json::Value& status, const std::s
         if (s.format.empty() && holdsSefamCard(s.local_dir)) s.format = "sefam";
         // SDD-086 P12 (D2): a prisma's card, by its files.
         if (s.format.empty() && holdsPrismaCard(s.local_dir)) s.format = "lowenstein";
+        // SDD-095 D8: a Resvent iBreeze's, by its THERAPY/RECORD tree.
+        if (s.format.empty() && holdsResventCard(s.local_dir)) s.format = "resvent";
         if (s.format.empty() && status["learned_card"].isObject())
             s.format = formatForBrand(status["learned_card"].get("brand", "").asString());
         s.format_known = !s.format.empty();

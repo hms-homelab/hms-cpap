@@ -56,6 +56,10 @@ bool holdsSefamCard(const std::string& dir);
 /// until therapy.pdat is whole). A ResMed card (DATALOG/, STR.edf) is not walked.
 bool holdsPrismaCard(const std::string& dir);
 
+/// SDD-095 D8: [dir] holds a Resvent iBreeze card: a THERAPY/RECORD tree with
+/// at least one day folder. No file is opened.
+bool holdsResventCard(const std::string& dir);
+
 /// {"t":"sleepbridge","event":<event>,"sender":<sender>,"status":<status>}.
 /// Events: snapshot (on connect), hello (a bridge's own hello, never a
 /// probe), card (a card statement stored), closed, rebuilt (a rebuild wrote

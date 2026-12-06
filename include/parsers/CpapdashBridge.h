@@ -22,6 +22,8 @@
 #ifdef CPAPDASH_WITH_BMC
 #include <cpapdash/parser/BmcParser.h>
 #endif
+// SDD-095: a Resvent iBreeze card. Always built in the parser, no option.
+#include <cpapdash/parser/ResventParser.h>
 
 #include <algorithm>
 #include <chrono>
@@ -48,6 +50,7 @@ using EDFAnnotation    = cpapdash::parser::EDFAnnotation;
 using EDFFile          = cpapdash::parser::EDFFile;
 using EDFParser        = cpapdash::parser::EDFParser;
 using ISessionParser   = cpapdash::parser::ISessionParser;
+using ResventParser    = cpapdash::parser::ResventParser;
 
 // ── Free functions ──────────────────────────────────────────────────────────
 using cpapdash::parser::eventTypeToString;

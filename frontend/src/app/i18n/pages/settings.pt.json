@@ -19,6 +19,7 @@
       "format": "Qual aparelho os gravou",
       "philips": "Philips Respironics (experimental)",
       "bmc": "BMC / React Health Luna",
+      "resventHint": "Um iBreeze grava a sessão no cartão quando ela termina, por isso a noite aparece depois de tirar a máscara, não enquanto decorre. É lido de um cartão numa pasta, de um Sleep Bridge ou de um cartão enviado.",
       "bmcEzshareHint": "Com um ezShare, uma sessão da Luna aparece depois de tirar a máscara, não enquanto decorre.",
       "philipsHint": "Um cartão de DreamStation com arquivos sem criptografia é lido diretamente: uma sessão em andamento mostra o fluxo enquanto acontece, e a pressão quando termina. A DreamStation 2 criptografa o cartão; o hms-cpap não o descriptografa e o lê por meio do seu OSCAR (abaixo).",
       "oscar": {

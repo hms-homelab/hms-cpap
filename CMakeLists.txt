@@ -249,6 +249,9 @@ else()
         # pin is something ONLY CI can catch. That is exactly how the v4.9.9
         # release build failed: the pin was left on v2026.1.3 while the code
         # had moved on to a field that tag did not have.
+        # v12.10.0 (694976e): SDD-016 ResventParser, a Resvent iBreeze card
+        # (always built, no option); with v12.9.0's readPdatSoFar behind its
+        # own option, not turned on here.
         # v12.8.0 (dd966d1): SDD-015 PrismaCardWriter, a Bluetooth-only prisma
         # night written as the card tree OSCAR reads (pressure only, no
         # .pscloud; SleepHQ skips it); 1231 named
@@ -263,7 +266,7 @@ else()
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        dd966d1b03bc8b6ace681cbbc7c43c87bb38c0b7
+        GIT_TAG        694976e5d55ec151a56224d5adb699c5a927df67
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)

@@ -29,9 +29,11 @@ class IDatabase;
 /// Philips: a DreamStation card whose files are plain (SDD-083 D10). Never
 /// returned by classifyUploadedCard (the installer's card read uses it too);
 /// the upload finds it with plainPhilipsCardIn.
-enum class UploadedCard { ResMed, Sefam, Lowenstein, Bmc, Philips, Unknown };
+/// Resvent: an iBreeze card, by its THERAPY/RECORD tree (SDD-095).
+enum class UploadedCard { ResMed, Sefam, Lowenstein, Bmc, Philips, Resvent, Unknown };
 
-/// "resmed", "sefam", "lowenstein", "bmc", "philips", "unknown": the folder name under uploads/.
+/// "resmed", "sefam", "lowenstein", "bmc", "philips", "resvent", "unknown": the folder name
+/// under uploads/.
 const char* uploadedCardName(UploadedCard kind);
 
 /// What an extracted card is, by its files. Sefam by its session folders,

@@ -1329,6 +1329,9 @@ Json::Value SleepBridgeService::status() const {
         // SDD-086 P12 (D2): a Löwenstein prisma's, by its files.
         if (v["card_format"].asString().empty() && holdsPrismaCard(v["card_root"].asString()))
             v["card_format"] = "lowenstein";
+        // SDD-095 D8: a Resvent iBreeze's, by its THERAPY/RECORD tree.
+        if (v["card_format"].asString().empty() && holdsResventCard(v["card_root"].asString()))
+            v["card_format"] = "resvent";
         // SDD-073: when this run heard the bridge's own hello and its card
         // statement last (epoch s, 0 for not yet), which the setup steps read.
         v["session_started_at"] = static_cast<Json::Int64>(b.session_started_at);
