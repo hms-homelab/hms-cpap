@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then and Train answered "Failed to start training" with no reason. Saving
   any ML Training setting now raises Restart now, as the other start-only
   settings do.
+- **A Sleep Bridge card read uploaded before 7.7.0 is used again.** 7.7.0
+  started recording where a card read falls in the bridge's stream, and set
+  aside any read kept without that ("not used, re-upload the card read"), so
+  updating from 7.6 or older left the rebuild without the card it was using.
+  Such a read now applies first, ahead of the whole stream, as it did before.
 
 ## [7.8.3] - 2026-12-05
 

@@ -303,7 +303,9 @@ TEST(LearnedCard, ARestartHandsItOverAgainAtTheSamePlace) {
     EXPECT_EQ(rec->fed.size(), 4u);
 }
 
-TEST(LearnedCard, AReadKeptBeforeItsPlaceWasRecordedIsNotFed) {
+// A read kept by 7.6 or older has no place; it applies first, as those builds
+// fed it, so updating does not drop it (ticket 210).
+TEST(LearnedCard, AReadKeptBeforeItsPlaceWasRecordedAppliesFirst) {
     TempDir t;
     BatchStore store(t.path.string());
     const auto c = lctest::card();
@@ -320,10 +322,11 @@ TEST(LearnedCard, AReadKeptBeforeItsPlaceWasRecordedIsNotFed) {
     auto rec = std::make_shared<Recorded>();
     RebuildWorker w(store, kSender, recorder(rec));
     w.step();
-    EXPECT_EQ(w.learned().state, "no_position");
-    EXPECT_NE(w.learned().why.find("re-upload the card read"), std::string::npos);
-    EXPECT_TRUE(rec->reads.empty());
+    EXPECT_EQ(w.learned().state, "fed");
+    ASSERT_EQ(rec->reads.size(), 1u);
+    EXPECT_EQ(rec->reads[0].records_before, 0u);   // ahead of every captured write
     EXPECT_EQ(rec->fed.size(), 3u);
+    EXPECT_EQ(w.learned().summary[kLearnedAfterSeq].asInt64(), 0);
 }
 
 // SDD-061 D7: a layout the bridge read from its own card wins, decided by the

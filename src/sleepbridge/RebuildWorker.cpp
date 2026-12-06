@@ -230,15 +230,18 @@ std::optional<RebuildWorker::PendingRead> RebuildWorker::loadRead(const KeptRead
     // SDD-061 D7, a layout the bridge read from its own card wins, is decided
     // by the rebuild at the read's place in the stream (applyLearned), not
     // here: the layout the bridge holds now may be a later card's.
-    // The read applies at its place in the stream; one kept before that
-    // place was recorded has none.
-    if (!held.isObject() || !held[kLearnedAfterSeq].isIntegral())
-        return notFed("no_position",
-                      "the card read was kept before its place in the stream was recorded; "
-                      "re-upload the card read");
-    if (kept.newest) learned_.summary[kLearnedAfterSeq] = held[kLearnedAfterSeq];
+    // The read applies at its place in the stream. One kept before that place
+    // was recorded (hms-cpap 7.6 and older) applies first, ahead of the whole
+    // stream, as those builds fed it, so an update does not drop it.
+    const bool    placed = held.isObject() && held[kLearnedAfterSeq].isIntegral();
+    const int64_t after  = placed ? held[kLearnedAfterSeq].asInt64() : 0;
+    if (!placed)
+        std::cout << "[sleepbridge] " << sender_ << " learned card"
+                  << (kept.key.empty() ? std::string() : " " + kept.key)
+                  << " kept before its place was recorded: applies first" << std::endl;
+    if (kept.newest) learned_.summary[kLearnedAfterSeq] = static_cast<Json::Int64>(after);
     PendingRead pending;
-    pending.after  = held[kLearnedAfterSeq].asInt64();
+    pending.after  = after;
     pending.newest = kept.newest;
     pending.key    = kept.key;
 
