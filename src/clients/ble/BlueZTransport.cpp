@@ -201,9 +201,14 @@ public:
         } catch (const std::exception& e) {
             res.started = false;
             res.error = e.what();
+            // A scan of ours still registered refuses every later one: end it,
+            // and the next scan starts.
+            try {
+                adapter->callMethod("StopDiscovery").onInterface(kAdapter1).withTimeout(bluez::kCallTimeout);
+            } catch (...) {}
             return res;
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(bluez::scanMs(timeout_ms));
         while (!res.device && std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
             try {

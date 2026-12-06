@@ -78,6 +78,15 @@ Outcome cyclePower(const AdapterOps& ops);
 /// the command that lifts it.
 std::string rfkillAdvice();
 
+/**
+ * How long to scan when asked for `timeout_ms`. BlueZ scans for about 10 s,
+ * pauses for 5 and starts again, every 15.1 s. A StopDiscovery that arrives
+ * in the few milliseconds of that restart is answered as done, but the scan
+ * stays registered and every later StartDiscovery of ours is refused. A scan
+ * that would end near a restart ends 3 s before it, in the pause.
+ */
+int scanMs(int timeout_ms);
+
 /// `<sysfs_root>/rfkill*/soft` for every switch whose `type` is bluetooth and
 /// whose `soft` reads 1. The default root is the live one.
 std::vector<std::string> softBlockedBluetooth(const std::string& sysfs_root = "/sys/class/rfkill");

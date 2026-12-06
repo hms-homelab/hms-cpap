@@ -1,5 +1,6 @@
 #include "clients/BlueZAdapter.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -18,6 +19,13 @@ std::string readTrimmed(const std::filesystem::path& p) {
 }
 
 } // namespace
+
+int scanMs(int timeout_ms) {
+    constexpr int kCycleMs = 15100, kNearMs = 1500, kEarlyMs = 3000;
+    const int restart = (timeout_ms + kCycleMs / 2) / kCycleMs * kCycleMs;   // the nearest one
+    if (restart == 0 || std::abs(timeout_ms - restart) > kNearMs) return timeout_ms;
+    return restart - kEarlyMs;
+}
 
 std::string rfkillAdvice() {
     return "Bluetooth is switched off by rf-kill on this computer: run `rfkill unblock bluetooth` "
