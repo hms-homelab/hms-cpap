@@ -178,6 +178,7 @@ set(TEST_SOURCES
     services/test_BilevelSensors.cpp
     services/test_AiSummaryEvents.cpp
     services/test_NightFacts.cpp
+    services/test_DerivedNights.cpp   # #176: nights derived from the sessions' timestamps
     services/test_AiGrounding.cpp
     database/test_NightFactsBackends.cpp
     # SDD-013: the local sleep model's harness, no model file needed.
