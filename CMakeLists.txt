@@ -305,7 +305,10 @@ FetchContent_Declare(hms_shared
     # v1.9.0: the publish tap, the offline client and canPublish() (SDD-090).
     # v1.9.1: DbPool quotes its connection values and waits on a full pool;
     # MqttClient no longer deadlocks on connect with Paho C 1.3.13.
-    GIT_TAG        v1.9.1
+    # v1.9.2: MqttClient no longer drops a burst of publishes with MQTT error
+    # -12 (Paho buffered 100 unsent publishes even while connected; the
+    # connect burst of HA discovery and retained figures is more than that).
+    GIT_TAG        v1.9.2
 )
 FetchContent_Populate(hms_shared)
 

@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aside any read kept without that ("not used, re-upload the card read"), so
   updating from 7.6 or older left the rebuild without the card it was using.
   Such a read now applies first, ahead of the whole stream, as it did before.
+- **No MQTT publish is dropped with "No more messages can be buffered".**
+  The MQTT client buffered at most 100 publishes not yet written to the
+  broker, even while connected, and refused the rest (`MQTT error [-12]`).
+  The connect burst (Home Assistant discovery, the cleared live figures and
+  the rest) is more than that, on every reconnect and Home Assistant restart,
+  so some entities never got their config or value. hms-shared 1.9.2 raises
+  the buffer to 10,000.
 
 ## [7.8.3] - 2026-12-05
 
