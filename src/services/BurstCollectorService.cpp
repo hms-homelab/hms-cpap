@@ -3841,6 +3841,13 @@ bool BurstCollectorService::executeBurstCycle() {
             int from_record = 0;
             for (const auto& [f, s] : stored_listings_) {
                 if (s.edf_done || discover_in.count(f)) continue;
+                // Issue #179: a folder that listed empty has nothing to
+                // import. It stays not done, so it is listed again when a
+                // reason comes, but it is not imported from nothing on every
+                // burst.
+                if (std::none_of(s.files.begin(), s.files.end(),
+                                 [](const EzShareFileEntry& e) { return !e.is_dir; }))
+                    continue;
                 discover_in[f] = s.files;
                 resume.insert(f);
                 ++from_record;
