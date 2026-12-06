@@ -162,6 +162,14 @@ std::string groundSummary(const std::string& summary, const std::string& given,
     return r.text;
 }
 
+// The night a session start belongs to, as a summary names it (YYYY-MM-DD).
+// Passed to generateAndPublishSummary, whose "now - 12 h" fallback is the
+// night only when the summary is written the morning after.
+std::string nightOf(std::chrono::system_clock::time_point session_start) {
+    const std::string d = strDayForSessionStart(session_start);
+    return d.substr(0, 4) + "-" + d.substr(4, 2) + "-" + d.substr(6, 2);
+}
+
 } // namespace
 
 std::string BurstCollectorService::currentNightFolder(const std::vector<std::string>& card_folders,
@@ -842,7 +850,8 @@ Ds2NightImport::Result BurstCollectorService::importDs2Nights() {
         data_publisher_->publishSession(latest);
         if (auto metrics = db_service_->getNightlyMetrics(device_id_, *latest.session_start)) {
             data_publisher_->publishHistoricalState(*metrics);
-            if (r.imported > 0 && llm_enabled_ && llm_client_) generateAndPublishSummary(*metrics, nullptr);
+            if (r.imported > 0 && llm_enabled_ && llm_client_)
+                generateAndPublishSummary(*metrics, nullptr, nightOf(*latest.session_start));
         }
         data_publisher_->publishSessionCompleted();
     }
@@ -1177,7 +1186,8 @@ void BurstCollectorService::publishOscarNight() {
         data_publisher_->publishSession(*latest);
         if (auto metrics = db_service_->getNightlyMetrics(device_id_, *latest->session_start)) {
             data_publisher_->publishHistoricalState(*metrics);
-            if (stored > 0 && llm_enabled_ && llm_client_) generateAndPublishSummary(*metrics, nullptr);
+            if (stored > 0 && llm_enabled_ && llm_client_)
+                generateAndPublishSummary(*metrics, nullptr, nightOf(*latest->session_start));
         }
         data_publisher_->publishSessionCompleted();
     }
@@ -1643,7 +1653,8 @@ bool BurstCollectorService::forceCompleteSession(const std::string& sleep_day) {
             data_publisher_->publishHistoricalState(metrics.value());
             if (llm_enabled_ && llm_client_) {
                 generateAndPublishSummary(metrics.value(),
-                                          strRecordForNight(session_start.value()));
+                                          strRecordForNight(session_start.value()),
+                                          nightOf(session_start.value()));
             }
         }
     }
@@ -1712,7 +1723,7 @@ bool BurstCollectorService::forceCompleteLastSession() {
             data_publisher_->publishHistoricalState(metrics.value());
             if (llm_enabled_ && llm_client_) {
                 const STRDailyRecord* str_rec = strRecordForNight(last_start.value());
-                generateAndPublishSummary(metrics.value(), str_rec);
+                generateAndPublishSummary(metrics.value(), str_rec, nightOf(last_start.value()));
             }
         }
     }
@@ -3081,7 +3092,8 @@ bool BurstCollectorService::publishNightOutcome(
     if (with_summary && llm_enabled_ && llm_client_) {
         // The record for THIS night's therapy day, not the newest the STR
         // holds, which is another day's whenever the night is not the last.
-        generateAndPublishSummary(metrics.value(), strRecordForNight(session_start));
+        generateAndPublishSummary(metrics.value(), strRecordForNight(session_start),
+                                  nightOf(session_start));
     }
     return true;
 }
@@ -3373,7 +3385,7 @@ bool BurstCollectorService::executeBurstCycle() {
                     data_publisher_->publishHistoricalState(*metrics);
                     if (llm_enabled_ && llm_client_) {
                         const STRDailyRecord* str_rec = strRecordForNight(*s.session_start);
-                        generateAndPublishSummary(*metrics, str_rec);
+                        generateAndPublishSummary(*metrics, str_rec, nightOf(*s.session_start));
                     }
                 }
             }
@@ -3486,7 +3498,7 @@ bool BurstCollectorService::executeBurstCycle() {
                     data_publisher_->publishHistoricalState(*metrics);
                     if (llm_enabled_ && llm_client_) {
                         const STRDailyRecord* str_rec = strRecordForNight(ss.session_start);
-                        generateAndPublishSummary(*metrics, str_rec);
+                        generateAndPublishSummary(*metrics, str_rec, nightOf(ss.session_start));
                     }
                 }
             }
@@ -5265,7 +5277,7 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
             data_publisher_->publishHistoricalState(*metrics);
             // A grown night is the same night again: no second summary.
             if (card_pending_is_new_ && llm_enabled_ && llm_client_)
-                generateAndPublishSummary(*metrics, nullptr);
+                generateAndPublishSummary(*metrics, nullptr, nightOf(*night->session_start));
         }
         data_publisher_->publishSessionCompleted();
     }
@@ -6406,7 +6418,8 @@ void BurstCollectorService::setupMqttSubscriptions() {
                 auto last_start = db_service_->getLastSessionStart(device_id_);
                 if (!last_start) return;
                 auto metrics = db_service_->getNightlyMetrics(device_id_, last_start.value());
-                if (metrics) generateAndPublishSummary(metrics.value());
+                if (metrics)
+                    generateAndPublishSummary(metrics.value(), nullptr, nightOf(last_start.value()));
             }, 1);
 
         for (auto [cmd, period] : std::vector<std::pair<std::string, SummaryPeriod>>{

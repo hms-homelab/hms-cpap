@@ -9,9 +9,14 @@
 
 #include "database/SQLiteDatabase.h"
 #include "services/BurstCollectorService.h"
+#include "services/DataPublisherService.h"
 #include "services/NightLanded.h"
 #include "services/SyncFolderState.h"
+#include "utils/AppConfig.h"
+#include "utils/MachineZone.h"
 #include "utils/NightQuiet.h"
+#include "../services/FakeGarminServer.h"
+#include "mqtt_client.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -199,4 +204,57 @@ TEST_F(NightQuietTest, ARemovedNightIsMarkedButNotAnnounced) {
     EXPECT_EQ(svc.announceQuietNightsForTest(now_), 0);
     EXPECT_TRUE(quietUnannouncedNights(*db_, "q_gone", now_).empty())
         << "it is not asked about on every burst after";
+}
+
+// A night's LLM summary is filed under that night, whenever its hour comes.
+// After a card read at 13:00 the hour ends in the afternoon, when "now - 12 h"
+// is today: the summary went to the next day's row, and the night kept the
+// summary written before the card's copy replaced its data.
+TEST_F(NightQuietTest, ANightsSummaryIsFiledUnderItsNightNotTheDayItIsWritten) {
+    garminfake::Server llm;
+    llm.route = [](const garminfake::Request&) {
+        garminfake::Response r;
+        r.body = R"({"response":"A quiet night."})";
+        return r;
+    };
+    const fs::path dir = fs::path(path_).replace_extension(".d");
+    fs::create_directories(dir / "DATALOG");
+    const std::vector<std::pair<const char*, std::string>> env = {
+        {"CPAP_DEVICE_ID", "q_sum"}, {"CPAP_SOURCE", "local"}, {"CPAP_LOCAL_DIR", dir.string()},
+        {"DB_TYPE", "sqlite"}, {"SQLITE_PATH", (dir / "init.db").string()},
+        {"MQTT_ENABLED", "false"}, {"LLM_ENABLED", "true"}, {"LLM_PROVIDER", "ollama"},
+        {"LLM_ENDPOINT", llm.base()}};
+    for (const auto& [k, v] : env) setEnv(k, v.c_str());
+    AppConfig cfg;
+    cfg.o2ring.enabled = false;
+    BurstCollectorService svc(300);
+    svc.initialize(&cfg);   // the only way to an LLM client: initLlm reads the environment
+    for (const auto& [k, v] : env) setEnv(k, nullptr);
+    svc.injectDependenciesForTest(db_, nullptr,
+        std::make_unique<DataPublisherService>(std::shared_ptr<hms::MqttClient>{}, db_));
+    svc.setSourceForTest("local");
+
+    const auto start = wall::point(*wall::parseText("2020-03-13 23:00:00"));
+    CPAPSession s;
+    s.device_id = "q_sum";
+    s.device_name = "AirSense 11";
+    s.session_start = start;
+    s.duration_seconds = 7 * 3600;
+    SessionMetrics m;
+    m.hypopneas = 7;
+    m.total_events = 7;
+    m.ahi = 1.0;
+    s.metrics = m;
+    ASSERT_TRUE(db_->saveSession(s));
+    ASSERT_TRUE(noteNightGrowth(*db_, "q_sum", "20200313", start, now_ - hours(2)));
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 1);
+    svc.injectDependenciesForTest(nullptr, nullptr, nullptr);
+
+    const auto rows = db_->executeQuery(
+        "SELECT range_start FROM cpap_summaries WHERE device_id = ? AND period = 'daily' "
+        "AND source = 'llm'", {"q_sum"});
+    ASSERT_EQ(rows.size(), 1u) << llm.requests().size() << " LLM request(s)";
+    EXPECT_EQ(rows[0]["range_start"].asString(), "2020-03-13")
+        << "filed under the day it was written, not its night";
+    fs::remove_all(dir);
 }

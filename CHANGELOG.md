@@ -5,6 +5,17 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **A night's summary is filed under that night, whenever it is written.**
+  A night's LLM summary was filed under "now minus 12 hours", which is the
+  night only the morning after. A card read in the afternoon (the night is
+  announced an hour after it last grew), a night marked done after noon, or a
+  regenerate over MQTT filed it under the next day: that day's row held the
+  wrong night, and the night kept its older summary. Every caller now names
+  the night of the session it summarizes.
+
 ## [8.0.0] - 2026-12-06
 
 ### Added
