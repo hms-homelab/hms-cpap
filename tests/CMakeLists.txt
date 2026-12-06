@@ -308,6 +308,7 @@ set(TEST_SOURCES
     web/test_ArchiveChart.cpp
     web/test_QueryService_oximetry.cpp
     web/test_QueryService_reads.cpp
+    web/test_NightComparison.cpp      # #176: today's nights beside the derived ones
     scripts/test_PiInstallRuntimeList.cpp
     sleepbridge/test_SleepBridgeWire.cpp
     sleepbridge/test_SleepBridgeStore.cpp

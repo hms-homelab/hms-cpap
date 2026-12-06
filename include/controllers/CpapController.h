@@ -34,6 +34,8 @@ public:
     ADD_METHOD_TO(CpapController::updateCheck,   "/api/update/check",       drogon::Post);
     ADD_METHOD_TO(CpapController::updateApply,   "/api/update/apply",       drogon::Post);
     ADD_METHOD_TO(CpapController::dailySummary,  "/api/daily-summary",      drogon::Get);
+    // #176: today's nights beside nights derived from the sessions' timestamps (read-only)
+    ADD_METHOD_TO(CpapController::nightComparison, "/api/nights/compare",   drogon::Get);
     ADD_METHOD_TO(CpapController::trend,         "/api/trends/{metric}",    drogon::Get);
     ADD_METHOD_TO(CpapController::summaries,     "/api/summaries",          drogon::Get);
     ADD_METHOD_TO(CpapController::sessionSignals, "/api/sessions/{date}/signals", drogon::Get);
@@ -129,6 +131,8 @@ public:
                        const std::string& date);
     void dailySummary(const drogon::HttpRequestPtr& req,
                       std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    void nightComparison(const drogon::HttpRequestPtr& req,
+                         std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     void trend(const drogon::HttpRequestPtr& req,
                std::function<void(const drogon::HttpResponsePtr&)>&& cb,
                const std::string& metric);

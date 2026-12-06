@@ -38,6 +38,15 @@ public:
     /// appears; the reverse would hide exactly the case worth seeing. Nights
     /// where ResMed has no data are marked rather than reported as zeroes.
     Json::Value getMyAirComparison(const std::string& start, const std::string& end);
+    /// #176: today's noon-to-noon nights beside nights derived from the
+    /// sessions' own timestamps (services/DerivedNights), for the sleep days
+    /// [start, end]. Read-only: nothing is regrouped or written. Each night
+    /// carries its sessions, hours, events and AHI (the daily summary's
+    /// formula); a derived night also says whether today's rule cuts it
+    /// (crosses_noon), whether another derived night shares its date, and
+    /// whether it is the same night as today's.
+    Json::Value getNightComparison(const std::string& start, const std::string& end,
+                                   double gap_hours = 4.0);
     Json::Value getTrend(const std::string& metric, int days);
     Json::Value getStatistics(const std::string& start, const std::string& end);
     Json::Value getSummaries(const std::string& period, int limit);
