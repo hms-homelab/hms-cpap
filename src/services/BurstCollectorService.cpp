@@ -4395,7 +4395,40 @@ bool BurstCollectorService::executeBurstCycle() {
                           << " force_completed and whole, skipping" << std::endl;
                 continue;
             }
-            if (all_unchanged && !has_new_files && archived) {
+            // Issue #191: the machine writes a night's CSL and EVE again after
+            // its checkpoint files stopped (the morning's block). They are no
+            // checkpoint files, so nothing above sees it, while the folder is
+            // done only once its copies carry the listed stamps (#164). A copy
+            // held under another stamp is fetched: a repair, the session stays
+            // as it is. Once per stamp.
+            bool sidecar_rewritten = false;
+            if (all_unchanged && !has_new_files && archived && !in_place) {
+                auto look = [&](const std::vector<std::string>& names) {
+                    for (const auto& name : names) {
+                        const std::time_t stamp = cardStampFor(session, name);
+                        if (stamp == 0 || fileDoneOnRecord(session.date_folder, name)) continue;
+                        const auto local = (std::filesystem::path(local_base_dir) /
+                                            session.date_folder / name).string();
+                        // The working copy, or the archive's when the working
+                        // folder is gone (the download then starts from none).
+                        const auto kept = (std::filesystem::path(permanent_archive) / "DATALOG" /
+                                           session.date_folder / name).string();
+                        std::time_t mtime = 0;
+                        long long size = 0;
+                        if (!fileStat(local.c_str(), mtime, size) &&
+                            (permanent_archive.empty() || !fileStat(kept.c_str(), mtime, size)))
+                            continue;
+                        if (size == 0 || mtime == stamp) continue;
+                        auto& tried = sidecar_refetched_at_[session.date_folder + "/" + name];
+                        if (tried == stamp) continue;
+                        tried = stamp;
+                        sidecar_rewritten = true;
+                    }
+                };
+                look(session.csl_files);
+                look(session.eve_files);
+            }
+            if (all_unchanged && !has_new_files && archived && !sidecar_rewritten) {
                 std::cout << "CPAP: Session " << session.session_prefix
                           << " stopped (all checkpoint files unchanged)" << std::endl;
 
