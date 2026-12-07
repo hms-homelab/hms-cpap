@@ -60,6 +60,10 @@ bool holdsPrismaCard(const std::string& dir);
 /// at least one day folder. No file is opened.
 bool holdsResventCard(const std::string& dir);
 
+/// [dir] holds a ResMed card: STR.edf beside a DATALOG folder at its root.
+/// No file is opened.
+bool holdsResmedCard(const std::string& dir);
+
 /// {"t":"sleepbridge","event":<event>,"sender":<sender>,"status":<status>}.
 /// Events: snapshot (on connect), hello (a bridge's own hello, never a
 /// probe), card (a card statement stored), closed, rebuilt (a rebuild wrote

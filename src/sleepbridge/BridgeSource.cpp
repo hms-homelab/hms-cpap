@@ -101,6 +101,12 @@ bool holdsResventCard(const std::string& dir) {
     return !ResventParser::listDays(dir).empty();
 }
 
+bool holdsResmedCard(const std::string& dir) {
+    std::error_code ec;
+    return !dir.empty() && fs::is_regular_file(fs::path(dir) / "STR.edf", ec) &&
+           fs::is_directory(fs::path(dir) / "DATALOG", ec);
+}
+
 bool holdsPhilipsCard(const std::string& dir) {
     // P-SERIES/<machine>/ with its identity file, any case, as the Philips
     // card reader finds one (PhilipsCardIngestion::findCardDir).
@@ -142,6 +148,7 @@ std::optional<BridgeSource> bridgeSource(const Json::Value& status, const std::s
         if (s.format.empty() && holdsPrismaCard(s.local_dir)) s.format = "lowenstein";
         // SDD-095 D8: a Resvent iBreeze's, by its THERAPY/RECORD tree.
         if (s.format.empty() && holdsResventCard(s.local_dir)) s.format = "resvent";
+        if (s.format.empty() && holdsResmedCard(s.local_dir)) s.format = "resmed";
         if (s.format.empty() && status["learned_card"].isObject())
             s.format = formatForBrand(status["learned_card"].get("brand", "").asString());
         s.format_known = !s.format.empty();
