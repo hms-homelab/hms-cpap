@@ -145,7 +145,7 @@ TEST(SleepBridgeDiagnostics, TheFileCarriesTheSeriesAndTheBatchesAsAddressesOnly
     log.note(dir, "state", state(5), now - 30);
 
     const fs::path applog = t.path / "app.log";
-    std::ofstream(applog) << "first line\nsecond line\n";
+    std::ofstream(applog, std::ios::binary) << "first line\nsecond line\n";
 
     DiagRequest rq;
     rq.sender      = kSender;
