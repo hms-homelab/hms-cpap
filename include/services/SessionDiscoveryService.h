@@ -93,6 +93,16 @@ public:
         const std::vector<EzShareFileEntry>& files,
         const std::string& date_folder);
 
+    /**
+     * The starts, by name, of the checkpoint files a session holds after its
+     * first one. A stored session starting at one of them is this session's
+     * own data under an earlier grouping (issue #188): the split between two
+     * stretches depends on the files' modification stamps, which read
+     * differently from a card and from a copy of it.
+     */
+    static std::vector<std::chrono::system_clock::time_point> laterCheckpointStarts(
+        const SessionFileSet& session);
+
     // discoverLocalSessions() lived here: a second copy of discoverNewSessions'
     // rules that read the filesystem directly. SDD-040 gave a local folder an
     // IDataSource (LocalDataSource) and pointed the one cycle at it, which left

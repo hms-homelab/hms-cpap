@@ -87,13 +87,15 @@ public:
 
     /// D5 for a Bluetooth stretch [start, end]: does a stored card session
     /// overlap it? True means the card has this stretch and the Bluetooth
-    /// copy is not stored (or no longer is).
+    /// copy is not stored (or no longer is). A card session with no length
+    /// holds nothing.
     static bool cardHolds(const std::chrono::system_clock::time_point& start,
                           const std::chrono::system_clock::time_point& end,
                           const std::vector<StoredSpan>& stored);
 
     /// D5 for a card session [start, end] just stored: the constructed rows it
-    /// replaces, i.e. every stored constructed span overlapping it.
+    /// replaces, i.e. every stored constructed span overlapping it. None when
+    /// the card session has no length (end at or before start).
     static std::vector<std::chrono::system_clock::time_point> constructedRowsReplacedBy(
         const std::chrono::system_clock::time_point& start,
         const std::chrono::system_clock::time_point& end,

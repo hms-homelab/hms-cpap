@@ -110,8 +110,9 @@ bool As11NightImport::overlaps(const std::chrono::system_clock::time_point& a_st
 bool As11NightImport::cardHolds(const std::chrono::system_clock::time_point& start,
                                 const std::chrono::system_clock::time_point& end,
                                 const std::vector<StoredSpan>& stored) {
+    // A card row with no length holds no stretch (issue #188).
     return std::any_of(stored.begin(), stored.end(), [&](const StoredSpan& s) {
-        return !s.constructed && overlaps(start, end, s.start, s.end);
+        return !s.constructed && s.end > s.start && overlaps(start, end, s.start, s.end);
     });
 }
 
@@ -120,6 +121,10 @@ std::vector<std::chrono::system_clock::time_point> As11NightImport::constructedR
     const std::chrono::system_clock::time_point& end,
     const std::vector<StoredSpan>& stored) {
     std::vector<std::chrono::system_clock::time_point> out;
+    // A card session with no length carries no stretch, so it replaces
+    // nothing (issue #188): a block the machine opened and closed at once, or
+    // a file with only its header yet.
+    if (end <= start) return out;
     for (const auto& s : stored)
         if (s.constructed && overlaps(start, end, s.start, s.end)) out.push_back(s.start);
     return out;

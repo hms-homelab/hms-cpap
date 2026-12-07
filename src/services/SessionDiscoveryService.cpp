@@ -92,6 +92,25 @@ static std::chrono::system_clock::time_point estimateCheckpointEnd(
     return end;
 }
 
+std::vector<std::chrono::system_clock::time_point>
+SessionDiscoveryService::laterCheckpointStarts(const SessionFileSet& session) {
+    std::vector<std::chrono::system_clock::time_point> out;
+    auto add = [&](const std::vector<std::string>& names) {
+        for (const auto& name : names) {
+            const std::string prefix = extractSessionPrefix(name);
+            if (prefix.empty()) continue;
+            const auto at = parseSessionTime(prefix);
+            if (at == std::chrono::system_clock::time_point{} || at == session.session_start) continue;
+            if (std::find(out.begin(), out.end(), at) == out.end()) out.push_back(at);
+        }
+    };
+    add(session.brp_files);
+    add(session.pld_files);
+    add(session.sad_files);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 std::vector<SessionFileSet>
 SessionDiscoveryService::groupSessionsInFolder(const std::string& date_folder) {
     return groupFiles(data_source_.listFiles(date_folder), date_folder);

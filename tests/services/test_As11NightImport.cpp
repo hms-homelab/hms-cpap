@@ -132,6 +132,25 @@ TEST(As11NightImportDecision, ACardSessionReplacesTheBluetoothRowsItOverlaps) {
     EXPECT_TRUE(As11NightImport::constructedRowsReplacedBy(at(30000), at(40000), stored).empty());
 }
 
+// Issue #188: a block the machine opened and closed at once, or a file with
+// only its header yet, carries no stretch.
+TEST(As11NightImportDecision, ACardSessionWithNoLengthReplacesAndHoldsNothing) {
+    using S = As11NightImport::StoredSpan;
+    const auto bt_start = at(43128), bt_end = at(43825);
+    std::vector<S> stored = {{bt_start, bt_end, true}};
+    EXPECT_TRUE(As11NightImport::constructedRowsReplacedBy(at(43500), at(43500), stored).empty())
+        << "inside the Bluetooth stretch, with no length";
+    EXPECT_TRUE(As11NightImport::constructedRowsReplacedBy(at(43500), at(43400), stored).empty())
+        << "an end before the start is no length either";
+    EXPECT_EQ(As11NightImport::constructedRowsReplacedBy(at(43500), at(43501), stored).size(), 1u)
+        << "one second is a stretch: a night still growing wins";
+
+    std::vector<S> empty_card_row = {{at(43500), at(43500), false}};
+    EXPECT_FALSE(As11NightImport::cardHolds(bt_start, bt_end, empty_card_row));
+    std::vector<S> short_card_row = {{at(43500), at(43501), false}};
+    EXPECT_TRUE(As11NightImport::cardHolds(bt_start, bt_end, short_card_row));
+}
+
 // ── the import ───────────────────────────────────────────────────────────
 
 TEST_F(ImportTest, ANightOnDiskBecomesASessionWithItsFilesAndMetrics) {
@@ -203,6 +222,27 @@ TEST_F(ImportTest, TheCardsCopyReplacesTheBluetoothRowItOverlaps) {
     EXPECT_EQ(after.imported, 0);
     EXPECT_EQ(after.card_wins, 1);
     EXPECT_FALSE(db_->sessionExists(kDevice, bt_start));
+}
+
+// Issue #188: a card session with no length deletes nothing, on the card's
+// path and on the importer's next pass.
+TEST_F(ImportTest, ACardSessionWithNoLengthLeavesTheBluetoothNight) {
+    streamNight();
+    const auto r = importer().run({});
+    ASSERT_EQ(r.saved.size(), 1u);
+    const auto bt_start = *r.saved[0].session_start;
+
+    const auto card_start = bt_start + seconds(10);
+    saveCardSession(card_start, 0);
+    EXPECT_EQ(As11NightImport::replaceConstructedFiles(*db_, kDevice, card_start, card_start), 0);
+    EXPECT_TRUE(db_->sessionExists(kDevice, bt_start)) << "the Bluetooth night stays";
+
+    // A new process reads the newest night again; the empty card row is not
+    // the card holding it.
+    auto imp = importer();
+    const auto after = imp.run({});
+    EXPECT_EQ(after.card_wins, 0);
+    EXPECT_TRUE(db_->sessionExists(kDevice, bt_start));
 }
 
 TEST_F(ImportTest, AStretchTheCardAlreadyHoldsIsNotImported) {

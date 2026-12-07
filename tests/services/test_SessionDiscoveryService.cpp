@@ -1109,3 +1109,21 @@ TEST_F(EventsByTheirTime, AnEventInAGapGoesToTheStretchBeforeIt) {
     EXPECT_EQ(eventCount(stretches[0]), 2u) << "the gap's event belongs to the stretch before it";
     EXPECT_EQ(eventCount(stretches[1]), 1u);
 }
+
+// Issue #188: the checkpoint files a session holds after its first, by the
+// time in their names.
+TEST(LaterCheckpointStarts, ASessionsLaterFilesAreNamedByTheirStarts) {
+    const auto two = SessionDiscoveryService::groupFiles(
+        {entry("20250301_220000_BRP.edf", 720), entry("20250301_220000_PLD.edf", 40),
+         entry("20250302_003000_BRP.edf", 720), entry("20250302_003000_PLD.edf", 40),
+         entry("20250301_220000_EVE.edf", 1)},
+        "20250301");
+    ASSERT_EQ(two.size(), 1u) << "thirty minutes after two hours of data: one session";
+    const auto later = SessionDiscoveryService::laterCheckpointStarts(two[0]);
+    ASSERT_EQ(later.size(), 1u) << "the BRP and PLD of one prefix are one start";
+    EXPECT_EQ(later[0] - two[0].session_start, std::chrono::minutes(150));
+
+    const auto one = SessionDiscoveryService::groupFiles({entry("20250301_220000_BRP.edf", 720)}, "20250301");
+    ASSERT_EQ(one.size(), 1u);
+    EXPECT_TRUE(SessionDiscoveryService::laterCheckpointStarts(one[0]).empty());
+}
