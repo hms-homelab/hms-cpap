@@ -5,6 +5,16 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Done closes a night at its data end, not at the moment it was pressed.**
+  Marking a night done by hand, from the web page or over MQTT, stamped the
+  clock as its `session_end`, so a night marked done in the morning ended at
+  that moment. It now closes on the stored span (start + duration), as a
+  settled night already does; a session with no stored duration still closes
+  on the clock.
+
 ## [8.0.0] - 2026-12-06
 
 ### Added
