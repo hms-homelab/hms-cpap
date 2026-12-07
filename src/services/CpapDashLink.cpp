@@ -8,6 +8,7 @@
 #include <trantor/net/EventLoopThread.h>
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <future>
@@ -58,6 +59,22 @@ size_t keepBody(char* p, size_t size, size_t n, void* user) {
     return size * n;
 }
 
+// One loop for every link, for the life of the process, never ended. Ending a
+// trantor loop from another thread closes its wake-up descriptor and then
+// writes 8 bytes to that number once more (its timer queue's destructor), and
+// leaves its timer descriptor open (trantor 1.5.29, Linux). A loop per
+// connection did both at every failed or dropped connection: the 8 bytes land
+// in whatever file another thread opened in between, as a Bluetooth night's
+// stream file, and one descriptor stayed open each time.
+trantor::EventLoop* linkLoop() {
+    static trantor::EventLoopThread* const thread = [] {
+        auto* t = new trantor::EventLoopThread("cpapdash-link");
+        t->run();
+        return t;
+    }();
+    return thread->getLoop();
+}
+
 class DrogonLink final : public CpapDashLink {
 public:
     explicit DrogonLink(CpapDashEndpoint ep) : ep_(std::move(ep)), inbox_(std::make_shared<Inbox>()) {}
@@ -67,11 +84,12 @@ public:
                     const std::string& user_agent, std::chrono::milliseconds timeout) override {
         Connect out;
         close();
-        loop_ = std::make_unique<trantor::EventLoopThread>("cpapdash-link");
-        loop_->run();
         const std::string base = std::string(ep_.tls ? "wss://" : "ws://") + ep_.host + ":" +
                                  std::to_string(ep_.port);
-        client_ = drogon::WebSocketClient::newWebSocketClient(base, loop_->getLoop());
+        client_ = drogon::WebSocketClient::newWebSocketClient(base, linkLoop());
+        // False once this socket is closed: the loop outlives it, so what
+        // still arrives for it then is dropped.
+        live_ = std::make_shared<std::atomic<bool>>(true);
 
         auto req = drogon::HttpRequest::newHttpRequest();
         req->setPath(ep_.path);
@@ -81,8 +99,10 @@ public:
         for (const auto& [k, v] : ep_.headers) req->addHeader(k, v);
 
         auto inbox = inbox_;
-        client_->setMessageHandler([inbox](std::string&& msg, const drogon::WebSocketClientPtr&,
-                                           const drogon::WebSocketMessageType& type) {
+        auto live  = live_;
+        client_->setMessageHandler([inbox, live](std::string&& msg, const drogon::WebSocketClientPtr&,
+                                                 const drogon::WebSocketMessageType& type) {
+            if (!live->load()) return;
             if (type == drogon::WebSocketMessageType::Text) {
                 Frame f;
                 f.kind = Frame::Kind::Text;
@@ -111,7 +131,12 @@ public:
                 inbox->push(std::move(f));
             }
         });
-        client_->setConnectionClosedHandler([inbox](const drogon::WebSocketClientPtr&) {
+        // Drogon tries a lost or failed connection again by itself a second
+        // later unless its client is stopped by then. The uploader decides
+        // when to try again, so the client is stopped where it ends.
+        client_->setConnectionClosedHandler([inbox, live](const drogon::WebSocketClientPtr& c) {
+            c->stop();
+            if (!live->load()) return;
             Frame f;
             f.kind = Frame::Kind::Closed;
             inbox->push(std::move(f));
@@ -120,7 +145,8 @@ public:
         auto done = std::make_shared<std::promise<drogon::ReqResult>>();
         auto fut  = done->get_future();
         client_->connectToServer(req, [done](drogon::ReqResult r, const drogon::HttpResponsePtr&,
-                                             const drogon::WebSocketClientPtr&) {
+                                             const drogon::WebSocketClientPtr& c) {
+            if (r != drogon::ReqResult::Ok) c->stop();
             try {
                 done->set_value(r);
             } catch (...) {
@@ -180,12 +206,13 @@ public:
     }
 
     void close() override {
-        if (loop_) {
-            // The client is stopped and dropped on its own loop, then the
-            // loop is ended and joined.
+        if (live_) live_->store(false);
+        live_.reset();
+        if (client_) {
+            // The client is stopped and dropped on the loop.
             auto stopped = std::make_shared<std::promise<void>>();
             auto f       = stopped->get_future();
-            loop_->getLoop()->queueInLoop([c = std::move(client_), stopped]() mutable {
+            linkLoop()->queueInLoop([c = std::move(client_), stopped]() mutable {
                 if (c) {
                     if (auto conn = c->getConnection(); conn && conn->connected()) conn->shutdown();
                     c->stop();
@@ -194,7 +221,6 @@ public:
                 stopped->set_value();
             });
             f.wait_for(std::chrono::seconds(3));
-            loop_.reset();
         }
         client_.reset();
         // Frames of a socket now closed must not reach the next one.
@@ -244,7 +270,7 @@ private:
 
     CpapDashEndpoint                          ep_;
     std::shared_ptr<Inbox>                    inbox_;
-    std::unique_ptr<trantor::EventLoopThread> loop_;
+    std::shared_ptr<std::atomic<bool>>        live_;
     drogon::WebSocketClientPtr                client_;
 };
 

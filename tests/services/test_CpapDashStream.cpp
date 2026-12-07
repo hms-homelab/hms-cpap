@@ -1153,6 +1153,40 @@ TEST_F(StreamTest, TheBluetoothWriterFeedsTheUploaderAsItWrites) {
     EXPECT_EQ(landed.substr(h), last.substr(h));
 }
 
+#ifndef _WIN32
+// A connection that fails leaves no descriptor open behind it. A loop made and
+// ended per connection left one each time on Linux, and wrote 8 bytes to a
+// descriptor number it had already closed: into a night's stream file when
+// another thread had just opened it, which is how the night of
+// CpapDashUnreachableLeavesCollectionUnchanged lost all but 2 s of its BRP.
+TEST(CpapDashLinkTest, AFailedConnectionLeavesNoDescriptorOpen) {
+    uint16_t dead = 0;
+    {
+        cdfake::FakeCpapDashServer gone;
+        dead = gone.port();
+    }
+    CpapDashEndpoint ep;
+    ep.tls = false;
+    ep.host = "127.0.0.1";
+    ep.port = dead;
+    auto open = [] {
+        int n = 0;
+        for (const auto& e : fs::directory_iterator("/dev/fd")) { (void)e; ++n; }
+        return n;
+    };
+    auto link = makeCpapDashLink(ep);
+    ASSERT_TRUE(link);
+    auto fail = [&] {
+        EXPECT_FALSE(link->connect("t", "i", "hms-cpap-test", std::chrono::milliseconds(3000)).ok);
+        link->close();
+    };
+    fail();   // the loop every link shares starts here, once
+    const int before = open();
+    for (int i = 0; i < 20; ++i) fail();
+    EXPECT_EQ(open(), before);
+}
+#endif
+
 // ── SDD-079: each file says its source, and oximetry goes too ───────────────
 
 namespace {
