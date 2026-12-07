@@ -5,6 +5,32 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.1.1] - 2026-12-07
+
+### Fixed
+- **A night's EVE rewritten after its session stopped is fetched, and the
+  night settles (#191).** Since 7.7.0 a folder is done only when each copy
+  carries the stamp the card lists, but a stopped session was looked at by
+  its BRP, PLD and oximetry files alone. An EVE or CSL the machine wrote again
+  afterwards (the morning's block) was never fetched: its events never
+  arrived and the night was found again on every burst. Such a file is now
+  downloaded once per stamp, as a repair, so the night stays closed. A folder
+  already stuck settles after the update.
+- **A card session with no length no longer deletes a Bluetooth night
+  (#188).** An AirSense 11 card session whose end is at its start (a block
+  the machine opened and closed at once, or a file with only its header yet)
+  replaced every Bluetooth session it touched, and its row then made the
+  importer drop that stretch. It now replaces nothing. One second of data
+  still wins: a night that is growing is the card's.
+- **A stretch regrouped into another session is stored once (#188).** Where
+  two stretches of a night split depends on the files' modification stamps.
+  When a later pass grouped two stretches as one session, the second kept
+  its own row and was stored twice. That row is now removed when the session
+  holding its files is saved.
+
+### Changed
+- The arm64 half of the Docker image is built on an ARM runner, not emulated.
+
 ## [8.1.0] - 2026-12-06
 
 ### Added
