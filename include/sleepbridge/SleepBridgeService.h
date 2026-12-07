@@ -180,7 +180,9 @@ public:
         /// step waits for happened to `sender`: "hello" (its own hello, never
         /// a probe), "card" (a card statement stored: the machine mounted
         /// the card), "closed" (its session ended), "rebuilt" (a rebuild
-        /// wrote files or recognised the machine). The setup watch socket.
+        /// wrote files or recognised the machine), "quiet" (its open night
+        /// went night_quiet_s without a write: no longer recording, found at
+        /// the next tick). The setup watch socket.
         std::function<void(const std::string& event, const std::string& sender)> on_event;
         /// For the diagnostics file (sleepbridge/Diagnostics.h): this
         /// hms-cpap's version, and where its own log is kept ("" when it
@@ -333,6 +335,7 @@ private:
     struct Bridge {
         std::string machine;        // X-Coyote-Machine, the bridge's own label
         std::string card_machine;   // the rebuild's: "resmed", "luna", "" unknown
+        bool        night_said_open{false};   // a write since the last "quiet" event
         std::string chip_id;
         int         sessions{0};
         uint64_t    live{0};        // the connection of its latest session
@@ -364,6 +367,7 @@ private:
 
     devices::Recording recordingLocked(const std::string& sender) const;   // mu_ held
     void loop();
+    void sayQuietNights();   // "quiet" for each night that stopped being written
     void wake(const std::string& sender);
     void startSession(const std::string& sender, uint64_t conn);
     /// Sends every queued command of `sender` on its live session.

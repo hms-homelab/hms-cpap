@@ -2379,6 +2379,9 @@ int main(int argc, char** argv) {
                     // SDD-073: the setup steps' waits, pushed as they happen.
                     sb.on_event = [](const std::string& event, const std::string& sender) {
                         hms_cpap::SetupWatch::bridgeEvent(event, sender);
+                        // A night gone quiet changes nothing else: an open
+                        // Devices page drops its Recording badge on this.
+                        if (event == "quiet") hms_cpap::liveChanged("device");
                     };
 
                     // The live night. Each rebuild that wrote card files wakes

@@ -254,15 +254,12 @@ void SleepBridgeService::loop() {
     const auto tick  = std::chrono::milliseconds(static_cast<int64_t>(opt_.tick_s * 1000));
     std::unique_lock<std::mutex> lk(q_mu_);
     while (!stop_) {
-        if (opt_.on_tick) {
-            if (!q_cv_.wait_for(lk, tick, [&] { return stop_ || !dirty_.empty(); })) {
-                lk.unlock();
-                opt_.on_tick();
-                lk.lock();
-                continue;
-            }
-        } else {
-            q_cv_.wait(lk, [&] { return stop_ || !dirty_.empty(); });
+        if (!q_cv_.wait_for(lk, tick, [&] { return stop_ || !dirty_.empty(); })) {
+            lk.unlock();
+            sayQuietNights();
+            if (opt_.on_tick) opt_.on_tick();
+            lk.lock();
+            continue;
         }
         if (stop_) break;
         // Quiet first: every new batch moves the rebuild on by `quiet`, but
@@ -283,6 +280,22 @@ void SleepBridgeService::loop() {
         for (const auto& s : todo) rebuildNow(s);
         lk.lock();
     }
+}
+
+// A night that stopped being written changes nothing else here: no batch, no
+// rebuild, no session. So it is said, once, for a page showing "Recording".
+void SleepBridgeService::sayQuietNights() {
+    std::vector<std::string> quiet;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        for (auto& [sender, b] : bridges_) {
+            if (!b.night_said_open || monoNow() - b.last_batch_mono < opt_.night_quiet_s) continue;
+            b.night_said_open = false;
+            quiet.push_back(sender);
+        }
+    }
+    if (opt_.on_event)
+        for (const auto& s : quiet) opt_.on_event("quiet", s);
 }
 
 StepReport SleepBridgeService::rebuildNow(const std::string& sender) {
@@ -586,6 +599,7 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
         if (fx.banked) {
             b.last_batch      = b.last_heard;
             b.last_batch_mono = monoNow();
+            b.night_said_open = true;
         }
 
         if (b.update && !b.update->job.ended()) b.update->job.last_heard = b.last_heard;
@@ -1346,6 +1360,11 @@ Json::Value SleepBridgeService::status() const {
         // it as: a Luna's root is read as "bmc", a ResMed's as "resmed".
         v["card_machine"] = b.card_machine;
         v["card_format"]  = formatForMachine(b.card_machine);
+        // The card learned on a computer names its brand: the format the
+        // source already reads the folder as (bridgeSource), so said here too.
+        const Json::Value held = readBridgeLearned(store_.batchesDir(sender));
+        if (v["card_format"].asString().empty() && held.isObject())
+            v["card_format"] = formatForBrand(held.get("brand", "").asString());
         // SDD-080 D1: a DreamStation 2's rebuilt card is a Philips card.
         if (v["card_format"].asString().empty() && holdsPhilipsCard(v["card_root"].asString()))
             v["card_format"] = "philips";
@@ -1358,13 +1377,16 @@ Json::Value SleepBridgeService::status() const {
         // SDD-095 D8: a Resvent iBreeze's, by its THERAPY/RECORD tree.
         if (v["card_format"].asString().empty() && holdsResventCard(v["card_root"].asString()))
             v["card_format"] = "resvent";
+        // A ResMed's, by its STR.edf beside its DATALOG: the rebuild names no
+        // machine, and a card read from before brands were kept names none.
+        if (v["card_format"].asString().empty() && holdsResmedCard(v["card_root"].asString()))
+            v["card_format"] = "resmed";
         // SDD-073: when this run heard the bridge's own hello and its card
         // statement last (epoch s, 0 for not yet), which the setup steps read.
         v["session_started_at"] = static_cast<Json::Int64>(b.session_started_at);
         v["card_stated_at"]     = static_cast<Json::Int64>(b.card_stated_at);
         if (b.stepped) v["rebuild"] = stepJson(b.last_step);
         // SDD-061 D8: the card learned on a computer, and whether it latched.
-        const Json::Value held = readBridgeLearned(store_.batchesDir(sender));
         if (held.isObject()) {
             LearnedUse use = b.learned;
             if (use.state.empty()) use.summary = held;

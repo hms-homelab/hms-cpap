@@ -6,6 +6,7 @@
 #include "SleepBridgeTestUtil.h"
 
 #include "clients/LocalDataSource.h"
+#include "sleepbridge/BridgeSource.h"
 #include "sleepbridge/Conversation.h"
 #include "sleepbridge/RebuildWorker.h"
 #include "sleepbridge/SleepBridgeService.h"
@@ -456,6 +457,66 @@ TEST(SleepBridgeRebuild, TheMachineIsTheRebuildsToSayNotAssumed) {
     EXPECT_EQ(b["rebuild"]["geometry"]["confirmed_by"].asString(), "test");
     EXPECT_TRUE(fs::exists(t.path / kSender / "LUNA/20261030/session.dat"));
     EXPECT_TRUE(fs::exists(t.path / kSender / "settings.dat"));
+}
+
+// The rebuild names no machine for a ResMed card, and a card read from before
+// brands were kept names none: the folder's own files say it (ticket 210, a
+// Devices page saying "Card format: not known yet" over a working ResMed card).
+TEST(SleepBridgeRebuild, AResmedCardIsKnownByItsFiles) {
+    TempDir t;
+    auto log     = std::make_shared<FakeLog>();
+    log->machine = "";   // as the rebuild that ships: it names no machine
+    SleepBridgeService svc({t.path.string(), kDefaultPort, 0.01},
+                           fakeFactory(log, {"STR.edf", "DATALOG/20261030/20261030_220000_BRP.edf"}));
+    auto c = svc.open({kSender, "", ""});
+    svc.apply(kSender, c->onBinary(frame(0, run(0, 1, 100))));
+    svc.apply(kSender, c->onBinary(frame(1, cardStatement(kCard))));
+    svc.apply(kSender, c->onBinary(frame(2, run(1, 1, 101))));
+    svc.rebuildNow(kSender);
+    ASSERT_TRUE(fs::exists(t.path / kSender / "STR.edf"));
+    const auto b = svc.status()["bridges"][0];
+    EXPECT_EQ(b["card_machine"].asString(), "");
+    EXPECT_EQ(b["card_format"].asString(), "resmed");
+    const auto src = bridgeSource(svc.status(), kSender, nullptr);
+    ASSERT_TRUE(src);
+    EXPECT_EQ(src->format, "resmed");
+    EXPECT_TRUE(src->format_known);
+
+    EXPECT_FALSE(holdsResmedCard(""));
+    EXPECT_FALSE(holdsResmedCard((t.path / kSender / "DATALOG").string()));
+}
+
+// A night that stops being written changes nothing else, so it is said: an
+// open Devices page showed "Recording" until something else happened
+// (ticket 210, 26 minutes after the last write).
+TEST(SleepBridgeRebuild, ANightGoneQuietIsSaidOnce) {
+    TempDir t;
+    std::mutex               mu;
+    std::vector<std::string> events;
+    SleepBridgeService::Options opt;
+    opt.root          = t.path.string();
+    opt.quiet_s       = 0.01;
+    opt.tick_s        = 0.05;
+    opt.night_quiet_s = 0.2;
+    opt.on_event      = [&](const std::string& e, const std::string& s) {
+        std::lock_guard<std::mutex> lk(mu);
+        if (e == "quiet") events.push_back(s);
+    };
+    SleepBridgeService svc(opt, fakeFactory(std::make_shared<FakeLog>()));
+    svc.start();
+    auto c = svc.open({kSender, "", ""});
+    svc.apply(kSender, c->onBinary(frame(0, cardStatement(kCard))));
+    svc.apply(kSender, c->onBinary(frame(1, run(0, 1, 100))));
+    EXPECT_EQ(svc.recording(kSender).state, "yes");
+    const auto by = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    auto said = [&] { std::lock_guard<std::mutex> lk(mu); return events.size(); };
+    while (said() == 0 && std::chrono::steady_clock::now() < by)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));   // more ticks: said once
+    svc.stop();
+    ASSERT_EQ(said(), 1u);
+    EXPECT_EQ(events[0], kSender);
+    EXPECT_NE(svc.recording(kSender).state, "yes");
 }
 
 TEST(SleepBridgeRebuild, TheServiceRebuildsAfterTheStreamGoesQuiet) {
