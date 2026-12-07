@@ -5014,6 +5014,95 @@ TEST_F(BurstOrchestrationTest, Issue164_AFileWrittenInsideTheSameKbIsFetchedAgai
         << "nothing fetched again once the stamps match";
 }
 
+// ── Issue #191: only the EVE is rewritten, after the session stopped ────────
+//
+// The machine writes the morning's EVE again once the night's session has
+// stopped. No checkpoint file changed, so the session was skipped as stopped
+// and its EVE never fetched, while the folder waited for a copy carrying the
+// listed stamp and never settled.
+class Issue191Test : public BurstOrchestrationTest {
+protected:
+    void rewriteTheEve(bool working_folder_gone);
+};
+
+void Issue191Test::rewriteTheEve(bool working_folder_gone) {
+    namespace fs = std::filesystem;
+    const std::string eve = "20261012_215900_EVE.edf";
+    auto edfOf = [](size_t n, char fill) {
+        std::string s = "0       ";
+        s.resize(n, fill);
+        return s;
+    };
+    long long now = kSdd054T0;
+    auto svc = makeService([&](FakeDataSource& ds) {
+        ds.date_folders = {"20261012", "20261013"};
+        ds.folder_files["20261012"] = {mkStampedEntry("20261012_220000_BRP.edf", 1, 2026, 10, 13, 6, 0, 0),
+                                       mkStampedEntry("20261012_220000_PLD.edf", 1, 2026, 10, 13, 6, 0, 0),
+                                       mkStampedEntry(eve, 0, 2026, 10, 13, 6, 0, 0)};
+        ds.folder_files["20261013"] = {mkStampedEntry("20261013_220000_BRP.edf", 1, 2026, 10, 14, 22, 50, 0),
+                                       mkStampedEntry("20261013_220000_PLD.edf", 1, 2026, 10, 14, 22, 50, 0)};
+        ds.bytes["20261012_220000_BRP.edf"] = edfOf(1100, 'b');
+        ds.bytes["20261012_220000_PLD.edf"] = edfOf(1100, 'p');
+        ds.bytes[eve] = edfOf(808, 'e');
+    });
+    onSdd054Clock(*svc, now);
+    // New on the first burst, stored with its checkpoint sizes from then on.
+    bool stored = false;
+    EXPECT_CALL(*db_raw, getLastSessionStart(_)).WillRepeatedly(Return(std::nullopt));
+    EXPECT_CALL(*db_raw, isForceCompleted(_, _)).WillRepeatedly(Return(false));
+    EXPECT_CALL(*db_raw, sessionExists(_, _)).WillRepeatedly(testing::Invoke([&](auto&&...) { return stored; }));
+    EXPECT_CALL(*db_raw, getCheckpointFileSizes(_, _))
+        .WillRepeatedly(testing::Invoke([&](const std::string&, const auto& start) {
+            std::map<std::string, int> sizes;
+            if (!stored) return sizes;
+            const std::time_t t = std::chrono::system_clock::to_time_t(start);
+            std::tm tm{};
+            gmtime_r(&t, &tm);
+            char day[16];
+            std::strftime(day, sizeof day, "%Y%m%d", &tm);
+            sizes[std::string(day) + "_220000_BRP.edf"] = 1;
+            sizes[std::string(day) + "_220000_PLD.edf"] = 1;
+            return sizes;
+        }));
+
+    svc->runBurstCycleForTest();                       // fetched
+    stored = true;
+    for (long long m : {1, 6}) {                       // stopped
+        now = kSdd054T0 + m * kSdd054Min;
+        svc->runBurstCycleForTest();
+    }
+    const auto arc = archive_dir / "DATALOG" / "20261012";
+    ASSERT_EQ(fs::file_size(arc / eve), 808u);
+
+    // The machine writes the EVE again, and nothing else.
+    if (working_folder_gone) {
+        std::error_code ec;
+        fs::remove_all(temp_dir / "20261012", ec);
+    }
+    src_raw->bytes[eve] = edfOf(968, 'e');
+    for (auto& e : src_raw->folder_files["20261012"])
+        if (e.name == eve) e.minute = 16;
+    for (long long m : {20, 36, 66, 70, 75, 80}) {
+        now = kSdd054T0 + m * kSdd054Min;
+        svc->runBurstCycleForTest();
+    }
+
+    EXPECT_EQ(fs::file_size(arc / eve), 968u) << "the EVE as the machine last wrote it";
+    const auto& st = svc->storedListingsForTest().at("20261012");
+    EXPECT_EQ(st.done_files.size(), 3u) << "the folder settles";
+    const size_t fetched = src_raw->downloaded_files.size() + src_raw->ranged_files.size();
+    now += kSdd054Min;
+    svc->runBurstCycleForTest();
+    EXPECT_EQ(src_raw->downloaded_files.size() + src_raw->ranged_files.size(), fetched)
+        << "nothing fetched again once the stamps match";
+}
+
+TEST_F(Issue191Test, AnEveRewrittenAfterTheSessionStoppedIsFetched) { rewriteTheEve(false); }
+
+// With the working folder gone, the archive's copy is the one held under the
+// older stamp.
+TEST_F(Issue191Test, AndWhenOnlyTheArchiveHoldsTheOlderCopy) { rewriteTheEve(true); }
+
 // A held copy that may already be the card's whole file is asked from one byte
 // back, never at its end (a range at or past the end can wedge an ez Share).
 TEST_F(BurstOrchestrationTest, Issue164_AKbOnlyCopyIsResumedOneByteBackNotAtItsEnd) {

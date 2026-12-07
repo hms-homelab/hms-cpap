@@ -1185,6 +1185,10 @@ private:
     /// files parked for an hour after three, keyed "folder/name".
     std::map<std::string, int> file_failures_;
     std::map<std::string, long long> file_parked_until_;
+    /// Issue #191: the card stamp a stopped session's CSL or EVE was last
+    /// fetched again for, by "<folder>/<name>". One fetch per stamp, so a copy
+    /// that cannot be given the card's stamp does not keep its session open.
+    std::map<std::string, std::time_t> sidecar_refetched_at_;
     /// D9: every folder listing taken, as stored in cpap_folder_listing.
     std::map<std::string, StoredListing> stored_listings_;
     bool stored_listings_loaded_ = false;
