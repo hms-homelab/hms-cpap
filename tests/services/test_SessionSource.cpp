@@ -529,6 +529,73 @@ TEST_P(SessionSourceTest, TheMigrationFillsTheSourceFromThePath) {
     for (const auto& f : files) EXPECT_EQ(f.source, kSourceCard) << f.rel_path;
 }
 
+// Issue #188: where two stretches split depends on the files' modification
+// stamps. When a stamp reads differently on a later pass and the two stretches
+// group as one session, the second stretch's own row goes: its data is in the
+// session just saved, and the night is stored once.
+TEST_P(SessionSourceTest, AStretchRegroupedIntoAnotherSessionIsStoredOnce) {
+    // 01:00 on the machine's clock (UTC-5), at least three hours ago.
+    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               system_clock::now().time_since_epoch()).count();
+    const int64_t day = 24LL * 3600 * 1000, off = 5LL * 3600 * 1000;
+    int64_t local = ((now_ms - off) / day) * day + 3600 * 1000;
+    if (local > now_ms - off - 3LL * 3600 * 1000) local -= day;
+    const int64_t t0 = local + off;
+    stream(t0);                              // stretch A, two minutes
+    stream(t0 + 90LL * 60 * 1000);           // stretch B, ninety minutes later
+    std::vector<std::string> nights;
+    for (const auto& e : fs::directory_iterator(dir_ / "as11" / kSerial / "DATALOG"))
+        nights.push_back(e.path().filename().string());
+    ASSERT_EQ(nights.size(), 1u) << "both stretches are one night's folder";
+    copyToCard(nights[0]);
+
+    // Each file's stamp reads [after] seconds past the time in its name.
+    const fs::path folder = card_ / "DATALOG" / nights[0];
+    auto stamp = [&](const std::string& prefix_filter, int after) {
+        for (const auto& e : fs::directory_iterator(folder)) {
+            const std::string name = e.path().filename().string();
+            if (!prefix_filter.empty() && name.rfind(prefix_filter, 0) != 0) continue;
+            std::tm tm{};
+            std::istringstream in(name.substr(0, 15));
+            in >> std::get_time(&tm, "%Y%m%d_%H%M%S");
+            tm.tm_isdst = -1;
+            const std::time_t t = std::mktime(&tm) + after;
+            const auto sys = system_clock::from_time_t(t);
+            fs::last_write_time(e.path(), fs::file_time_type::clock::now() +
+                                              (sys - system_clock::now()));
+        }
+    };
+    std::vector<std::string> names;
+    for (const auto& e : fs::directory_iterator(folder)) names.push_back(e.path().filename().string());
+    std::sort(names.begin(), names.end());
+    const std::string first_prefix = names.front().substr(0, 15);
+
+    stamp("", 120);                          // each file closed when its stretch ended
+    {
+        auto svc = collector();
+        svc->runBurstCycleForTest();
+    }
+    const auto first = rows();
+    ASSERT_EQ(first.size(), 2u) << "ninety minutes apart: two sessions (" << engineName(GetParam()) << ")";
+
+    stamp(first_prefix, 3600);               // stretch A's stamp now reads an hour past its start
+    {
+        auto svc = collector();
+        svc->runBurstCycleForTest();
+    }
+    const auto second = rows();
+    ASSERT_EQ(second.size(), 1u) << "the second stretch is stored twice";
+    EXPECT_EQ(second[0].start, first[0].start);
+    EXPECT_FALSE(db_->sessionExists(device_, first[1].start));
+
+    // The same listing again changes nothing.
+    {
+        auto svc = collector();
+        svc->runBurstCycleForTest();
+    }
+    EXPECT_EQ(rows().size(), 1u);
+}
+
 INSTANTIATE_TEST_SUITE_P(Engines, SessionSourceTest,
                          ::testing::Values(Engine::SQLite, Engine::MySQL, Engine::Postgres),
                          [](const ::testing::TestParamInfo<Engine>& i) { return engineName(i.param); });

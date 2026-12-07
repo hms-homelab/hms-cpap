@@ -5432,8 +5432,19 @@ bool BurstCollectorService::parseAndStoreSession(
     // built from a Bluetooth stream of the same therapy (overlapping in time;
     // the machine may cut its card files where the stream had one) is
     // replaced by this row. The collector and a local folder both save here.
-    const int replaced = As11NightImport::replaceConstructedFiles(
+    int replaced = As11NightImport::replaceConstructedFiles(
         *db_service_, device_id_, session_start, dataEndOf(*parsed).value_or(session_start));
+
+    // Issue #188: a row starting at one of this session's later checkpoint
+    // files is the same data, stored when the folder grouped as two stretches.
+    // This session holds those files now, so that row goes.
+    for (const auto& at : SessionDiscoveryService::laterCheckpointStarts(session)) {
+        if (!db_service_->sessionExists(device_id_, at)) continue;
+        if (!As11NightImport::deleteSessionAt(*db_service_, device_id_, at)) continue;
+        ++replaced;
+        std::cout << "CPAP: " << session.session_prefix
+                  << " now holds a stretch stored as a session of its own: that row is removed" << std::endl;
+    }
 
     // SDD-026: the night's row in cpap_daily_summary is ours wherever the
     // night has sessions, so every save re-derives it. Per session, so the
