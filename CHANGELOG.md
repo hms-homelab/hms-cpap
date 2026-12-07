@@ -5,7 +5,21 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [8.1.0] - 2026-12-06
+
+### Added
+- **A Sleep Bridge's diagnostics, as one file (#180).** A bridge states its
+  own counters with its hello and every 30 s: what its capture lost and why,
+  the blocks it decoded per write command, its uplink, its uptime. hms-cpap
+  held only the latest. It now keeps each one as a line, with every
+  disconnect and every rebuild that wrote files, for 7 days, with nothing to
+  switch on. "Download diagnostics" under the bridge's logs on the Devices
+  page (`GET /api/sleepbridge/<bridge>/diagnostics`) hands them over as a zip,
+  with every stored batch as the sector addresses it carried and when it
+  arrived, the receiver's own notes and the end of the hms-cpap log. The file
+  carries no therapy data: counters, addresses, the card's id and file names.
+  `?sectors=1` adds the batches themselves, which are the therapy data
+  (docs/SLEEP_BRIDGE_LOCAL_STREAM.md, "Diagnostics").
 
 ### Fixed
 - **Done closes a night at its data end, not at the moment it was pressed.**
@@ -13,7 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clock as its `session_end`, so a night marked done in the morning ended at
   that moment. It now closes on the stored span (start + duration), as a
   settled night already does; a session with no stored duration still closes
-  on the clock.
+  on the clock. (#185, thanks @ytwytw)
+- **AirSense 11 Bluetooth: an oximetry segment is never left without its
+  file.** The writer removed a segment's older `_SAD.edf` before writing its
+  `_SA2.edf` replacement, so a write that failed lost the SpO2 and pulse data.
+  The old file now goes only once the new one is written. (#186, thanks
+  @ytwytw)
+- **A night's summary is filed under that night, whenever it is written.**
+  A night's LLM summary was filed under "now minus 12 hours", which is the
+  night only the morning after. A card read in the afternoon (the night is
+  announced an hour after it last grew), a night marked done after noon, or a
+  regenerate over MQTT filed it under the next day: that day's row held the
+  wrong night, and the night kept its older summary. Every caller now names
+  the night of the session it summarizes. (#187, thanks @ytwytw)
 
 ## [8.0.0] - 2026-12-06
 
