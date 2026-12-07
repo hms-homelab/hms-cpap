@@ -5,6 +5,28 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.1.2] - 2026-12-07
+
+### Fixed
+- **A failed or dropped CpapDash connection no longer leaves a descriptor
+  open, or writes into another file (Linux).** The CpapDash uploader and the
+  OSCAR helper made an event loop for each connection and ended it
+  afterwards. On Linux, ending one left a descriptor open and wrote 8 bytes
+  to a descriptor number it had just closed. With CpapDash unreachable for
+  long enough the process could run out of open files, and the 8 bytes could
+  land in a file opened in the same instant: seen once in a Bluetooth
+  night's stream file, where the night then kept only its first seconds.
+  One loop now serves every connection for the life of the process.
+  macOS and Windows were not affected.
+- **Sleep Bridge: Devices no longer says "Card format: not known yet" over a
+  working ResMed card.** The nights were read as ResMed all along; the line
+  did not look at the learned card's brand or at the folder's own files, as
+  the card source does. It now does both.
+- **Sleep Bridge: the Recording badge goes when the machine stops.** An open
+  Devices page reloads when something changes, and a night going quiet
+  changed nothing, so the badge stayed until something else happened. The
+  quiet night is now said, 15 minutes after the machine's last write.
+
 ## [8.1.1] - 2026-12-07
 
 ### Fixed
