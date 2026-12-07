@@ -299,11 +299,13 @@ StepReport SleepBridgeService::rebuildNow(const std::string& sender) {
         r = w->step();
         learned = w->learned();
     }
-    if (r.written || r.removed || r.refused_paths || r.unreadable)
+    if (r.written || r.removed || r.refused_paths || r.unreadable) {
         std::cout << "[sleepbridge] " << sender << " rebuilt: " << r.written << " written, "
                   << r.complete_files << " complete, " << r.held_files << " held"
                   << (r.holding ? " (holding: " + r.holding_reason + ")" : std::string())
                   << std::endl;
+        diag_.note(store_.batchesDir(sender), "rebuilt", stepJson(r), std::time(nullptr));
+    }
     bool recognised = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -570,6 +572,9 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
         return;
     }
     if (fx.hello) startSession(sender, fx.conn);
+    // Kept as a series, for the diagnostics file: its hello and each state.
+    if (fx.state)
+        diag_.note(store_.batchesDir(sender), fx.hello ? "hello" : "state", *fx.state, std::time(nullptr));
     std::string hello_fw;   // SDD-084: the firmware its hello says
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -699,6 +704,7 @@ void SleepBridgeService::closed(const Conversation& conv) {
     }
     // SDD-084: its last session closed (the 90 s silence close included).
     if (away) health::model().deviceAway("sleepbridge", sender);
+    diag_.note(store_.batchesDir(sender), "closed", Json::Value(Json::objectValue), std::time(nullptr));
     if (opt_.on_event) opt_.on_event("closed", sender);
 }
 
@@ -1269,6 +1275,26 @@ void SleepBridgeService::sendUpdate(const std::string& sender, std::string image
             u.job.updated_at = std::time(nullptr);
         }
     }
+}
+
+DiagFile SleepBridgeService::diagnostics(const std::string& sender, int days, bool sectors) {
+    DiagFile none;
+    none.error = "no such bridge";
+    if (!validSender(sender)) return none;
+    const auto known = store_.senders();
+    if (std::find(known.begin(), known.end(), sender) == known.end()) return none;
+    DiagRequest rq;
+    rq.sender      = sender;
+    rq.batches_dir = store_.batchesDir(sender);
+    rq.app_version = opt_.app_version;
+    rq.app_log     = opt_.app_log ? opt_.app_log() : std::string();
+    rq.days        = days;
+    rq.sectors     = sectors;
+    rq.now         = std::time(nullptr);
+    const Json::Value all = status();
+    for (const auto& b : all["bridges"])
+        if (b["sender"].asString() == sender) rq.bridge = b;
+    return writeDiagnostics(rq);
 }
 
 Json::Value SleepBridgeService::status() const {

@@ -180,6 +180,8 @@
       "resetConfirm": "The bridge forgets its network and stream address and restarts into its setup page. It keeps its serial, pairing and cloud token. Only someone in the house can set it up again. Reset it?",
       "cloudConfirm": "{{name}} will restart and stream to the CpapDash cloud instead of this computer, and stops showing here. You can point it back to this computer from cpapdash.com.",
       "restateLabel": "Ask for its card statement again",
+      "diag": "Download diagnostics",
+      "diagHint": "One file with what the bridge reported over the last nights. It holds counters and file names, no therapy data. Send it to support when a night is missing.",
       "release": {
         "available": "Update to {{version}}",
         "notPublished": "Online updates are not available yet; upload a firmware file",

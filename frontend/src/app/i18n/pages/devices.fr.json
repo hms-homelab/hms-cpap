@@ -180,6 +180,8 @@
       "resetConfirm": "Le bridge oublie son réseau et son adresse de flux, puis redémarre sur sa page de configuration. Il garde son numéro de série, son appairage et son jeton cloud. Seule une personne sur place peut le reconfigurer. Le réinitialiser ?",
       "cloudConfirm": "{{name}} va redémarrer et envoyer son flux au cloud CpapDash au lieu de cet ordinateur, et n'apparaîtra plus ici. Vous pourrez le rediriger vers cet ordinateur depuis cpapdash.com.",
       "restateLabel": "Redemander l'état de sa carte",
+      "diag": "Télécharger le diagnostic",
+      "diagHint": "Un fichier avec ce que le pont a signalé au cours des dernières nuits. Il contient des compteurs et des noms de fichiers, aucune donnée de thérapie. Envoyez-le au support lorsqu'une nuit manque.",
       "release": {
         "available": "Mettre à jour vers {{version}}",
         "notPublished": "Les mises à jour en ligne ne sont pas encore disponibles ; importez un fichier de firmware",

@@ -246,6 +246,38 @@ void installRoutes(SleepBridgeService* service, ReleaseFeed* feed) {
         },
         {drogon::Get});
 
+    // The diagnostics file of one bridge (sleepbridge/Diagnostics.h), as a
+    // download: ?days=N for the batches listed (7), ?sectors=1 to carry the
+    // batches themselves, which are the therapy data. Made on a thread of its
+    // own: a week of batches is read to list them.
+    drogon::app().registerHandler(
+        "/api/sleepbridge/{sender}/diagnostics",
+        [](const drogon::HttpRequestPtr& req, Callback&& cb, const std::string& sender) {
+            if (!validSender(sender)) return cb(jsonError(drogon::k400BadRequest, "not a bridge name"));
+            int days = kDiagKeepDays;
+            const std::string d = req->getParameter("days");
+            if (!d.empty()) {
+                if (d.size() > 2 || d.find_first_not_of("0123456789") != std::string::npos || std::stoi(d) < 1 ||
+                    std::stoi(d) > kDiagMaxDays)
+                    return cb(jsonError(drogon::k400BadRequest, "days is 1 to 31"));
+                days = std::stoi(d);
+            }
+            const std::string s = req->getParameter("sectors");
+            const bool sectors  = s == "1" || s == "true";
+            std::thread([sender, days, sectors, cb = std::move(cb)]() {
+                const DiagFile f = g_service->diagnostics(sender, days, sectors);
+                if (!f.ok)
+                    return cb(jsonError(f.error == "no such bridge" ? drogon::k404NotFound
+                                                                    : drogon::k500InternalServerError,
+                                        f.error));
+                auto resp = drogon::HttpResponse::newFileResponse(f.path, f.name, drogon::CT_CUSTOM,
+                                                                  "application/zip");
+                resp->addHeader("Cache-Control", "no-store");
+                cb(resp);
+            }).detach();
+        },
+        {drogon::Get});
+
     std::cout << "Sleep Bridge: listening on ws://0.0.0.0:" << port << kRoute
               << (service->available() ? "" : " (not in this build: bridges are refused)")
               << std::endl;

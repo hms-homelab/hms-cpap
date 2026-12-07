@@ -682,6 +682,14 @@ export class CpapApiService {
     return new URL(`api/reports/${id}/download`, document.baseURI).toString();
   }
 
+  /**
+   * A Sleep Bridge's diagnostics file (a zip), as an <a href>: resolved
+   * against <base href> for the same reason as downloadReportUrl.
+   */
+  sleepBridgeDiagnosticsUrl(sender: string): string {
+    return new URL(`api/sleepbridge/${encodeURIComponent(sender)}/diagnostics`, document.baseURI).toString();
+  }
+
   getEquipmentTypes(): Observable<{ types: EquipmentType[] }> {
     return this.http.get<{ types: EquipmentType[] }>('/api/equipment/types');
   }

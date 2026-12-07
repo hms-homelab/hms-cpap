@@ -371,9 +371,41 @@ back to the cloud.
     geometry.json                         the card's layout, across restarts
     bridge.json                           the bridge's name, label and chip id
     learned.cbl1, learned.json            a card learned on a computer, below
+    diag/states-<YYYYMMDD>.jsonl          what the bridge said, a day (UTC) per file
+    diag/export/                          the last diagnostics file made
 <data_dir>/sleepbridge/learned/           the latest card learned on a computer:
     card.cbl1, card.json                  its layout, and when and from which file
 ```
+
+## Diagnostics
+
+A bridge states its own counters with its hello and every 30 s after it: what
+its capture lost and why, the blocks it decoded per write command, its
+uplink, its uptime. hms-cpap keeps each one as a line, with every disconnect
+and every rebuild that wrote files, for 7 days. There is nothing to switch
+on.
+
+```
+GET /api/sleepbridge/<bridge>/diagnostics            a zip, as a download
+GET /api/sleepbridge/<bridge>/diagnostics?days=2     batches of the last 2 days (1 to 31, default 7)
+GET /api/sleepbridge/<bridge>/diagnostics?sectors=1  with the batches themselves
+```
+
+The Devices page has it as "Download diagnostics" under the bridge's logs.
+
+| In the zip | What |
+|------------|------|
+| `README.txt` | What is in the file, in plain words. |
+| `bridge.json` | The bridge as `GET /api/sleepbridge` lists it, the hms-cpap version, when the file was made. |
+| `states/states-<YYYYMMDD>.jsonl` | One line per hello, state, disconnect and rebuild: `{"at": seconds, "t": "hello" \| "state" \| "closed" \| "rebuilt", "body": {...}}`. |
+| `batches.jsonl` | One line per stored batch: `{"file", "at_ms", "kind": "writes" \| "reads", "first", "n", "epoch", "runs": [[first lba, count], ...]}`. Addresses, no contents. |
+| `held.json`, `gaps.jsonl`, `cursor.json`, `geometry.json`, `forgotten.json`, `first-seen.json`, `cards/` | The receiver's own notes from the folder above (`first-seen.json` is its `bridge.json`). |
+| `hms-cpap.log` | The last 2 MB of hms-cpap's log, when it keeps one. |
+| `sectors/*.cys` | Only with `sectors=1`: the batches as received. |
+
+Without `sectors=1` the file carries no therapy data: counters, sector
+addresses, the card's id and file names. With it, the file holds what the
+machine wrote to its card.
 
 ## A card learned on a computer (.cpapcard)
 

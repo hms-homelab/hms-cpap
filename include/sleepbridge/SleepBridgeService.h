@@ -53,6 +53,7 @@
 #include "devices/Recording.h"
 #include "sleepbridge/BatchStore.h"
 #include "sleepbridge/Conversation.h"
+#include "sleepbridge/Diagnostics.h"
 #include "sleepbridge/RebuildWorker.h"
 #include "sleepbridge/Rebuilder.h"
 #include "sleepbridge/ReleaseFeed.h"
@@ -181,6 +182,11 @@ public:
         /// the card), "closed" (its session ended), "rebuilt" (a rebuild
         /// wrote files or recognised the machine). The setup watch socket.
         std::function<void(const std::string& event, const std::string& sender)> on_event;
+        /// For the diagnostics file (sleepbridge/Diagnostics.h): this
+        /// hms-cpap's version, and where its own log is kept ("" when it
+        /// keeps none), asked when a file is made.
+        std::string                  app_version;
+        std::function<std::string()> app_log;
     };
 
     /// `factory` empty (or answering nullptr): this build has no rebuild, and
@@ -282,6 +288,12 @@ public:
 
     Json::Value status() const;
 
+    /// The diagnostics file of `sender` (sleepbridge/Diagnostics.h): what
+    /// it said about itself over the days kept, and the batches stored in
+    /// the last `days`, as addresses; `sectors` adds the batches themselves
+    /// (the therapy data). Not ok, "no such bridge", for one never seen.
+    DiagFile diagnostics(const std::string& sender, int days = kDiagKeepDays, bool sectors = false);
+
 private:
     struct UpdateJob {
         devices::OtaJob job;            // what every page reads
@@ -362,6 +374,7 @@ private:
     RebuilderFactory factory_;
     bool             available_{false};
     BatchStore       store_;
+    StateLog         diag_;   // what each bridge said, kept as a series
     ReleaseFeed*     feed_{nullptr};
 
     mutable std::mutex mu_;   // bridges_, conns_, next_conn_, next_req_

@@ -291,6 +291,7 @@ set(TEST_SOURCES
     scripts/test_PiInstallRuntimeList.cpp
     sleepbridge/test_SleepBridgeWire.cpp
     sleepbridge/test_SleepBridgeStore.cpp
+    sleepbridge/test_SleepBridgeDiagnostics.cpp
     sleepbridge/test_SleepBridgeConversation.cpp
     sleepbridge/test_SleepBridgeRebuild.cpp
     sleepbridge/test_SleepBridgeCommands.cpp
@@ -495,8 +496,9 @@ if(BUILD_WITH_WEB AND NOT WIN32)
     )
     # CURL::libcurl: the Mule & Miner's firmware updater (src/mule/MuleFirmware.cpp)
     # talks HTTP to the unit through libcurl.
+    # miniz: the Sleep Bridge's diagnostics file is a zip.
     target_link_libraries(ws_fragments_test Drogon::Drogon cpapdash_parser cpapdash_ds2_ble OpenSSL::Crypto
-                          CURL::libcurl)
+                          CURL::libcurl miniz)
     if(BUILD_WITH_SLEEPBRIDGE)
         target_link_libraries(ws_fragments_test sleepbridge_component)
     endif()

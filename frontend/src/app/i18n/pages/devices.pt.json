@@ -180,6 +180,8 @@
       "resetConfirm": "O bridge esquece a rede e o endereço de transmissão e reinicia na página de configuração. Ele mantém o número de série, o emparelhamento e o token da nuvem. Só alguém na casa pode configurá-lo de novo. Redefinir?",
       "cloudConfirm": "{{name}} vai reiniciar e transmitir para a nuvem CpapDash em vez deste computador, e deixa de aparecer aqui. Você pode apontá-lo de volta para este computador em cpapdash.com.",
       "restateLabel": "Pedir o estado do cartão de novo",
+      "diag": "Baixar diagnóstico",
+      "diagHint": "Um arquivo com o que a ponte informou nas últimas noites. Contém contadores e nomes de arquivos, nenhum dado de terapia. Envie ao suporte quando faltar uma noite.",
       "release": {
         "available": "Atualizar para {{version}}",
         "notPublished": "As atualizações online ainda não estão disponíveis; envie um arquivo de firmware",

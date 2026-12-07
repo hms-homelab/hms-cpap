@@ -754,6 +754,13 @@
                 <span class="hint" *ngIf="l.cut">{{ 'devices.logs.cut' | translate }}</span>
               </div>
             </ng-container>
+            <!-- Sleep Bridge: what it said through the night, as one file. -->
+            <ng-container *ngIf="d.kind === 'sleepbridge'">
+              <div class="row">
+                <a class="btn btn-secondary" [href]="diagnosticsUrl(d)" download>{{ 'devices.sleepbridge.diag' | translate }}</a>
+              </div>
+              <div class="hint">{{ 'devices.sleepbridge.diagHint' | translate }}</div>
+            </ng-container>
           </ng-container>
 
           <!-- Mule & Miner: pairing its AirSense 11. -->

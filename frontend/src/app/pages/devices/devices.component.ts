@@ -419,6 +419,11 @@ export class DevicesComponent implements OnInit, OnDestroy {
     URL.revokeObjectURL(a.href);
   }
 
+  /** A Sleep Bridge's diagnostics file, as a link. */
+  diagnosticsUrl(d: DeviceEntry): string {
+    return this.api.sleepBridgeDiagnosticsUrl(d.id);
+  }
+
   // ── Mule & Miner: switches, pairing ──────────────────────────────────────
 
   switchOf(d: DeviceEntry, key: 'as11_enabled' | 'o2_enabled') {

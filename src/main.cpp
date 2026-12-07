@@ -2372,6 +2372,10 @@ int main(int argc, char** argv) {
                     sb.jobs_dir = (std::filesystem::path(hms_cpap::AppConfig::dataDir()) / "ota" / "sleepbridge")
                                       .string();
                     sb.fetch = feed_get;
+                    // The diagnostics file names this version and carries the
+                    // end of this log, when one is kept.
+                    sb.app_version = HMS_CPAP_VERSION;
+                    sb.app_log     = [] { return hms_cpap::FileLogger::activePath(); };
                     // SDD-073: the setup steps' waits, pushed as they happen.
                     sb.on_event = [](const std::string& event, const std::string& sender) {
                         hms_cpap::SetupWatch::bridgeEvent(event, sender);
