@@ -879,3 +879,22 @@ TEST_F(NightTest, ThePolicyChangesOnARunningWriter) {
     EXPECT_EQ(records(night() / "20261016_220035_BRP.edf"), 65);
     EXPECT_FALSE(fs::exists(night() / "20261016_220110_BRP.edf"));
 }
+
+// The older SAD goes only once its SA2 replacement is on disk: a write that
+// fails (here a directory stands where the SA2 would be renamed to) must not
+// leave the segment with no oximetry file at all.
+TEST_F(NightTest, AFailedSa2WriteKeepsTheOlderSad) {
+    const auto sad = night() / "20261016_220000_SAD.edf";
+    const auto sa2 = night() / "20261016_220000_SA2.edf";
+    auto w = writer();
+    for (int i = 0; i < 20; ++i)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+    ASSERT_TRUE(fs::is_regular_file(sa2));
+    fs::rename(sa2, sad);       // the same segment, as an older build named it
+    fs::create_directory(sa2);  // a file cannot be renamed over a directory
+    for (int i = 20; i < 40; ++i)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+    EXPECT_TRUE(fs::is_regular_file(sad)) << "the SAD was removed before its SA2 was written";
+}
