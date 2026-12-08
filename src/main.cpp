@@ -76,6 +76,7 @@
 #include "llm_client.h"
 #include "utils/ConfigManager.h"
 #include "utils/AppConfig.h"
+#include "utils/ConfigSecrets.h"
 #include "utils/DeviceIdMigration.h"
 #include "utils/MachineIdentity.h"
 #include "utils/ActiveTherapy.h"
@@ -1599,7 +1600,14 @@ int main(int argc, char** argv) {
                         (std::filesystem::path(data_dir) / "cpap_data").string());
                     hms_cpap::oximetry_outbox::backfill(*stream_db, archive);
                 });
-                cpapdash_stream->apply({config.cpapdash.stream, config.cpapdash.token});
+                // The support log, for CpapDash support, only with the owner's
+                // setting on: the file the Logs page reads, every line masked
+                // of the secrets configured now.
+                cpapdash_stream->setSupportLogSource(
+                    [] { return hms_cpap::FileLogger::activePath(); },
+                    [&config] { return hms_cpap::configuredSecrets(config); });
+                cpapdash_stream->apply({config.cpapdash.stream, config.cpapdash.token,
+                                        config.cpapdash.support_logs});
                 hms_cpap::card_feed::setSinks(
                     [s = cpapdash_stream](const std::string& root, const std::string& rel,
                                           const std::string& machine, const std::string& source) {

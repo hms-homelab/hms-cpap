@@ -739,6 +739,13 @@ import { showLocalModelSection } from './local-model';
               {{ 'settings.cloud.stream' | translate }}
             </label>
             <small class="hint stream-hint">{{ 'settings.cloud.streamHint' | translate }}</small>
+            <!-- The owner's leave for CpapDash support to read this install's
+                 log. Off by default; nothing but this switch turns it on. -->
+            <label class="toggle-row stream-toggle">
+              <input type="checkbox" [(ngModel)]="config.cpapdash.support_logs" name="cpapdash_support_logs" />
+              {{ 'settings.cloud.supportLogs' | translate }}
+            </label>
+            <small class="hint stream-hint">{{ 'settings.cloud.supportLogsHint' | translate }}</small>
             <!-- Where it stands, as saved: shown for the switch the service runs with. -->
             <div *ngIf="streamSaved && streamStatus as s" class="stream-status"
                  [class.ok]="s.state === 'connected'"
@@ -2091,6 +2098,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
                            token: '', auto_sync: false, stream: false };
         }
         if (cfg.cpapdash.stream == null) cfg.cpapdash.stream = false;
+        if (cfg.cpapdash.support_logs == null) cfg.cpapdash.support_logs = false;
         // SDD-078: an older server has no Garmin block; then there is no section.
         if (cfg.garmin && cfg.garmin.email == null) cfg.garmin.email = '';
         if (cfg.archive_dir == null) cfg.archive_dir = '';

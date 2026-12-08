@@ -160,6 +160,8 @@ export interface AppConfig {
     auto_sync: boolean;
     /** platform SDD-059: "Send my nights to CpapDash", on the same token. */
     stream: boolean;
+    /** "Let CpapDash support read this install's logs". Off by default. */
+    support_logs?: boolean;
   };
   /**
    * SDD-078: Garmin SpO2 as an oximetry source. The password is masked like

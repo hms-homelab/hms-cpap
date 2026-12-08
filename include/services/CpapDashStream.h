@@ -29,6 +29,7 @@
 //
 #include "database/IDatabase.h"
 #include "services/CpapDashLink.h"
+#include "services/SupportLogs.h"
 
 #include <json/json.h>
 
@@ -176,16 +177,20 @@ inline constexpr const char* kMachineClockField = "machine_clock";
 
 /// {"t":"hello","mode":"hms","fw":<version>,"state":{"source":<source>[,"machine_clock":<setting>][,"health":{...}]}}
 /// SDD-084: `health` (null: left out) is the health model's cloud projection.
+/// `support_logs` is the owner's setting "Let CpapDash support read this
+/// install's logs": state.support_logs, so support sees whether a log
+/// request will be answered before asking.
 std::string helloFrame(const std::string& version, const std::string& source,
                        const std::string& machine_clock = "",
-                       const Json::Value& health = Json::Value());
+                       const Json::Value& health = Json::Value(),
+                       bool support_logs = false);
 
 /// SDD-084: {"t":"state","state":{"source":<source>[,"machine_clock":<setting>],"health":{...}}}.
 /// The whole state, as the hello's (the socket keeps the last state it was
 /// given, whole), and only these three keys at its top level: ingest reads a
 /// Mule & Miner's keys from a state (mode, as11, ezshare, uptime_s...).
 std::string stateFrame(const std::string& source, const std::string& machine_clock,
-                       const Json::Value& health);
+                       const Json::Value& health, bool support_logs = false);
 
 /// The one source behind this install, for the hello (ingest closes a night
 /// by it): "ble" when a Bluetooth reader is switched on (AirSense 11 or
@@ -249,6 +254,9 @@ public:
     struct Settings {
         bool        stream = false;
         std::string token;
+        /// "Let CpapDash support read this install's logs". Off: a log
+        /// request is refused and no line leaves (SupportLogs.h).
+        bool        support_logs = false;
     };
 
     /// A card root and the machine whose card it is ("" = read it from the
@@ -347,6 +355,11 @@ public:
     /// asked as each one goes, never kept. Unset: neither carries health and
     /// no state frame goes.
     void setHealthProvider(std::function<Json::Value()> p);
+    /// Where a log request reads from: the active support log's path ("" when
+    /// none is kept) and the values to mask in every line sent (the tokens and
+    /// passwords this install is configured with). Asked as each answer goes.
+    void setSupportLogSource(std::function<std::string()> path,
+                             std::function<std::vector<std::string>()> secrets);
     /// SDD-084: the health changed. One state frame goes from the worker,
     /// carrying the health as it is when it goes: while one waits, another
     /// change adds nothing. While not connected nothing waits; the next
@@ -447,6 +460,14 @@ private:
     std::function<void()>        oximetry_backfill_;
     std::function<Json::Value()> health_provider_;   // SDD-084
     std::atomic<bool>            health_pending_{false};   // a state frame waits
+    // The support log, read by CpapDash support with the owner's leave. The
+    // stream is the worker's alone; the switch is read from any thread.
+    std::function<std::string()>              log_path_;
+    std::function<std::vector<std::string>()> log_secrets_;
+    std::atomic<bool>                         support_logs_on_{false};
+    support_logs::Stream                      log_stream_;
+    /// Send what the log stream has to say now; false when the link is lost.
+    bool sendLogFrames(CpapDashLink& link, const std::vector<std::string>& frames);
 
     mutable std::mutex      mu_;
     std::condition_variable cv_;

@@ -1729,4 +1729,63 @@ TEST_F(StreamTest, AHealthChangeWhileOffWaitsForTheNextHello) {
     streamer_->stop();
 }
 
+// ── the support log, with the owner's leave ────────────────────────────────
+
+TEST_F(StreamTest, ALogRequestIsRefusedUntilTheOwnerTurnsTheSettingOn) {
+    const fs::path log = dir_ / "support.log";
+    { std::ofstream f(log, std::ios::binary); f << "first line\nsecond line token=made-up-123\n"; }
+    startStreamer();
+    streamer_->setSupportLogSource([log] { return log.string(); },
+                                   [] { return std::vector<std::string>{}; });
+    ASSERT_TRUE(waitState("connected"));
+    EXPECT_FALSE(server_->lastHello()["state"].isMember("support_logs")) << "off says nothing";
+
+    // Off: a refusal, and not one line.
+    server_->sendText(R"({"t":"logs","req_id":41,"lines":50,"follow":true})");
+    ASSERT_TRUE(server_->waitFor([&] { return server_->logsLocked() >= 1; }, 5000));
+    auto got = server_->logs();
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0]["t"].asString(), "logs_end");
+    EXPECT_EQ(got[0]["req_id"].asUInt(), 41u);
+    EXPECT_EQ(got[0]["reason"].asString(), "refused");
+
+    // The owner turns it on: no reconnect, and the request is answered, masked.
+    const int hellos = server_->hellos();
+    streamer_->apply({true, kToken, true});
+    server_->sendText(R"({"t":"logs","req_id":42,"lines":50,"follow":true})");
+    ASSERT_TRUE(server_->waitFor([&] { return server_->logsLocked() >= 2; }, 5000));
+    got = server_->logs();
+    EXPECT_EQ(got[1]["t"].asString(), "logs");
+    EXPECT_EQ(got[1]["req_id"].asUInt(), 42u);
+    ASSERT_EQ(got[1]["lines"].size(), 2u);
+    EXPECT_EQ(got[1]["lines"][0].asString(), "first line");
+    EXPECT_EQ(got[1]["lines"][1].asString(), "second line token=***");
+    EXPECT_EQ(server_->hellos(), hellos) << "the setting does not drop the connection";
+
+    // Followed: a line written now arrives by itself.
+    { std::ofstream f(log, std::ios::binary | std::ios::app); f << "written while watched\n"; }
+    ASSERT_TRUE(server_->waitFor([&] { return server_->logsLocked() >= 3; }, 8000));
+    got = server_->logs();
+    EXPECT_EQ(got[2]["lines"][0].asString(), "written while watched");
+
+    // The owner turns it off: the stream ends, and what is written after stays.
+    streamer_->apply({true, kToken, false});
+    ASSERT_TRUE(server_->waitFor([&] { return server_->logsLocked() >= 4; }, 8000));
+    got = server_->logs();
+    EXPECT_EQ(got[3]["t"].asString(), "logs_end");
+    EXPECT_EQ(got[3]["reason"].asString(), "off");
+    { std::ofstream f(log, std::ios::binary | std::ios::app); f << "written after the owner said no\n"; }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2500));
+    EXPECT_EQ(server_->logs().size(), 4u) << "nothing more leaves";
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, TheHelloSaysWhenTheOwnerAllowsLogReading) {
+    startStreamer(false);
+    streamer_->apply({true, kToken, true});
+    ASSERT_TRUE(waitState("connected"));
+    EXPECT_TRUE(server_->lastHello()["state"]["support_logs"].asBool());
+    streamer_->stop();
+}
+
 #endif  // BUILD_WITH_WEB
