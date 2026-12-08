@@ -157,7 +157,8 @@
     },
     "sleepbridge": {
       "lastWrite": "Dernière écriture",
-      "chip": "Puce",
+      "chip": "Adresse MAC Wi-Fi",
+      "address": "Adresse IP",
       "files": "Fichiers : {{complete}} complets, {{held}} retenus",
       "holding": "Dernière nuit retenue : {{reason}}",
       "learned": "Carte apprise",

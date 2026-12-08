@@ -554,6 +554,7 @@ void SleepBridgeService::startSession(const std::string& sender, uint64_t conn) 
         if (first) b.first_seen = now;
         b.machine    = who.machine;
         b.chip_id    = who.chip_id;
+        b.address    = who.address;
         b.last_heard = now;
         b.live       = conn;
         b.session_started_at = now;
@@ -574,6 +575,7 @@ void SleepBridgeService::startSession(const std::string& sender, uint64_t conn) 
         durableWrite(rec.string(), text.data(), text.size(), &err);
     }
     std::cout << "[sleepbridge] " << who.sender << " connected"
+              << (who.address.empty() ? std::string() : " from " + who.address)
               << (who.machine.empty() ? std::string() : " machine=" + who.machine) << std::endl;
 }
 
@@ -1334,6 +1336,7 @@ Json::Value SleepBridgeService::status() const {
         v["sender"]     = sender;
         v["machine"]    = b.machine;
         v["chip_id"]    = b.chip_id;
+        v["address"]    = b.address;
         v["online"]     = b.sessions > 0 && now - b.last_heard < kSilenceSec;
         v["last_heard"] = static_cast<Json::Int64>(b.last_heard);
         v["last_batch"] = static_cast<Json::Int64>(b.last_batch);

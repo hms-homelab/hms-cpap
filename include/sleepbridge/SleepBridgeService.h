@@ -337,6 +337,7 @@ private:
         std::string card_machine;   // the rebuild's: "resmed", "luna", "" unknown
         bool        night_said_open{false};   // a write since the last "quiet" event
         std::string chip_id;
+        std::string address;        // where its latest session connected from
         int         sessions{0};
         uint64_t    live{0};        // the connection of its latest session
         std::time_t first_seen{0};

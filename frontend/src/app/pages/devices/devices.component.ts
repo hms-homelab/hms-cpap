@@ -16,7 +16,7 @@ import {
   switchView, groupCode, ds2PairView, ds2PairRunning, ds2RefusalKey, ds2Reads, ds2NextRead, isIsoDay,
   as11ResetRefusalKey, ClockChoice, ClockDraft, ClockView, Reread, clockChanged, clockDifference, clockDraftOf,
   clockSettingOf, filterZones, fixedOffsets, hasDangerActions, learnedOffer, rereadLine, cloudSwitchState, muleLimited,
-  muleAs11Forgettable, muleAs11ForgetOutcome,
+  muleAs11Forgettable, muleAs11ForgetOutcome, macText,
 } from './devices-model';
 import {
   MuleDs2Pairing, muleDs2ErrorKey, muleDs2ModePayload, muleDs2On, muleDs2Pairing, muleDs2Reading, muleDs2RefusalKey,
@@ -361,6 +361,9 @@ export class DevicesComponent implements OnInit, OnDestroy {
       error: (e) => this.note(d, this.t.instant('devices.commands.cancelFailed', { error: errorText(e) }), true),
     });
   }
+
+  /** A Sleep Bridge's Wi-Fi MAC, as a router lists it. */
+  macText = macText;
 
   /** platform SDD-074 D6: the cards a Sleep Bridge has seen, the one in its slot first. */
   bridgeCards(d: DeviceEntry): { key: string; volume_serial: string; in_use: boolean; card_read: boolean }[] {

@@ -462,6 +462,42 @@ TEST(SleepBridgeRebuild, TheMachineIsTheRebuildsToSayNotAssumed) {
 // The rebuild names no machine for a ResMed card, and a card read from before
 // brands were kept names none: the folder's own files say it (ticket 210, a
 // Devices page saying "Card format: not known yet" over a working ResMed card).
+// Where a bridge is on the network: the address its session came from is in
+// its status, and follows its latest session. A bridge that never said one
+// has an empty address, not a missing field.
+TEST(SleepBridgeRebuild, ABridgesAddressIsItsLatestSessions) {
+    TempDir t;
+    auto log = std::make_shared<FakeLog>();
+    SleepBridgeService svc({t.path.string(), kDefaultPort, 0.01}, fakeFactory(log));
+    ASSERT_TRUE(svc.available());
+    svc.start();
+
+    Admission who{kSender, "airsense-bench", "A1B2C3D4E5F6", "192.0.2.41"};
+    auto c = svc.open(who);
+    svc.apply(kSender, c->onText(R"({"t":"hello","state":{"fw_version":"1.0.0","kind":"bridge"}})"));
+    auto st = svc.status()["bridges"][0];
+    EXPECT_EQ(st["address"].asString(), "192.0.2.41");
+    EXPECT_EQ(st["chip_id"].asString(), "A1B2C3D4E5F6");
+    svc.closed(*c);
+
+    // The router gave it another address: the next session's is the one shown.
+    who.address = "192.0.2.77";
+    auto c2 = svc.open(who);
+    svc.apply(kSender, c2->onText(R"({"t":"hello","state":{}})"));
+    EXPECT_EQ(svc.status()["bridges"][0]["address"].asString(), "192.0.2.77");
+    svc.closed(*c2);
+
+    // No address said (a test socket, an older caller): the field is there, empty.
+    who.address.clear();
+    auto c3 = svc.open(who);
+    svc.apply(kSender, c3->onText(R"({"t":"hello","state":{}})"));
+    st = svc.status()["bridges"][0];
+    EXPECT_TRUE(st.isMember("address"));
+    EXPECT_EQ(st["address"].asString(), "");
+    svc.closed(*c3);
+    svc.stop();
+}
+
 TEST(SleepBridgeRebuild, AResmedCardIsKnownByItsFiles) {
     TempDir t;
     auto log     = std::make_shared<FakeLog>();

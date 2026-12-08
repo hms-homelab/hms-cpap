@@ -157,7 +157,8 @@
     },
     "sleepbridge": {
       "lastWrite": "Última escritura",
-      "chip": "Chip",
+      "chip": "Dirección MAC Wi-Fi",
+      "address": "Dirección IP",
       "files": "Archivos: {{complete}} completos, {{held}} retenidos",
       "holding": "Última noche retenida: {{reason}}",
       "learned": "Tarjeta aprendida",

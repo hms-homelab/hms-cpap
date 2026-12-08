@@ -157,7 +157,8 @@
     },
     "sleepbridge": {
       "lastWrite": "Last write",
-      "chip": "Chip",
+      "chip": "Wi-Fi MAC address",
+      "address": "IP address",
       "files": "Files: {{complete}} complete, {{held}} held",
       "holding": "Last night held: {{reason}}",
       "learned": "Learned card",

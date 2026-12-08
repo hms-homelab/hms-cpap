@@ -10,9 +10,26 @@ import {
   groupCode, ds2PairView, ds2PairRunning, ds2RefusalKey, ds2Reads, ds2NextRead, isIsoDay, as11ResetRefusalKey,
   offsetSetting, fixedOffsets, clockChoiceOf, clockDraftOf, clockSettingOf, clockChanged, filterZones, clockDifference,
   hasDangerActions, learnedOffer, rereadLine, muleLimited, cloudSwitchState, versionAtLeast, muleAs11Forgettable,
-  muleAs11ForgetOutcome,
+  muleAs11ForgetOutcome, macText,
 } from './devices-model.ts';
 import type { ClockView, Reread } from './devices-model.ts';
+
+// ── a Sleep Bridge's MAC, as a router lists it ──
+
+test('a chip id is written as the MAC a router lists', () => {
+  assert.equal(macText('02005e10ab0c'), '02:00:5E:10:AB:0C');
+  assert.equal(macText('02005E10AB0C'), '02:00:5E:10:AB:0C');
+  assert.equal(macText('02:00:5e:10:ab:0c'), '02:00:5E:10:AB:0C');
+  assert.equal(macText('02-00-5E-10-AB-0C'), '02:00:5E:10:AB:0C');
+});
+
+test('what is not twelve hex digits is shown as it came', () => {
+  assert.equal(macText(''), '');
+  assert.equal(macText(null), '');
+  assert.equal(macText(undefined), '');
+  assert.equal(macText('02005e10ab'), '02005e10ab');
+  assert.equal(macText('not-a-mac-id'), 'not-a-mac-id');
+});
 
 // ── the in-page confirm and the recording warning ──
 
