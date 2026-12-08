@@ -5,6 +5,17 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **A card night read late ends where its data ends (#198).** The burst
+  that sees a card session's files stop closed it at the clock. A night read
+  days after it ended (the card away, or its history read at install) got the
+  read time as its end, up to days after its data; its length was right. It
+  now closes at its start plus its stored length, as a local folder's night
+  and a night closed by hand (#185) do. A session with no stored length still
+  closes on the clock.
+
 ## [8.1.3] - 2026-12-08
 
 ### Added

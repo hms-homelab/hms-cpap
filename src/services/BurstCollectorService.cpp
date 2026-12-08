@@ -4440,11 +4440,11 @@ bool BurstCollectorService::executeBurstCycle() {
 
                 // markSessionCompleted returns true only the FIRST time
                 // (when session_end was not yet set). Returns false if already completed.
-                // SDD-043: a local folder's night ends where its data ends
-                // (SDD-037 D2), not at the moment this pass noticed it.
-                bool newly_completed = (in_place && cpap_source_ == "local")
-                    ? closeOnStoredSpan(session.session_start)
-                    : db_service_->markSessionCompleted(device_id_, session.session_start);
+                // SDD-043: a night ends where its data ends (SDD-037 D2), not
+                // at the moment this pass noticed it. On a card too: one read
+                // days late (away, or its history read at install) otherwise
+                // ended when it was read.
+                bool newly_completed = closeOnStoredSpan(session.session_start);
                 if (newly_completed) session_closed = true;
 
                 // SDD-046: the SESSION is closed; the NIGHT is not over until its
