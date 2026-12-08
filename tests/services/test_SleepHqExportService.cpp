@@ -200,6 +200,68 @@ TEST_F(SleepHqExportServiceTest, ChangeDuringUploadKeepsFolderDirty) {
     EXPECT_FALSE(svc().isDirtyForTest(kFolder));
 }
 
+// Ticket 210: a local source (a Sleep Bridge's rebuilt card, a mounted card) is
+// never copied into the archive (LocalDataSource, SDD-040 D1), so the night
+// lives in the card root and the archive folder holds none of it. The export
+// watches and reads the card root; reading the archive found "no files to
+// export" for every night.
+class SleepHqLocalSourceTest : public SleepHqExportServiceTest {
+protected:
+    void SetUp() override {
+        SleepHqExportServiceTest::SetUp();
+        card_ = fs::temp_directory_path() / "sleephq_test_card_root";
+        fs::remove_all(card_);
+        fs::create_directories(card_ / "DATALOG" / kFolder);
+        std::ofstream(card_ / "STR.edf") << "str";
+        setenv("CPAP_SOURCE", "local", 1);
+        setenv("CPAP_LOCAL_DIR", card_.string().c_str(), 1);
+    }
+    void TearDown() override {
+        unsetenv("CPAP_SOURCE");
+        unsetenv("CPAP_LOCAL_DIR");
+        std::error_code ec;
+        fs::remove_all(card_, ec);
+        SleepHqExportServiceTest::TearDown();
+    }
+    void writeCardFile(const std::string& name, size_t bytes) {
+        std::ofstream f(card_ / "DATALOG" / kFolder / name);
+        f << std::string(bytes, 'x');
+    }
+    fs::path card_;
+};
+
+TEST_F(SleepHqLocalSourceTest, GrowthInTheCardRootHoldsTheExport) {
+    writeCardFile("A_BRP.edf", 100);
+    svc().markDirty(kFolder);
+    svc().sweep(at(0));
+
+    writeCardFile("A_BRP.edf", 200);  // the night still growing in the card root
+    svc().sweep(at(11));
+    EXPECT_TRUE(exports_.empty()) << "a growing night is not exported";
+
+    svc().sweep(at(22));
+    EXPECT_EQ(exports_.size(), 1u);
+}
+
+TEST_F(SleepHqLocalSourceTest, TheExportReadsTheCardRootNotTheArchive) {
+    EXPECT_EQ(SleepHqExportService::exportCardRoot(), card_.string());
+    writeCardFile("20260711_220000_BRP.edf", 10);
+    const auto root  = SleepHqExportService::exportCardRoot();
+    const auto files = SleepHqExportService::collectExportFiles(
+        kFolder, root + "/DATALOG/" + kFolder, root, {});
+    auto has = [&](const std::string& n) {
+        return std::any_of(files.begin(), files.end(),
+                           [&](const SleepHqExportService::ExportFile& f) { return f.name == n; });
+    };
+    EXPECT_TRUE(has("20260711_220000_BRP.edf"));
+    EXPECT_TRUE(has("STR.edf"));
+}
+
+TEST_F(SleepHqLocalSourceTest, ACardSourceStillReadsTheArchive) {
+    setenv("CPAP_SOURCE", "ezshare", 1);
+    EXPECT_EQ(SleepHqExportService::exportCardRoot(), archive_.string());
+}
+
 TEST_F(SleepHqExportServiceTest, MissingArchiveDirBlocksWithoutCrashing) {
     unsetenv("CPAP_ARCHIVE_DIR");
     svc().markDirty(kFolder);
