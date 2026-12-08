@@ -1,5 +1,14 @@
 #pragma once
 
+// Windows, Qt 6.11+: Qt only forward-declares the Win32 MSG and declares a
+// QDebug operator<< for it. bridgeEvent carries a nlohmann::json, and Qt's
+// meta type asks whether a json can be written to QDebug; the json's
+// conversion to any type then tries MSG, which must be a whole type by then
+// or MSVC stops with C2139. The real declaration, first.
+#ifdef _WIN32
+#include <QtCore/qt_windows.h>
+#endif
+
 #include <QNetworkAccessManager>
 #include <QString>
 #include <QWebSocket>
