@@ -57,6 +57,10 @@ public:
         std::vector<std::string> bundled_dirs = bundledModelDirs();
         /// The model for the file at [path]. Default: GgufModel.
         std::function<std::unique_ptr<ILocalModel>(const std::string& path)> make_model;
+        /// The file locked while a night's summary is written, so one is
+        /// written at a time on this install, whichever process asks
+        /// (utils/RunLock.h). "" locks nothing.
+        std::string run_lock_path;
         /// One download (default: libcurl).
         Download download;
     };

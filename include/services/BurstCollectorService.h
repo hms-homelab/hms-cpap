@@ -33,6 +33,7 @@
 #include "utils/MachineClock.h"
 #include "utils/CardMask.h"
 #include "utils/FolderListingStore.h"
+#include "utils/RunLock.h"
 #include "mqtt/LiveState.h"
 #include "mule/LivePublisher.h"
 #include "mqtt_client.h"
@@ -341,6 +342,19 @@ public:
         std::unique_ptr<DataPublisherService> publisher,
         std::unique_ptr<SessionDiscoveryService> discovery = nullptr,
         std::unique_ptr<PrismaIngestion> prisma = nullptr);
+
+    /// A small computer's rule on any computer, with the lock file to use.
+    /// Test-only.
+    void setOneHeavyJobForTest(bool on, const std::string& lock_path) {
+        one_heavy_job_ = on;
+        run_lock_path_ = lock_path;
+    }
+    /// True while this cycle holds the summary's lock for a backlog. Test-only.
+    bool holdsBacklogTurnForTest() const { return backlog_turn_ != nullptr; }
+    std::set<std::string> historyCatchUpFoldersForTest(const std::vector<std::string>& card_folders, size_t cap) {
+        return historyCatchUpFolders(card_folders, cap);
+    }
+    void endBacklogTurnForTest() { backlog_turn_.reset(); }
 
     /// What requestDailySummaryRederive() leaves for the worker, without a
     /// running worker. Test-only.
@@ -1053,6 +1067,13 @@ private:
     std::set<std::string> history_tried_;
     /// What the last cycle asked for, so this one can see what came of it.
     std::set<std::string> history_requested_;
+    /// A small computer (utils/RunLock.h, kOneHeavyJobAtATime) reads a card's
+    /// backlog and writes a night's summary one after the other, never
+    /// together: the cycle that takes backlog nights holds the summary's lock
+    /// until it ends, and takes none while a summary holds it.
+    bool one_heavy_job_ = kOneHeavyJobAtATime;
+    std::string run_lock_path_;                 ///< "" until first used: the data folder's
+    std::unique_ptr<RunLock> backlog_turn_;     ///< held for the rest of a backlog cycle
 
     /**
      * SDD-037 (ticket 129): close a local night that is older than

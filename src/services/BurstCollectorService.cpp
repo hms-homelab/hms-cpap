@@ -3176,6 +3176,12 @@ bool BurstCollectorService::executeBurstCycle() {
     // SDD-074 D4: every machine time this burst parses is a label.
     cpapdash::parser::WallClockLabels labels;
     auto cycle_start = std::chrono::steady_clock::now();
+    // A backlog's turn (historyCatchUpFolders) ends with the cycle, however
+    // the cycle ends.
+    struct EndTurn {
+        std::unique_ptr<RunLock>& turn;
+        ~EndTurn() { turn.reset(); }
+    } end_turn{backlog_turn_};
 
     std::cout << "\n" << std::string(60, '=') << std::endl;
     std::cout << "🔄 CPAP: Starting burst cycle..." << std::endl;
@@ -4904,6 +4910,21 @@ std::set<std::string> BurstCollectorService::historyCatchUpFolders(
 
     const size_t take = (cap == 0) ? missing.size() : std::min(cap, missing.size());
     std::set<std::string> picked(missing.begin(), missing.begin() + static_cast<long>(take));
+
+    // On a small computer a backlog and a night's summary take turns: each
+    // takes every core, and together they starved the sync reading tonight
+    // (a Raspberry Pi Zero 2 W, 2026-12-08: two summaries beside a backlog
+    // took twenty minutes each and the bursts came five minutes apart). The
+    // backlog loses nothing by waiting a cycle; tonight is read either way.
+    if (one_heavy_job_ && !backlog_turn_) {
+        if (run_lock_path_.empty()) run_lock_path_ = summaryRunLockPath(AppConfig::dataDir());
+        backlog_turn_ = RunLock::tryTake(run_lock_path_);
+        if (!backlog_turn_) {
+            std::cout << "CPAP: " << missing.size() << " night(s) on the card are not in the database; "
+                      << "a night's summary is being written, so they wait for the next cycle" << std::endl;
+            return {};
+        }
+    }
 
     std::cout << "CPAP: " << missing.size() << " night(s) on the card are not in the database; "
               << "importing " << picked.size() << " this cycle (" << *picked.begin()

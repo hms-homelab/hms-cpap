@@ -2,6 +2,7 @@
 
 #include "model/NarrationService.h"
 #include "utils/AppConfig.h"
+#include "utils/RunLock.h"
 
 #include <cctype>
 #include <ctime>
@@ -282,6 +283,12 @@ void LocalModelService::handle(Event e, const std::string& arg,
             if (!enabled() || !deps_.db) return;
             const auto day = sleepDayOf(arg);
             if (day.empty()) return;
+            // One summary at a time on this install: the service's own, a
+            // one-shot `--local-model-night`, and on a small computer the
+            // collector reading a card's backlog all take this lock. Held
+            // until the night is written or passed over.
+            std::unique_ptr<RunLock> turn;
+            if (!deps_.run_lock_path.empty()) turn = RunLock::wait(deps_.run_lock_path);
             auto model = makeModel();
             const auto r = narrateAndStore(*deps_.db, deps_.device_id, day, *model,
                                            str ? &*str : nullptr);

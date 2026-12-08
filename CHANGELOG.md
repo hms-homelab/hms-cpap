@@ -5,6 +5,21 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.2.2] - 2026-12-08
+
+### Changed
+- **One night's summary is written at a time (the local sleep model).** The
+  service's own summary, a one-shot `--local-model-night` and a second
+  service on the same data folder each started their own, all at once. On a
+  Raspberry Pi Zero 2 W one summary takes a minute and two at once took
+  twenty minutes each. Whoever writes a summary now takes a lock in the data
+  folder (`local-model.lock`); the next one waits its turn.
+- **On a 32-bit Raspberry Pi, a card's backlog and a summary take turns.**
+  Both take every core. The older nights still on the card are not started
+  while a summary is being written (they wait for the next cycle), and a
+  summary waits for a cycle that is reading them. Tonight's night is read
+  either way.
+
 ## [8.2.1] - 2026-12-08
 
 ### Fixed

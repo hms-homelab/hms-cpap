@@ -30,6 +30,10 @@
 #include "services/NightLanded.h"
 #include "services/UpdateService.h"
 #include "utils/AppConfig.h"
+#include "utils/RunLock.h"
+
+#include <chrono>
+#include <thread>
 
 #include <deque>
 #include <fstream>
@@ -106,6 +110,7 @@ protected:
         d.device_id = device_;
         d.pin = Pin{"narrator-test-v1", "https://models.example/n.gguf", update::sha256File(ref)};
         d.bundled_dirs = {};
+        d.run_lock_path = (fs::path(dir_) / "summary.lock").string();
         d.make_model = [this](const std::string&) {
             auto m = std::make_unique<StandInModel>();
             m->sink = &model_calls_;
@@ -278,6 +283,25 @@ TEST_P(DailyOnlyNightTest, AnStrOnlyNightIsSummarizedWhenItCloses) {
     EXPECT_EQ(announced_, 1);
     EXPECT_EQ(summaries("2099-07-03", "local").size(), 1u);
     EXPECT_EQ(llm_.calls, 1);
+}
+
+// One summary at a time on an install: while another writer of summaries (a
+// one-shot run, a second service, a small computer's backlog) holds the lock,
+// this night's summary waits, and is written when the lock is let go.
+TEST_P(DailyOnlyNightTest, ANightsSummaryWaitsItsTurn) {
+    const auto lock_path = (fs::path(dir_) / "summary.lock").string();
+    auto other = RunLock::tryTake(lock_path);
+    ASSERT_TRUE(other);
+
+    std::thread landing([this] { night_landed::saveStrDaysAndAnnounce(*db_, {strDay(3, 400)}); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    EXPECT_EQ(model_calls_ + static_cast<int>(summaries("2099-07-03", "local").size()), 0)
+        << "nothing is written while another holds the turn";
+
+    other.reset();
+    landing.join();
+    EXPECT_EQ(summaries("2099-07-03", "local").size(), 1u) << engineName(GetParam());
+    EXPECT_TRUE(RunLock::tryTake(lock_path)) << "and the turn is given back";
 }
 
 TEST_P(DailyOnlyNightTest, ANightWithSessionsIsNotASummaryOnlyNight) {

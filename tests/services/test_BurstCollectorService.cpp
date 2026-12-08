@@ -6670,6 +6670,43 @@ TEST_F(BurstOrchestrationTest, EveryNightsSummaryIsRecomputedOnlyWhenAsked) {
     EXPECT_FALSE(svc->rederiveDailySummaryIfAsked()) << "one asking, one run";
 }
 
+// On a small computer a card's backlog and a night's summary take turns: the
+// backlog is not started while a summary holds the turn, and a cycle that
+// takes backlog nights holds the turn until it ends. Elsewhere there is no
+// turn to take.
+TEST_F(BurstOrchestrationTest, ASmallComputersBacklogAndASummaryTakeTurns) {
+    namespace fs = std::filesystem;
+    const auto lock_path =
+        (fs::temp_directory_path() / ("hms_cpap_backlog_turn_" + std::to_string(::getpid()) + ".lock")).string();
+    const std::vector<std::string> card = {"20200101", "20200102"};
+
+    auto svc = makeService(seedOneSession);
+    svc->setOneHeavyJobForTest(true, lock_path);
+
+    auto summary = RunLock::tryTake(lock_path);
+    ASSERT_TRUE(summary);
+    EXPECT_TRUE(svc->historyCatchUpFoldersForTest(card, 0).empty()) << "a summary is being written: the backlog waits";
+    EXPECT_FALSE(svc->holdsBacklogTurnForTest());
+
+    summary.reset();
+    EXPECT_EQ(svc->historyCatchUpFoldersForTest(card, 0).size(), 2u);
+    EXPECT_TRUE(svc->holdsBacklogTurnForTest());
+    EXPECT_FALSE(RunLock::tryTake(lock_path)) << "a summary now waits for the cycle to end";
+
+    svc->endBacklogTurnForTest();
+    EXPECT_TRUE(RunLock::tryTake(lock_path));
+
+    // Not a small computer: nothing is locked.
+    auto big = makeService(seedOneSession);
+    big->setOneHeavyJobForTest(false, lock_path);
+    auto held = RunLock::tryTake(lock_path);
+    ASSERT_TRUE(held);
+    EXPECT_EQ(big->historyCatchUpFoldersForTest(card, 0).size(), 2u);
+    EXPECT_FALSE(big->holdsBacklogTurnForTest());
+    held.reset();
+    fs::remove(lock_path);
+}
+
 // ── Issue #198 ──────────────────────────────────────────────────────────────
 //
 // A card read late: away for days, or its history read at install. The burst

@@ -95,6 +95,7 @@ set(TEST_SOURCES
     utils/test_StrMaskOff.cpp
     services/test_DataPublisherService.cpp
     models/test_CPAPModels.cpp
+    utils/test_RunLock.cpp
     utils/test_ConfigManager.cpp
     utils/test_AppConfig.cpp
     utils/test_TestIsolation.cpp

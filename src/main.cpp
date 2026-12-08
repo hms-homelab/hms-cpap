@@ -77,6 +77,7 @@
 #include "utils/ConfigManager.h"
 #include "utils/AppConfig.h"
 #include "utils/ConfigSecrets.h"
+#include "utils/RunLock.h"
 #include "utils/DeviceIdMigration.h"
 #include "utils/MachineIdentity.h"
 #include "utils/ActiveTherapy.h"
@@ -306,6 +307,9 @@ int runLocalModelNight(hms_cpap::AppConfig& config, const std::string& config_pa
     d.config = &config;
     d.config_path = config_path;
     d.device_id = hms_cpap::ConfigManager::get("CPAP_DEVICE_ID", hms_cpap::AppConfig::kDefaultDeviceId);
+    // Waits its turn behind the service's own summary, and the service behind
+    // this one: one at a time on this install.
+    d.run_lock_path = hms_cpap::summaryRunLockPath(hms_cpap::AppConfig::dataDir());
     hms_cpap::model::LocalModelService svc(std::move(d));
     using Event = hms_cpap::model::LocalModelService::Event;
     svc.handle(Event::Startup);
@@ -1700,7 +1704,8 @@ int main(int argc, char** argv) {
                 ld.config_path = config_path;
                 ld.device_id   = hms_cpap::ConfigManager::get(
                     "CPAP_DEVICE_ID", hms_cpap::AppConfig::kDefaultDeviceId);
-                local_model = std::make_shared<hms_cpap::model::LocalModelService>(std::move(ld));
+                ld.run_lock_path = hms_cpap::summaryRunLockPath(hms_cpap::AppConfig::dataDir());
+                local_model =std::make_shared<hms_cpap::model::LocalModelService>(std::move(ld));
                 // An open Settings page hears the model put in place (or
                 // refused) on the watch socket.
                 local_model->setStateListener(
