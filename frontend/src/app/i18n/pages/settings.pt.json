@@ -211,7 +211,7 @@
       "autoSync": "Sincronizar também na varredura de coleta após edições locais",
       "stream": "Enviar minhas noites para o CpapDash",
       "supportLogs": "Permitir que o suporte do CpapDash leia os registros desta instalação",
-      "supportLogsHint": "Desativado até você ativar. Quando ativado, o suporte do CpapDash pode ler o final do registro mostrado na página Registros e acompanhá-lo enquanto analisa um problema. Tokens e senhas são ocultados antes de cada linha ser enviada, e o CpapDash não guarda cópia. Desative quando quiser e nada mais será enviado.",
+      "supportLogsHint": "Desativado até você ativar. Quando ativado, o suporte do CpapDash pode ler o final do registro mostrado na página Registros e acompanhá-lo enquanto analisa um problema, e pode pedir o arquivo de diagnóstico de um Sleep Bridge (o que a página Dispositivos baixa, sem os dados de terapia). Tokens e senhas são ocultados antes de cada linha ser enviada, e o CpapDash não guarda cópia. Desative quando quiser e nada mais será enviado.",
       "streamHint": "Usa o mesmo token do hms-cpap da sincronização de equipamentos. Ao ativar, todas as noites que o hms-cpap guarda vão para a sua conta CpapDash, e depois cada noite nova à medida que é coletada. A coleta aqui continua igual, com ou sem acesso ao CpapDash. Ao desativar, ou ativar de novo, o registro do que foi enviado recomeça do zero. Também informa ao CpapDash como este hms-cpap está e quais dos seus dispositivos ele lê: as versões deles e se estão conectados. Nunca endereços, nomes ou senhas.",
       "streamState": {
         "connected": "Conectado ao CpapDash. {{files}} arquivo(s) enviados desde que o hms-cpap iniciou.",

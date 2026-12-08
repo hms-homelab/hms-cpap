@@ -407,7 +407,8 @@ private:
                     states_.push_back(v);
                 }
                 cv_.notify_all();
-            } else if (t == "logs" || t == "logs_end") {
+            } else if (t == "logs" || t == "logs_end" || t == "diagnostics_part" ||
+                       t == "diagnostics_end") {
                 // The support log's answers, as they came.
                 {
                     std::lock_guard<std::mutex> lk(mu_);

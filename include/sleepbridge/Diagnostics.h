@@ -40,6 +40,7 @@
 
 #include <cstddef>
 #include <ctime>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -82,6 +83,10 @@ struct DiagRequest {
     Json::Value bridge{Json::objectValue};   // its entry in GET /api/sleepbridge
     std::string app_version;
     std::string app_log;                     // hms-cpap's log file, or ""
+    /// Applied to the log's text before it goes into the file, when set: a
+    /// file that leaves this computer for CpapDash support has the install's
+    /// configured secrets masked out of its log. Unset: the log as it is.
+    std::function<std::string(const std::string&)> log_filter;
     int         days{kDiagKeepDays};         // batches stored this long ago or less
     bool        sectors{false};              // the batches themselves too
     std::time_t now{0};

@@ -211,7 +211,7 @@
       "autoSync": "Also sync on the collection sweep after local edits",
       "stream": "Send my nights to CpapDash",
       "supportLogs": "Let CpapDash support read this install's logs",
-      "supportLogsHint": "Off unless you turn it on. When on, CpapDash support can read the end of the log shown on the Logs page and follow it while they look into a problem. Tokens and passwords are masked before a line is sent, and CpapDash keeps no copy. Turn it off at any time and nothing more is sent.",
+      "supportLogsHint": "Off unless you turn it on. When on, CpapDash support can read the end of the log shown on the Logs page and follow it while they look into a problem, and can ask for a Sleep Bridge's diagnostics file (the one its Devices page downloads, without the therapy data). Tokens and passwords are masked before a line is sent, and CpapDash keeps no copy. Turn it off at any time and nothing more is sent.",
       "streamHint": "Uses the same hms-cpap token as equipment sync. When turned on, every night hms-cpap holds goes to your CpapDash account, then each new night as it is collected. Collection here carries on the same whether CpapDash can be reached or not. Turning this off, or on again, starts the record of what was sent over. It also tells CpapDash how this hms-cpap is doing and which of your devices it reads: their versions and whether they are connected. Never addresses, names or passwords.",
       "streamState": {
         "connected": "Connected to CpapDash. {{files}} file(s) sent since hms-cpap started.",

@@ -294,7 +294,10 @@ public:
     /// it said about itself over the days kept, and the batches stored in
     /// the last `days`, as addresses; `sectors` adds the batches themselves
     /// (the therapy data). Not ok, "no such bridge", for one never seen.
-    DiagFile diagnostics(const std::string& sender, int days = kDiagKeepDays, bool sectors = false);
+    /// `log_filter`, when set, is applied to hms-cpap's own log before it
+    /// goes into the file (DiagRequest::log_filter).
+    DiagFile diagnostics(const std::string& sender, int days = kDiagKeepDays, bool sectors = false,
+                         std::function<std::string(const std::string&)> log_filter = {});
 
 private:
     struct UpdateJob {

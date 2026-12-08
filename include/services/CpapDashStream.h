@@ -360,6 +360,13 @@ public:
     /// passwords this install is configured with). Asked as each answer goes.
     void setSupportLogSource(std::function<std::string()> path,
                              std::function<std::vector<std::string>()> secrets);
+    /// What a diagnostics request is answered from, under the same setting:
+    /// the diagnostics file of a Sleep Bridge ("" asks for the only one), its
+    /// log masked of `secrets`, never the batches themselves. Unset: every
+    /// request is answered "no_bridge".
+    using DiagSource = std::function<support_logs::DiagAnswer(
+        const std::string& sender, const std::vector<std::string>& secrets)>;
+    void setDiagnosticsSource(DiagSource source);
     /// SDD-084: the health changed. One state frame goes from the worker,
     /// carrying the health as it is when it goes: while one waits, another
     /// change adds nothing. While not connected nothing waits; the next
@@ -466,6 +473,7 @@ private:
     std::function<std::vector<std::string>()> log_secrets_;
     std::atomic<bool>                         support_logs_on_{false};
     support_logs::Stream                      log_stream_;
+    DiagSource                                diag_source_;   // guarded by mu_
     /// Send what the log stream has to say now; false when the link is lost.
     bool sendLogFrames(CpapDashLink& link, const std::vector<std::string>& frames);
 

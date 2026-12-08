@@ -1293,7 +1293,8 @@ void SleepBridgeService::sendUpdate(const std::string& sender, std::string image
     }
 }
 
-DiagFile SleepBridgeService::diagnostics(const std::string& sender, int days, bool sectors) {
+DiagFile SleepBridgeService::diagnostics(const std::string& sender, int days, bool sectors,
+                                         std::function<std::string(const std::string&)> log_filter) {
     DiagFile none;
     none.error = "no such bridge";
     if (!validSender(sender)) return none;
@@ -1304,6 +1305,7 @@ DiagFile SleepBridgeService::diagnostics(const std::string& sender, int days, bo
     rq.batches_dir = store_.batchesDir(sender);
     rq.app_version = opt_.app_version;
     rq.app_log     = opt_.app_log ? opt_.app_log() : std::string();
+    rq.log_filter  = std::move(log_filter);
     rq.days        = days;
     rq.sectors     = sectors;
     rq.now         = std::time(nullptr);
