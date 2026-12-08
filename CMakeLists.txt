@@ -249,6 +249,8 @@ else()
         # pin is something ONLY CI can catch. That is exactly how the v4.9.9
         # release build failed: the pin was left on v2026.1.3 while the code
         # had moved on to a field that tag did not have.
+        # v12.10.1 (fb95b76): a session's printed summary reads its start
+        # back in the thread's frame (issue #200).
         # v12.10.0 (694976e): SDD-016 ResventParser, a Resvent iBreeze card
         # (always built, no option); with v12.9.0's readPdatSoFar behind its
         # own option, not turned on here.
@@ -266,7 +268,7 @@ else()
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        694976e5d55ec151a56224d5adb699c5a927df67
+        GIT_TAG        fb95b76055c90a6101e9d39e46c29174e73dfbd4
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)

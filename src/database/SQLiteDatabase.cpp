@@ -182,7 +182,11 @@ bool SQLiteDatabase::connect() {
     // WAL mode for better concurrent-read performance
     exec("PRAGMA journal_mode=WAL");
     exec("PRAGMA foreign_keys=ON");
-    exec("PRAGMA busy_timeout=5000");
+    // A writer waits this long for another connection's write to end. The
+    // service has several connections (the collector, the stream, the local
+    // model, the web); at 5 s a night's summary written after a minute of work
+    // was thrown away because the collector was mid-write on a slow disk.
+    exec("PRAGMA busy_timeout=60000");
 
     createSchema();
 

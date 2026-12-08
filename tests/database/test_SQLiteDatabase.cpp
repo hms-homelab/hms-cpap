@@ -19,6 +19,7 @@
 #include <chrono>
 #include <filesystem>
 #include <string>
+#include <thread>
 #ifndef _WIN32
 #include <unistd.h>
 #else
@@ -1107,6 +1108,40 @@ TEST_F(SQLiteDatabaseTest, ExecuteQuery_NullColumnSerializesAsJsonNull) {
         "SELECT session_end FROM cpap_sessions WHERE device_id = ?", {"DEVQ2"});
     ASSERT_EQ(rows.size(), 1u);
     EXPECT_TRUE(rows[0]["session_end"].isNull());
+}
+
+// ============================================================================
+// Two connections on one file (issue #205)
+// ============================================================================
+
+// The service has several connections on the one file: the collector's, the
+// stream's, the local model's, a Reparse's, the web layer's. While one of them
+// is mid-write for longer than five seconds (a night re-derived on a slow
+// disk), a read on another answers at once and a write on another waits for
+// it, where it used to give up with "database is locked" and lose its work.
+TEST_F(SQLiteDatabaseTest, AnotherConnectionsLongWriteIsWaitedForAndNeverBlocksARead) {
+    const auto start = tpFromEpoch(kBaseEpoch);
+    ASSERT_TRUE(db_->saveSession(makeSession("DEV1", start)));
+
+    SQLiteDatabase writer(db_path_);
+    ASSERT_TRUE(writer.connect());
+    ASSERT_TRUE(writer.executeQueryChecked("BEGIN IMMEDIATE").ok) << "the other connection takes the write lock";
+
+    std::thread release([&writer] {
+        std::this_thread::sleep_for(seconds(6));
+        writer.executeQueryChecked("COMMIT");
+    });
+
+    const auto t0 = steady_clock::now();
+    EXPECT_TRUE(db_->sessionExists("DEV1", start));
+    EXPECT_LT(steady_clock::now() - t0, seconds(1)) << "a read does not wait for the writer";
+
+    const bool saved = db_->saveSession(makeSession("DEV1", start + hours(24), "20260207"));
+    const auto waited = steady_clock::now() - t0;
+    release.join();
+    EXPECT_TRUE(saved) << "the write waited for the lock instead of failing";
+    EXPECT_GE(waited, seconds(5)) << "it was held for longer than the old five-second limit";
+    EXPECT_TRUE(db_->sessionExists("DEV1", start + hours(24)));
 }
 
 TEST_F(SQLiteDatabaseTest, ExecuteQuery_BadSqlReturnsEmptyArray) {

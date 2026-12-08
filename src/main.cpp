@@ -1920,14 +1920,13 @@ int main(int argc, char** argv) {
                 bf_cfg.sleephq.enabled = config.sleephq.enabled;
                 bf_cfg.sleephq.auto_on_backfill = config.sleephq.auto_on_backfill;
 
-                // Separate DB connection (client libs not thread-safe)
-                std::shared_ptr<hms_cpap::IDatabase> bf_db;
-                if (config.database.type == "sqlite") {
-                    bf_db = db;
-                } else {
-                    bf_db = hms_cpap::makeDatabaseFromConfig();
-                    bf_db->connect();
-                }
+                // A connection of its own, on every engine. On SQLite it used
+                // to share the web layer's, behind that connection's one
+                // mutex, so every page waited for a Reparse's writes (issue
+                // #205: a page read took 55 s). Under WAL a reader on another
+                // connection does not wait for a writer.
+                std::shared_ptr<hms_cpap::IDatabase> bf_db = hms_cpap::makeDatabaseFromConfig();
+                bf_db->connect();
 
                 backfill_service = std::make_unique<hms_cpap::BackfillService>(
                     bf_cfg, bf_db);

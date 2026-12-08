@@ -1127,3 +1127,26 @@ TEST(LaterCheckpointStarts, ASessionsLaterFilesAreNamedByTheirStarts) {
     ASSERT_EQ(one.size(), 1u);
     EXPECT_TRUE(SessionDiscoveryService::laterCheckpointStarts(one[0]).empty());
 }
+
+// A ResMed PLD is named a second after the BRP it sits beside. That is the
+// session's own start: taken for a later checkpoint, it found the session's
+// own row, and every file of an import re-derived every night's summary.
+TEST(LaterCheckpointStarts, AFileNamedASecondAfterTheFirstIsTheSameStart) {
+    const auto one = SessionDiscoveryService::groupFiles(
+        {entry("20261130_201924_BRP.edf", 720), entry("20261130_201925_PLD.edf", 40),
+         entry("20261130_201925_SAD.edf", 40), entry("20261130_201924_EVE.edf", 1)},
+        "20261130");
+    ASSERT_EQ(one.size(), 1u);
+    EXPECT_TRUE(SessionDiscoveryService::laterCheckpointStarts(one[0]).empty())
+        << "one second apart is one start";
+
+    const auto two = SessionDiscoveryService::groupFiles(
+        {entry("20261130_201924_BRP.edf", 720), entry("20261130_201925_PLD.edf", 40),
+         entry("20261130_224924_BRP.edf", 720), entry("20261130_224925_PLD.edf", 40)},
+        "20261130");
+    ASSERT_EQ(two.size(), 1u);
+    const auto later = SessionDiscoveryService::laterCheckpointStarts(two[0]);
+    ASSERT_EQ(later.size(), 2u) << "the later checkpoint's BRP and PLD starts, not the first's PLD";
+    EXPECT_EQ(later[0] - two[0].session_start, std::chrono::minutes(150));
+    EXPECT_EQ(later[1] - two[0].session_start, std::chrono::minutes(150) + std::chrono::seconds(1));
+}

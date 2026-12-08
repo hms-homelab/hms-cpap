@@ -5474,6 +5474,10 @@ bool BurstCollectorService::parseAndStoreSession(
     for (const auto& at : SessionDiscoveryService::laterCheckpointStarts(session)) {
         if (!db_service_->sessionExists(device_id_, at)) continue;
         if (!As11NightImport::deleteSessionAt(*db_service_, device_id_, at)) continue;
+        // Found within a few seconds of `at`, deleted at `at` exactly: a row
+        // still there was not this one, and nothing was replaced. Counting it
+        // re-derived every night's summary for nothing.
+        if (db_service_->sessionExists(device_id_, at)) continue;
         ++replaced;
         std::cout << "CPAP: " << session.session_prefix
                   << " now holds a stretch stored as a session of its own: that row is removed" << std::endl;

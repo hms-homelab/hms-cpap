@@ -99,7 +99,12 @@ public:
      * own data under an earlier grouping (issue #188): the split between two
      * stretches depends on the files' modification stamps, which read
      * differently from a card and from a copy of it.
+     *
+     * A file named within kSameStartSeconds of the session's own start is
+     * not one of them: it is the same start (a PLD named a second after its
+     * BRP), and the stored session found near it is this session itself.
      */
+    static constexpr int kSameStartSeconds = 5;   ///< the window sessionExists() matches a start in
     static std::vector<std::chrono::system_clock::time_point> laterCheckpointStarts(
         const SessionFileSet& session);
 

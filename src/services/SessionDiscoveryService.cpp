@@ -100,7 +100,15 @@ SessionDiscoveryService::laterCheckpointStarts(const SessionFileSet& session) {
             const std::string prefix = extractSessionPrefix(name);
             if (prefix.empty()) continue;
             const auto at = parseSessionTime(prefix);
-            if (at == std::chrono::system_clock::time_point{} || at == session.session_start) continue;
+            if (at == std::chrono::system_clock::time_point{}) continue;
+            // A file named a second or two after the session's first one (a
+            // ResMed PLD beside its BRP) is the same start, not a later
+            // checkpoint: a stored session is found within
+            // kSameStartSeconds of a time, so asking for that file's start
+            // finds this session's own row.
+            const auto apart = at > session.session_start ? at - session.session_start
+                                                          : session.session_start - at;
+            if (apart <= std::chrono::seconds(kSameStartSeconds)) continue;
             if (std::find(out.begin(), out.end(), at) == out.end()) out.push_back(at);
         }
     };
