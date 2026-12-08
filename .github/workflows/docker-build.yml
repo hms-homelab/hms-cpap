@@ -983,7 +983,7 @@ jobs:
           $app = "$env:LOCALAPPDATA\Programs\HMS-CPAP"
           # The tray finds hms_cpap.exe by sitting next to it, so this layout IS
           # the contract between the two.
-          foreach ($f in @('HmsCpapInstaller.exe','hms_cpap.exe','static\browser\index.html','platforms\qwindows.dll','models\narrator-v1\model.gguf')) {
+          foreach ($f in @('HmsCpapInstaller.exe','hms_cpap.exe','static\browser\index.html','platforms\qwindows.dll','webview\qtwebview_webview2.dll','models\narrator-v1\model.gguf')) {
             if (-not (Test-Path "$app\$f")) { throw "missing after install: $f" }
             Write-Host "  ok $f"
           }

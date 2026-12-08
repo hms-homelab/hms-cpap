@@ -115,6 +115,10 @@ Source: "..\..\dist-windows\iconengines\*";        DestDir: "{app}\iconengines";
 Source: "..\..\dist-windows\tls\*";                DestDir: "{app}\tls";                Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\..\dist-windows\networkinformation\*"; DestDir: "{app}\networkinformation"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "..\..\dist-windows\generic\*";            DestDir: "{app}\generic";            Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+; The dashboard's own window: Qt WebView's plugin for the system's web view.
+; Without it the app opens the browser instead. No skipifsourcedoesntexist:
+; CI asserts the build produced it, so its absence is a build fault.
+Source: "..\..\dist-windows\webview\*";            DestDir: "{app}\webview";            Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
 ; The old name's shortcuts: a Start menu folder and a desktop link still saying
