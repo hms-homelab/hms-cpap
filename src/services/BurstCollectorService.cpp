@@ -4684,7 +4684,12 @@ bool BurstCollectorService::executeBurstCycle() {
             std::cout << "\n" << std::string(60, '-') << std::endl;
             std::cout << "📋 Latest Session Summary:" << std::endl;
             std::cout << std::string(60, '-') << std::endl;
-            std::cout << latest->toString() << std::endl;
+            {
+                // Issue #200: the session's times are labels (SDD-074 D4), so
+                // they read back as the machine's wall clock in their frame.
+                cpapdash::parser::WallClockLabels labels;
+                std::cout << latest->toString() << std::endl;
+            }
             std::cout << std::string(60, '-') << std::endl;
 
             data_publisher_->publishSession(*latest);

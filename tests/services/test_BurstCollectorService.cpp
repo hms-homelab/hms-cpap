@@ -6769,3 +6769,59 @@ TEST(BurstForceDone, ADoneByHandClosesAtTheDataEnd) {
     }
 }
 }  // namespace burst_orch
+
+namespace burst_orch {
+// Issue #200: the session summary a burst prints showed the start moved by the
+// host's zone, because it was read back outside the parser's label frame. It
+// shows the machine's wall clock, as every other session time in the log does.
+TEST_F(BurstOrchestrationTest, Issue200_TheSessionSummaryShowsTheMachinesStart) {
+    namespace fs = std::filesystem;
+    const std::string device = "i200_" + std::to_string(::getpid());
+    const auto path = (fs::temp_directory_path() / (device + ".db")).string();
+    fs::remove(path);
+    auto db = std::make_shared<SQLiteDatabase>(path);
+    ASSERT_TRUE(db->connect());
+
+    const std::string tal = std::string("+0\x14\x14", 4) + '\0' + '\0';
+    auto fake = std::make_unique<FakeDataSource>();
+    const std::string stamp = "20261014_003753";
+    const std::string brp = edfBytes(stamp, "Flow.40ms", false, 30 * 60, 25);
+    fake->date_folders = {"20261013"};
+    fake->folder_files["20261013"] = {
+        mkEntry(stamp + "_BRP.edf", static_cast<int>(brp.size() / 1024)),
+        mkEntry(stamp + "_EVE.edf", 0)};
+    fake->bytes[stamp + "_BRP.edf"] = brp;
+    fake->bytes[stamp + "_EVE.edf"] = edfBytes(stamp, "EDF Annotations", true, 1, 3, tal);
+
+    long long now = kSdd054T0;
+    auto discovery = std::make_unique<SessionDiscoveryService>(*fake);
+    setenv("CPAP_DEVICE_ID", device.c_str(), 1);
+    auto publisher = std::make_unique<DataPublisherService>(std::shared_ptr<hms::MqttClient>{}, db);
+    auto svc = std::make_unique<BurstCollectorService>(60);
+    unsetenv("CPAP_DEVICE_ID");
+    svc->injectDependenciesForTest(db, std::move(fake), std::move(publisher), std::move(discovery));
+    svc->setSourceForTest("ezshare");
+    onSdd054Clock(*svc, now);
+
+    // A host west of UTC, as the report's add-on was: the summary keeps the
+    // machine's own 00:37:53, not 19:37:53 the day before.
+    const char* old_tz = std::getenv("TZ");
+    const bool had_tz = old_tz != nullptr;
+    const std::string saved = had_tz ? old_tz : "";
+    setenv("TZ", "America/New_York", 1);
+    tzset();
+    ::testing::internal::CaptureStdout();
+    svc->runBurstCycleForTest();
+    const std::string out = ::testing::internal::GetCapturedStdout();
+    if (had_tz) setenv("TZ", saved.c_str(), 1);
+    else unsetenv("TZ");
+    tzset();
+
+    ASSERT_NE(out.find("Latest Session Summary"), std::string::npos) << out;
+    EXPECT_NE(out.find("Start: 2026-10-14 00:37:53\n"), std::string::npos) << out;
+
+    svc.reset();
+    db.reset();
+    fs::remove(path);
+}
+}  // namespace burst_orch
