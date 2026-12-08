@@ -89,6 +89,13 @@ public:
     /// does not. When it is EMPTY the DATALOG directory is walked instead: a
     /// night that predates the table, or one sitting on disk that was never
     /// parsed, must still export rather than export nothing.
+    /// The card root a night is exported from, and watched in while it settles.
+    /// Ticket 210: a local source (a Sleep Bridge's rebuilt card, a mounted
+    /// card) is never copied into the archive (LocalDataSource, SDD-040 D1), so
+    /// for it this is CPAP_LOCAL_DIR; every other source is copied into
+    /// CPAP_ARCHIVE_DIR and exports from there. Empty when neither is set.
+    static std::string exportCardRoot();
+
     static std::vector<ExportFile> collectExportFiles(
         const std::string& date_folder,
         const std::string& datalog_dir,
