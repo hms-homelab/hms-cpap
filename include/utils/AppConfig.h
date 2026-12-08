@@ -498,6 +498,12 @@ struct AppConfig {
         /// holds goes to wss://api.cpapdash.com/socket/v1/hms; off or on again,
         /// the record of what was sent is cleared.
         bool stream = false;
+        /// "Let CpapDash support read this install's logs". The owner's own
+        /// switch, off by default: on, the support log's tail is answered to
+        /// CpapDash support over the same socket and followed while they
+        /// watch, every line with its secrets masked. Off, a request is
+        /// refused and nothing leaves. Nothing but this install can set it.
+        bool support_logs = false;
     } cpapdash;
 
     /// SDD-078: the night's SpO2 from Garmin Connect, as an oximetry source.
@@ -1014,6 +1020,7 @@ struct AppConfig {
                 if (cd.contains("token"))     config.cpapdash.token = cd["token"];
                 if (cd.contains("auto_sync")) config.cpapdash.auto_sync = cd["auto_sync"];
                 if (cd.contains("stream"))    config.cpapdash.stream = cd["stream"];
+                if (cd.contains("support_logs")) config.cpapdash.support_logs = cd["support_logs"];
             }
 
             if (j.contains("garmin")) {
@@ -1204,6 +1211,7 @@ struct AppConfig {
             j["cpapdash"]["token"] = cpapdash.token;
             j["cpapdash"]["auto_sync"] = cpapdash.auto_sync;
             j["cpapdash"]["stream"] = cpapdash.stream;
+            j["cpapdash"]["support_logs"] = cpapdash.support_logs;
 
             // SDD-078: verbatim, as the token above.
             j["garmin"]["enabled"]       = garmin.enabled;
@@ -1402,6 +1410,7 @@ struct AppConfig {
         j["cpapdash"]["token"] = cpapdash.token.empty() ? "" : "********";
         j["cpapdash"]["auto_sync"] = cpapdash.auto_sync;
         j["cpapdash"]["stream"] = cpapdash.stream;
+        j["cpapdash"]["support_logs"] = cpapdash.support_logs;
 
         // SDD-078: masked as the token is. Garmin's session tokens are read
         // back masked and never taken from the page (PUT /api/config).

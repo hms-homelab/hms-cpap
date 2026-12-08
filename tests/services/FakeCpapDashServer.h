@@ -172,6 +172,9 @@ public:
     /// SDD-084: every {"t":"state"} frame, in arrival order.
     std::vector<Json::Value> states() { std::lock_guard<std::mutex> lk(mu_); return states_; }
     size_t statesLocked() const { return states_.size(); }
+    /// Every {"t":"logs"} and {"t":"logs_end"} frame, in arrival order.
+    std::vector<Json::Value> logs() { std::lock_guard<std::mutex> lk(mu_); return logs_; }
+    size_t logsLocked() const { return logs_.size(); }
     long long chunkBytesLocked() const { return chunk_bytes_; }
     std::vector<Ready> readies() { std::lock_guard<std::mutex> lk(mu_); return readies_; }
     long long chunkBytes() { std::lock_guard<std::mutex> lk(mu_); return chunk_bytes_; }
@@ -404,6 +407,13 @@ private:
                     states_.push_back(v);
                 }
                 cv_.notify_all();
+            } else if (t == "logs" || t == "logs_end") {
+                // The support log's answers, as they came.
+                {
+                    std::lock_guard<std::mutex> lk(mu_);
+                    logs_.push_back(v);
+                }
+                cv_.notify_all();
             } else if (t == "file_ready") {
                 const uint32_t req = v.get("req_id", 0).asUInt();
                 const uint32_t n = v.get("chunks", 0).asUInt();
@@ -490,6 +500,7 @@ private:
     std::map<std::string, std::string> last_headers_;
     Json::Value last_hello_;
     std::vector<Json::Value> states_;
+    std::vector<Json::Value> logs_;
     std::vector<Ready> readies_;
     std::map<std::string, std::string> landed_;
     std::map<std::string, std::string> oxi_landed_;

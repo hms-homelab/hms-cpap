@@ -267,6 +267,8 @@ set(TEST_SOURCES
     services/test_CpapDashSyncService.cpp
     # platform SDD-059: the uploader, against a local server speaking its frames.
     services/test_CpapDashStream.cpp
+    # The support log read over the socket, with the owner's leave.
+    services/test_SupportLogs.cpp
     # SDD-079: each file says its source, and oximetry goes too (the contract
     # fixtures in tests/fixtures/cpapdash-stream/, the oximetry outbox).
     services/test_CpapDashOximetry.cpp

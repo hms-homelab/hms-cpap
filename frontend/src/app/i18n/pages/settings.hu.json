@@ -210,6 +210,8 @@
       "tokenHint": "Hozza létre a cpapdash.com oldalon: Beállítások, hms-cpap. Nem jár le, és ott bármikor visszavonhatja. Kitakarva tároljuk: hagyja érintetlenül a maszkolt értéket a jelenlegi token megtartásához.",
       "autoSync": "Szinkronizálás a gyűjtési körben is, helyi szerkesztés után",
       "stream": "Éjszakáim küldése a CpapDash-be",
+      "supportLogs": "A CpapDash támogatás olvashatja ennek a telepítésnek a naplóit",
+      "supportLogsHint": "Kikapcsolva, amíg be nem kapcsolod. Bekapcsolva a CpapDash támogatás elolvashatja a Naplók oldalon látható napló végét, és követheti, amíg egy hibát vizsgál. A tokeneket és jelszavakat minden sor elküldése előtt kitakarjuk, és a CpapDash nem őriz másolatot. Bármikor kikapcsolhatod, és onnantól semmi sem megy el.",
       "streamHint": "Ugyanazt a hms-cpap tokent használja, mint az eszközszinkron. Bekapcsolás után a hms-cpap minden tárolt éjszakája a CpapDash-fiókodba kerül, majd minden új éjszaka, ahogy begyűjtésre kerül. A gyűjtés itt ugyanúgy folytatódik, akár elérhető a CpapDash, akár nem. Kikapcsoláskor vagy újbóli bekapcsoláskor az elküldöttek nyilvántartása elölről indul. Azt is közli a CpapDash-sel, hogyan működik ez a hms-cpap, és mely eszközeidet olvassa: a verziójukat, és hogy csatlakoztatva vannak-e. Címeket, neveket és jelszavakat soha.",
       "streamState": {
         "connected": "Kapcsolódva a CpapDash-hez. {{files}} fájl elküldve a hms-cpap indulása óta.",

@@ -635,6 +635,7 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
             config_->cpapdash.token = cd["token"].asString();
         if (cd.isMember("auto_sync")) config_->cpapdash.auto_sync = cd["auto_sync"].asBool();
         if (cd.isMember("stream"))    config_->cpapdash.stream = cd["stream"].asBool();
+        if (cd.isMember("support_logs")) config_->cpapdash.support_logs = cd["support_logs"].asBool();
     }
 
     // SDD-078 D1/D4: the Garmin account, masked as the token is. A changed
@@ -706,7 +707,8 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
     }
     // platform SDD-059: the switch and the token reach the running uploader;
     // the switch changing clears its index (D5).
-    if (stream_) stream_->apply({config_->cpapdash.stream, config_->cpapdash.token});
+    if (stream_) stream_->apply({config_->cpapdash.stream, config_->cpapdash.token,
+                                 config_->cpapdash.support_logs});
     // SDD-078 D2: saved Garmin settings are an event: sign in, then fetch.
     if (garmin_ && garmin_changed) garmin_->onSettingsSaved();
     // SDD-084: a Settings save is the health model's event too: the source,
@@ -944,6 +946,7 @@ void CpapController::setupApply(const drogon::HttpRequestPtr& req,
         if (c.isMember("token"))     config_->cpapdash.token     = c["token"].asString();
         if (c.isMember("auto_sync")) config_->cpapdash.auto_sync = c["auto_sync"].asBool();
         if (c.isMember("stream"))    config_->cpapdash.stream    = c["stream"].asBool();
+        if (c.isMember("support_logs")) config_->cpapdash.support_logs = c["support_logs"].asBool();
     }
 
     config_->setup_complete = true;

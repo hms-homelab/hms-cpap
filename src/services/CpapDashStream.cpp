@@ -453,7 +453,8 @@ std::string binaryHeader(uint32_t req_id, uint32_t seq, bool last, uint16_t kind
 }
 
 std::string helloFrame(const std::string& version, const std::string& source,
-                       const std::string& machine_clock, const Json::Value& health) {
+                       const std::string& machine_clock, const Json::Value& health,
+                       bool support_logs) {
     Json::Value v;
     v["t"]      = "hello";
     v["mode"]   = "hms";
@@ -463,16 +464,19 @@ std::string helloFrame(const std::string& version, const std::string& source,
     v["state"]["source"] = source;
     if (!machine_clock.empty()) v["state"][kMachineClockField] = machine_clock;   // SDD-074
     if (health.isObject()) v["state"]["health"] = health;                        // SDD-084
+    // Only when on: an install that has not allowed it says nothing new.
+    if (support_logs) v["state"]["support_logs"] = true;
     return compact(v);
 }
 
 std::string stateFrame(const std::string& source, const std::string& machine_clock,
-                       const Json::Value& health) {
+                       const Json::Value& health, bool support_logs) {
     Json::Value v;
     v["t"] = "state";
     v["state"]["source"] = source;
     if (!machine_clock.empty()) v["state"][kMachineClockField] = machine_clock;
     v["state"]["health"] = health;
+    if (support_logs) v["state"]["support_logs"] = true;
     return compact(v);
 }
 
@@ -748,10 +752,28 @@ void CpapDashStreamer::apply(const Settings& s) {
             if (s.stream != settings_.stream || s.token != settings_.token) ++gen_;
         }
         applied_ = true;
+        // The owner's leave to read the log changed: the state says so on the
+        // same connection (a state frame), and a stream that is running ends
+        // at its next tick. No reconnect for it.
+        if (s.support_logs != settings_.support_logs) health_pending_.store(true);
+        support_logs_on_.store(s.support_logs);
         settings_ = s;
         status_.stream = s.stream;
     }
     cv_.notify_all();
+}
+
+void CpapDashStreamer::setSupportLogSource(std::function<std::string()> path,
+                                           std::function<std::vector<std::string>()> secrets) {
+    std::lock_guard<std::mutex> lk(mu_);
+    log_path_    = std::move(path);
+    log_secrets_ = std::move(secrets);
+}
+
+bool CpapDashStreamer::sendLogFrames(CpapDashLink& link, const std::vector<std::string>& frames) {
+    for (const auto& f : frames)
+        if (!link.sendText(f)) return false;
+    return true;
 }
 
 void CpapDashStreamer::start() {
@@ -1194,6 +1216,34 @@ std::optional<CpapDashStreamer::SessionEnd> CpapDashStreamer::handle(CpapDashLin
         std::cerr << kTag << "CpapDash: " << v.get("error", "").asString() << std::endl;
     } else if (t == "file_ack") {
         // An ack for a file this connection no longer waits on: nothing moves.
+    } else if (t == "logs" || t == "logs_stop") {
+        // CpapDash support asks for the support log. Answered only with the
+        // owner's setting on; off, the answer is a refusal and no line.
+        std::function<std::string()> path_of;
+        std::function<std::vector<std::string>()> secrets_of;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            path_of    = log_path_;
+            secrets_of = log_secrets_;
+        }
+        const bool allowed = support_logs_on_.load();
+        std::vector<std::string> frames;
+        if (t == "logs_stop") {
+            frames = log_stream_.onStop(v);
+        } else {
+            frames = log_stream_.onRequest(v, allowed, path_of ? path_of() : std::string(),
+                                           secrets_of ? secrets_of() : std::vector<std::string>(),
+                                           std::chrono::steady_clock::now());
+            std::cout << kTag << "CpapDash support asked for the log: "
+                      << (allowed ? (log_stream_.following() ? "sent, and followed" : "sent")
+                                  : "refused (the setting is off)")
+                      << std::endl;
+        }
+        if (!sendLogFrames(link, frames)) {
+            SessionEnd e;
+            e.end = End::Closed;
+            return e;
+        }
     }
     return std::nullopt;
 }
@@ -1219,8 +1269,11 @@ CpapDashStreamer::SessionEnd CpapDashStreamer::session(CpapDashLink& link, uint6
     // the health as it is now, so a change made while away is in it and no
     // state frame is owed for it.
     health_pending_.store(false);
+    // A log stream belongs to the connection it was asked on.
+    log_stream_.reset();
     link.sendText(cdstream::helloFrame(version_, source_now(), clock_now(),
-                                       health_of ? health_of() : Json::Value()));
+                                       health_of ? health_of() : Json::Value(),
+                                       support_logs_on_.load()));
     const auto hello_by = std::chrono::steady_clock::now() + t.hello_timeout;
     bool acked = false;
     while (!acked) {
@@ -1275,8 +1328,30 @@ CpapDashStreamer::SessionEnd CpapDashStreamer::session(CpapDashLink& link, uint6
         // SDD-084: the health changed since the last frame: one state frame,
         // the whole state, the health as it is as it goes.
         if (health_of && health_pending_.exchange(false)) {
-            if (!link.sendText(cdstream::stateFrame(source_now(), clock_now(), health_of()))) {
+            if (!link.sendText(cdstream::stateFrame(source_now(), clock_now(), health_of(),
+                                                    support_logs_on_.load()))) {
                 health_pending_.store(true);
+                SessionEnd lost;
+                lost.end = End::Closed;
+                lost.connected = true;
+                return lost;
+            }
+        }
+        // A followed log stream: what was written since its last answer, or
+        // its end (the owner turned the setting off, or its time ran out).
+        if (log_stream_.following()) {
+            std::function<std::string()> path_of;
+            std::function<std::vector<std::string>()> secrets_of;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                path_of    = log_path_;
+                secrets_of = log_secrets_;
+            }
+            const auto frames = log_stream_.tick(
+                support_logs_on_.load(), path_of ? path_of() : std::string(),
+                secrets_of ? secrets_of() : std::vector<std::string>(),
+                std::chrono::steady_clock::now());
+            if (!sendLogFrames(link, frames)) {
                 SessionEnd lost;
                 lost.end = End::Closed;
                 lost.connected = true;
