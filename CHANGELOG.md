@@ -5,7 +5,7 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [8.2.2] - 2026-12-08
+## [8.2.1] - 2026-12-08
 
 ### Changed
 - **One night's summary is written at a time (the local sleep model).** The
@@ -19,8 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while a summary is being written (they wait for the next cycle), and a
   summary waits for a cycle that is reading them. Tonight's night is read
   either way.
-
-## [8.2.1] - 2026-12-08
 
 ### Fixed
 - **An import no longer re-derives every night after each file.** Reading a
@@ -38,13 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   else able to write. It was an upgrade step for installs older than 5.2.4
   and has not been needed since: every night is worked out as it is read. It
   no longer runs at start.
-
-### Added
-- **Settings, Database: "Recompute every night's summary".** The step that
-  ran at every start, for whoever wants it (an install upgraded from before
-  5.2.4 whose old nights still show the machine's figures). It runs in the
-  background between two syncs, one night at a time on SQLite, so pages and
-  other writes carry on.
 - **A slow database write is waited for (SQLite).** Another part of the
   service waits up to a minute for a write in progress, where it gave up
   after five seconds.
@@ -62,6 +53,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   card) finds its files.** With an archive folder set, the export looked
   only there, where a local source's files never are: every night logged
   "no files to export" and retried forever. It reads the card's own folder.
+
+### Added
+- **Settings, Database: "Recompute every night's summary".** The step that
+  ran at every start, for whoever wants it (an install upgraded from before
+  5.2.4 whose old nights still show the machine's figures). It runs in the
+  background between two syncs, one night at a time on SQLite, so pages and
+  other writes carry on.
 
 ## [8.2.0] - 2026-12-08
 
