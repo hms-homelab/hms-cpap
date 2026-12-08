@@ -5,6 +5,16 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **The session summary in the log shows the machine's start (#200).** The
+  summary a burst prints before publishing read the start back outside the
+  parser's label frame, so it was moved by the host's zone (19:37:53 the day
+  before for a 00:37:53 start on a host at UTC-5). It is now printed in the
+  label frame, as the night's other times are. Needs the parser release with
+  the matching `toString()` change.
+
 ## [8.1.3] - 2026-12-08
 
 ### Added
