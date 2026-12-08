@@ -6652,6 +6652,86 @@ TEST_F(BurstOrchestrationTest, Issue163_ASettledBlockWithNoRecordsDoesNotKeepIts
     fs::remove(path);
 }
 
+// ── Issue #198 ──────────────────────────────────────────────────────────────
+//
+// A card read late: away for days, or its history read at install. The burst
+// that sees a night's files stop closed it at the clock, so the night ended
+// when it was read, days after its data. It ends where its data ends, as a
+// local folder's night and a night closed by hand (#185) do.
+TEST_F(BurstOrchestrationTest, Issue198_ACardNightReadLateEndsWhereItsDataEnds) {
+    namespace fs = std::filesystem;
+    const std::string device = "late_end_" + std::to_string(::getpid());
+    const auto path = (fs::temp_directory_path() / (device + ".db")).string();
+    fs::remove(path);
+    auto db = std::make_shared<SQLiteDatabase>(path);
+    ASSERT_TRUE(db->connect());
+
+    const std::string tal = std::string("+0\x14\x14", 4) + '\0' + '\0';
+    auto fake = std::make_unique<FakeDataSource>();
+    auto put = [&](const std::string& folder, const std::string& stamp, int records) {
+        const std::string brp = edfBytes(stamp, "Flow.40ms", false, records, 25);
+        const std::string eve = edfBytes(stamp, "EDF Annotations", true, 1, 3, tal);
+        fake->folder_files[folder].push_back(
+            mkEntry(stamp + "_BRP.edf", std::max(1, static_cast<int>(brp.size() / 1024))));
+        fake->folder_files[folder].push_back(mkEntry(stamp + "_EVE.edf", 0));
+        fake->bytes[stamp + "_BRP.edf"] = brp;
+        fake->bytes[stamp + "_EVE.edf"] = eve;
+    };
+    // Two nights at 22:00 on the machine's clock (UTC-4), three and two days
+    // before today: read late, but younger than the settled-night sweep's five
+    // days (which reads the real clock), so the burst is what closes them.
+    long long now = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const long long machine_day = (now - 4 * 3600) / 86400 * 86400;
+    auto wallText = [](long long s, const char* fmt) {
+        const std::time_t t = static_cast<std::time_t>(s);
+        std::tm tm{};
+        gmtime_r(&t, &tm);
+        char buf[32];
+        std::strftime(buf, sizeof buf, fmt, &tm);
+        return std::string(buf);
+    };
+    std::vector<std::string> starts;
+    for (int back : {3, 2}) {
+        const long long start = machine_day - back * 86400 + 22 * 3600;
+        const std::string folder = wallText(start, "%Y%m%d");
+        fake->date_folders.push_back(folder);
+        put(folder, wallText(start, "%Y%m%d_%H%M%S"), 30 * 60);
+        starts.push_back(wallText(start, "%Y-%m-%d %H:%M:%S"));
+    }
+    const long long t0 = now;
+    auto discovery = std::make_unique<SessionDiscoveryService>(*fake);
+    setenv("CPAP_DEVICE_ID", device.c_str(), 1);
+    auto publisher = std::make_unique<DataPublisherService>(std::shared_ptr<hms::MqttClient>{}, db);
+    auto svc = std::make_unique<BurstCollectorService>(60);
+    unsetenv("CPAP_DEVICE_ID");
+    svc->injectDependenciesForTest(db, std::move(fake), std::move(publisher), std::move(discovery));
+    svc->setSourceForTest("ezshare");
+    onSdd054Clock(*svc, now);
+
+    for (long long m : {0, 1, 6, 36, 66, 70}) {
+        now = t0 + m * kSdd054Min;
+        svc->runBurstCycleForTest();
+    }
+
+    for (const auto& stamp : starts) {
+        const auto rows = db->executeQuery(
+            "SELECT session_end, duration_seconds FROM cpap_sessions WHERE device_id = ? AND session_start = ?",
+            {device, stamp});
+        ASSERT_EQ(rows.size(), 1u) << stamp << " was not stored";
+        const std::string end = rows[0]["session_end"].asString();
+        ASSERT_FALSE(end.empty()) << stamp << " was never closed";
+        const auto start = wall::point(*wall::parseText(stamp));
+        const auto span = std::chrono::seconds(std::stoll(rows[0]["duration_seconds"].asString()));
+        EXPECT_EQ(end.substr(0, 19), wall::text(start + span))
+            << stamp << " closed on the clock, not where its data ends";
+    }
+
+    svc.reset();
+    db.reset();
+    fs::remove(path);
+}
+
 }  // namespace burst_orch
 
 namespace burst_orch {

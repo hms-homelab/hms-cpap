@@ -5,6 +5,37 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.2.0] - 2026-12-08
+
+### Added
+- **The dashboard opens in a window of the app's own (macOS and Windows).**
+  Open Dashboard no longer sends you to the browser: the page opens in the
+  desktop app's own window, drawn by the system's web view (WKWebView on
+  macOS, Edge WebView2 on Windows). Back, Forward, Reload and "Open in
+  browser" are on a small bar, and the window keeps its size and place. The
+  browser is still used when the window cannot show the page, for example on
+  a Windows PC without the WebView2 runtime.
+- **CpapDash support can ask for a Sleep Bridge's diagnostics file, under the
+  same setting as the log.** With "Let CpapDash support read this install's
+  logs" on, support can also ask for the file the Devices page downloads for
+  a bridge (which files a rebuild holds, the card layout, the bridge's state
+  history). It never carries the therapy data, the log inside it is masked of
+  your tokens and passwords, CpapDash keeps no copy, and each request is
+  written to your own log. With the setting off the request is refused and no
+  file is made.
+
+### Fixed
+- **A card night read late ends where its data ends (#198).** The burst
+  that sees a card session's files stop closed it at the clock. A night read
+  days after it ended (the card away, or its history read at install) got the
+  read time as its end, up to days after its data; its length was right. It
+  now closes at its start plus its stored length, as a local folder's night
+  and a night closed by hand (#185) do. A session with no stored length still
+  closes on the clock. Thanks to @nathanzm.
+
+### Changed
+- Windows builds use Qt 6.12 (the system web view needs it).
+
 ## [8.1.3] - 2026-12-08
 
 ### Added
