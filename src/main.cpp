@@ -44,6 +44,7 @@
 #include "health/HealthFeed.h"
 #include "services/MyAirService.h"
 #include "web/IngressBase.h"
+#include "web/SpaShell.h"
 #include "web/DataMoveServer.h"
 #include "web/QueryService.h"
 #ifndef _WIN32
@@ -2243,10 +2244,7 @@ int main(int argc, char** argv) {
                         hms_cpap::ingress::rewriteBaseHref(html, prefix);
                     }
 
-                    auto resp = drogon::HttpResponse::newHttpResponse();
-                    resp->setContentTypeCode(drogon::CT_TEXT_HTML);
-                    resp->setBody(std::move(html));
-                    return resp;
+                    return hms_cpap::spa::shellResponse(std::move(html));
                 };
 
                 // Pre-routing, because it is the only hook that has the request
@@ -2305,9 +2303,7 @@ int main(int argc, char** argv) {
 
                 drogon::app().setCustomErrorHandler(
                     [](drogon::HttpStatusCode code) -> drogon::HttpResponsePtr {
-                        Json::Value err;
-                        err["error"] = static_cast<int>(code);
-                        return drogon::HttpResponse::newHttpJsonResponse(err);
+                        return hms_cpap::spa::errorResponse(code);
                     });
             }
 

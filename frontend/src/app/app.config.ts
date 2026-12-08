@@ -5,7 +5,7 @@ import {
   provideBrowserGlobalErrorListeners,
   provideZoneChangeDetection,
 } from '@angular/core';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withNavigationErrorHandler } from '@angular/router';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { TranslateLoader, provideTranslateService } from '@ngx-translate/core';
 
@@ -13,12 +13,24 @@ import { routes } from './app.routes';
 import { apiBaseInterceptor } from './interceptors/api-base.interceptor';
 import { BundledTranslateLoader } from './i18n/bundled-loader';
 import { LanguageService } from './services/language.service';
+import { claimStaleReload, isStaleBuildError, reloadUrl } from './utils/stale-build';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes),
+    // A page from an older build whose script is gone loads again, once.
+    provideRouter(
+      routes,
+      withNavigationErrorHandler(e => {
+        if (!isStaleBuildError(e.error)) return;
+        let storage: Storage | null = null;
+        try { storage = sessionStorage; } catch { /* storage disabled */ }
+        if (claimStaleReload(storage, Date.now())) {
+          location.assign(reloadUrl(document.baseURI, e.url));
+        }
+      }),
+    ),
     // SDD-021: rewrites root-absolute /api calls to sit under <base href>, so
     // the same build works at the root and underneath a Home Assistant Ingress
     // prefix. A no-op outside Ingress.
