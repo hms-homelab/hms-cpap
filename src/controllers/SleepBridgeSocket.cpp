@@ -289,8 +289,11 @@ void AdmitFilter::doFilter(const drogon::HttpRequestPtr& req, drogon::FilterCall
     if (!g_service->available())
         return fcb(jsonError(drogon::k501NotImplemented, "The Sleep Bridge is not in this build"));
     std::string why;
-    const auto who = admit([&](const std::string& h) { return req->getHeader(h); }, &why);
+    auto who = admit([&](const std::string& h) { return req->getHeader(h); }, &why);
     if (!who) return fcb(jsonError(drogon::k400BadRequest, why));
+    // The bridge's address on this network, for Devices and the log. It is
+    // what the socket says, never a header: a bridge cannot state another's.
+    who->address = req->getPeerAddr().toIp();
     req->attributes()->insert(kWhoAttr, *who);
     fccb();
 }

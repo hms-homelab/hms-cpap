@@ -157,7 +157,8 @@
     },
     "sleepbridge": {
       "lastWrite": "Última gravação",
-      "chip": "Chip",
+      "chip": "Endereço MAC Wi-Fi",
+      "address": "Endereço IP",
       "files": "Arquivos: {{complete}} completos, {{held}} retidos",
       "holding": "Última noite retida: {{reason}}",
       "learned": "Cartão aprendido",

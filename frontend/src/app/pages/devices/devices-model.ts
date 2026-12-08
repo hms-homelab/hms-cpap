@@ -136,6 +136,18 @@ export function errorText(e: any): string {
   return e?.error?.error || e?.message || '';
 }
 
+/**
+ * A Sleep Bridge's chip id is its Wi-Fi MAC, twelve hex digits. Written the
+ * way a router lists it (AA:BB:CC:DD:EE:FF) so it can be matched there.
+ * Anything that is not twelve hex digits is shown as it came.
+ */
+export function macText(chip: string | null | undefined): string {
+  const raw = (chip ?? '').trim();
+  const hex = raw.replace(/[:-]/g, '');
+  if (!/^[0-9a-fA-F]{12}$/.test(hex)) return raw;
+  return hex.toUpperCase().match(/.{2}/g)!.join(':');
+}
+
 /** The cost sentence shown with the recording warning, by action. */
 export function costKey(action: string): string {
   switch (action) {

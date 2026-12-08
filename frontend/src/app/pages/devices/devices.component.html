@@ -188,7 +188,10 @@
               </div>
               <div class="hint">{{ 'devices.sleepbridge.cardsHint' | translate }}</div>
             </dd></div>
-          <div *ngIf="d.detail.chip_id"><dt>{{ 'devices.sleepbridge.chip' | translate }}</dt><dd class="mono">{{ d.detail.chip_id }}</dd></div>
+          <!-- Where the bridge is on this network: the address its connection came
+               from, and its Wi-Fi MAC as a router lists it. -->
+          <div *ngIf="d.detail.address"><dt>{{ 'devices.sleepbridge.address' | translate }}</dt><dd class="mono">{{ d.detail.address }}</dd></div>
+          <div *ngIf="d.detail.chip_id"><dt>{{ 'devices.sleepbridge.chip' | translate }}</dt><dd class="mono">{{ macText(d.detail.chip_id) }}</dd></div>
           <!-- SDD-073 D8: its folder and card format, and the source set from them. -->
           <div class="wide"><dd>
             <app-bridge-source [sender]="d.id" [cardRoot]="d.detail.card_root || ''"

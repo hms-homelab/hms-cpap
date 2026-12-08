@@ -39,6 +39,7 @@ struct Admission {
     std::string sender;    // X-Coyote-Sender
     std::string machine;   // X-Coyote-Machine, may be empty
     std::string chip_id;   // X-Chip-Id, shown only
+    std::string address;   // where the connection came from, shown only; "" unknown
 };
 
 /// The admission, or nullopt with `why` set. `header` returns "" for a header

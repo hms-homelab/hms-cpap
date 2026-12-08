@@ -157,7 +157,8 @@
     },
     "sleepbridge": {
       "lastWrite": "Utolsó írás",
-      "chip": "Chip",
+      "chip": "Wi-Fi MAC-cím",
+      "address": "IP-cím",
       "files": "Fájlok: {{complete}} teljes, {{held}} visszatartva",
       "holding": "Az előző éjszaka visszatartva: {{reason}}",
       "learned": "Megtanult kártya",
