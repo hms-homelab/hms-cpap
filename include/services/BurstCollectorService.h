@@ -234,6 +234,15 @@ public:
     /// repeated calls collapse into the one pending request.
     SyncNowOutcome requestSyncNow();
 
+    /// Settings, "Recompute every night's summary": ask the worker to
+    /// re-derive the daily summary of every night from its sessions, between
+    /// two cycles. It was an upgrade step run at every start (SDD-026) until
+    /// 8.2.1. False when the worker is not running.
+    bool requestDailySummaryRederive();
+    /// The worker's side of it: does the re-derive when one was asked for.
+    /// True when it ran and every night was written.
+    bool rederiveDailySummaryIfAsked();
+
     /// SDD-048: a backfill saved sessions; publish the newest night again on
     /// the worker thread, after the current cycle. Only sets a flag, so it is
     /// safe from the backfill thread, and repeated calls collapse into one.
@@ -332,6 +341,10 @@ public:
         std::unique_ptr<DataPublisherService> publisher,
         std::unique_ptr<SessionDiscoveryService> discovery = nullptr,
         std::unique_ptr<PrismaIngestion> prisma = nullptr);
+
+    /// What requestDailySummaryRederive() leaves for the worker, without a
+    /// running worker. Test-only.
+    void askDailySummaryRederiveForTest() { rederive_daily_summary_due_.store(true); }
 
     /// Run a single burst cycle synchronously (no worker thread). Test-only.
     bool runBurstCycleForTest() { return executeBurstCycle(); }
@@ -885,6 +898,7 @@ private:
     /// the web thread, these are read and written by the worker.
     std::atomic<bool> cycle_in_flight_{false};
     std::atomic<bool> sync_now_requested_{false};
+    std::atomic<bool> rederive_daily_summary_due_{false};   ///< requestDailySummaryRederive()
 
     // LLM summary
     std::unique_ptr<hms::LLMClient> llm_client_;

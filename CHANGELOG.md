@@ -19,9 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The service comes up at once on a large database (SQLite).** Every start
   re-derived every night's daily summary before the web pages were served,
   as one database write. On a Raspberry Pi Zero 2 W with a few hundred nights
-  that took from most of a minute to more than ten, with nothing answering
-  and nothing else able to write. It now runs after the service is up, one
-  night at a time.
+  that took most of a minute or more, with nothing answering and nothing
+  else able to write. It was an upgrade step for installs older than 5.2.4
+  and has not been needed since: every night is worked out as it is read. It
+  no longer runs at start.
+
+### Added
+- **Settings, Database: "Recompute every night's summary".** The step that
+  ran at every start, for whoever wants it (an install upgraded from before
+  5.2.4 whose old nights still show the machine's figures). It runs in the
+  background between two syncs, one night at a time on SQLite, so pages and
+  other writes carry on.
 - **A slow database write is waited for (SQLite).** Another part of the
   service waits up to a minute for a write in progress, where it gave up
   after five seconds.

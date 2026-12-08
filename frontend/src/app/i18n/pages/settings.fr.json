@@ -317,7 +317,11 @@
       "port": "Port",
       "name": "Nom de la base de données",
       "user": "Utilisateur",
-      "password": "Mot de passe"
+      "password": "Mot de passe",
+      "recompute": "Recalculer le résumé de chaque nuit",
+      "recomputeHint": "Recalcule les chiffres quotidiens de chaque nuit (heures, IAH, fuite, pression) à partir de ses sessions enregistrées. Inutile en usage normal : chaque nuit est calculée à sa lecture. Cela peut prendre quelques minutes sur un petit ordinateur.",
+      "recomputeAsked": "Demandé. Le calcul se fait en arrière-plan, entre deux synchronisations.",
+      "recomputeRefused": "La demande n'a pas pu être faite : le collecteur n'est pas en marche."
     },
     "mqtt": {
       "heading": "MQTT",

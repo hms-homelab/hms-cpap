@@ -317,7 +317,11 @@
       "port": "Port",
       "name": "Database Name",
       "user": "User",
-      "password": "Password"
+      "password": "Password",
+      "recompute": "Recompute every night's summary",
+      "recomputeHint": "Works out each night's daily figures (hours, AHI, leak, pressure) again from its stored sessions. Not needed in normal use: every night is worked out as it is read. It can take a few minutes on a small computer.",
+      "recomputeAsked": "Asked. It runs in the background, between two syncs.",
+      "recomputeRefused": "It could not be asked: the collector is not running."
     },
     "mqtt": {
       "heading": "MQTT",

@@ -1048,6 +1048,18 @@ import { showLocalModelSection } from './local-model';
                 <input type="password" [(ngModel)]="config.database.password" name="db_password" />
               </label>
             </ng-container>
+
+            <!-- Every night's daily summary, recomputed from its sessions. It
+                 ran at every start until 8.2.1; it is asked for here now. -->
+            <div style="display:flex;flex-direction:column;align-items:flex-start;gap:0.35rem;margin-top:1rem;padding-top:0.9rem;border-top:1px solid #2a2a3d">
+              <button type="button" class="btn-secondary" (click)="recomputeDailySummary()"
+                      [disabled]="recomputeState === 'asking'">
+                {{ 'settings.database.recompute' | translate }}
+              </button>
+              <small class="hint">{{ 'settings.database.recomputeHint' | translate }}</small>
+              <small class="hint" *ngIf="recomputeState === 'asked'">{{ 'settings.database.recomputeAsked' | translate }}</small>
+              <small class="hint warn" *ngIf="recomputeState === 'refused'">{{ 'settings.database.recomputeRefused' | translate }}</small>
+            </div>
           </div>
         </div>
 
@@ -1683,6 +1695,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
   backfillStart = '';
   backfillEnd = '';
   backfillRunning = false;
+  /** Database, "Recompute every night's summary": idle, asking, asked or refused. */
+  recomputeState: 'idle' | 'asking' | 'asked' | 'refused' = 'idle';
   backfillProgress: any = null;
 
   private destroy$ = new Subject<void>();
@@ -2425,6 +2439,14 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (total <= 0) return 0;
     const done = this.backfillProgress?.folders_done ?? 0;
     return Math.min(1, Math.max(0, done / total));
+  }
+
+  recomputeDailySummary(): void {
+    this.recomputeState = 'asking';
+    this.api.recomputeDailySummary().subscribe({
+      next: r => { this.recomputeState = r?.accepted ? 'asked' : 'refused'; },
+      error: () => { this.recomputeState = 'refused'; },
+    });
   }
 
   startBackfill(): void {

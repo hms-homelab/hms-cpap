@@ -482,6 +482,11 @@ export class CpapApiService {
     return this.http.post<{ outcome: string; accepted: boolean }>('/api/sync/now', {});
   }
 
+  /** Settings, Database: every night's daily summary, recomputed from its sessions. */
+  recomputeDailySummary(): Observable<{ accepted: boolean }> {
+    return this.http.post<{ accepted: boolean }>('/api/daily-summary/recompute', {});
+  }
+
   triggerMlTraining(): Observable<any> {
     return this.http.post<any>('/api/ml/train', {});
   }

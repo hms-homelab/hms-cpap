@@ -317,7 +317,11 @@
       "port": "Porta",
       "name": "Nome do banco de dados",
       "user": "Usuário",
-      "password": "Senha"
+      "password": "Senha",
+      "recompute": "Recalcular o resumo de cada noite",
+      "recomputeHint": "Calcula de novo os números diários de cada noite (horas, IAH, fuga, pressão) a partir das sessões guardadas. Não é necessário no uso normal: cada noite é calculada ao ser lida. Pode demorar alguns minutos num computador pequeno.",
+      "recomputeAsked": "Pedido. Corre em segundo plano, entre duas sincronizações.",
+      "recomputeRefused": "Não foi possível pedir: o coletor não está em execução."
     },
     "mqtt": {
       "heading": "MQTT",

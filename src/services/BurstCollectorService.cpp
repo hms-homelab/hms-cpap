@@ -1583,10 +1583,12 @@ void BurstCollectorService::start() {
         return;
     }
 
-    // SDD-026's re-derive of the daily summary at start is the worker's first
-    // job (runLoop), not a step of starting: done here it ran on the caller's
-    // thread, before the web server was up, and on a small computer with a
-    // large database the service answered nothing for minutes.
+    // SDD-026's re-derive of every night's daily summary used to run here, at
+    // every start. It was an upgrade step for installs older than 5.2.4 and
+    // has been redundant since: every save re-derives its own night. It ran
+    // on the caller's thread before the web server was up, and on a small
+    // computer with a large database the service answered nothing for
+    // minutes. It is an action in Settings now (requestDailySummaryRederive).
     running_ = true;
     worker_thread_ = std::thread(&BurstCollectorService::runLoop, this);
     std::cout << "✅ BurstCollectorService started" << std::endl;
@@ -5500,18 +5502,6 @@ bool BurstCollectorService::parseAndStoreSession(
 void BurstCollectorService::runLoop() {
     std::cout << "🔁 BurstCollectorService worker thread started" << std::endl;
 
-    // SDD-026: re-derive the daily summary from the sessions once at start,
-    // so an install upgraded from a version where the STR owned those
-    // columns reads OUR index and duration on first boot rather than after
-    // its next night. Local database only, idempotent, and a no-op on a
-    // fresh install. Here, on the worker, so the service is up meanwhile.
-    try {
-        if (db_service_ && !device_id_.empty())
-            db_service_->aggregateDailySummaryFromSessions(device_id_);
-    } catch (const std::exception& e) {
-        std::cerr << "CPAP: the daily summary was not re-derived at start: " << e.what() << std::endl;
-    }
-
     // SDD-032 D2 (ticket 127): once, before the first burst, repair the record
     // count of every ResMed signal file already in the archive the burst
     // writes, so a history pulled with stale headers reads whole in OSCAR
@@ -5582,6 +5572,9 @@ void BurstCollectorService::runLoop() {
         // rather than being promised a second one.
         // SDD-054 D6: a Sync now is also a reason to list everything recent.
         if (sync_now_requested_.exchange(false)) sync_now_taken_ = true;
+        // Settings, "Recompute every night's summary": here, between cycles,
+        // on the one thread that writes nights.
+        rederiveDailySummaryIfAsked();
         cycle_in_flight_.store(true);
 
         try {
@@ -6549,6 +6542,31 @@ BurstCollectorService::SyncNowOutcome BurstCollectorService::requestSyncNow() {
                                        sync_now_requested_.load());
     if (outcome == SyncNowOutcome::Requested) sync_now_requested_.store(true);
     return outcome;
+}
+
+bool BurstCollectorService::requestDailySummaryRederive() {
+    if (!running_.load()) return false;
+    rederive_daily_summary_due_.store(true);
+    // The wait between cycles is cut short the way a Sync now cuts it.
+    if (!cycle_in_flight_.load()) sync_now_requested_.store(true);
+    return true;
+}
+
+bool BurstCollectorService::rederiveDailySummaryIfAsked() {
+    if (!rederive_daily_summary_due_.exchange(false)) return false;
+    if (!db_service_ || device_id_.empty()) return false;
+    std::cout << "CPAP: recomputing every night's daily summary (asked from Settings)" << std::endl;
+    const auto t0 = std::chrono::steady_clock::now();
+    bool ok = false;
+    try {
+        ok = db_service_->aggregateDailySummaryFromSessions(device_id_);
+    } catch (const std::exception& e) {
+        std::cerr << "CPAP: every night's daily summary was not recomputed: " << e.what() << std::endl;
+    }
+    const auto s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - t0).count();
+    std::cout << "CPAP: every night's daily summary " << (ok ? "recomputed" : "NOT recomputed") << " in " << s
+              << " s" << std::endl;
+    return ok;
 }
 
 const char* BurstCollectorService::syncNowOutcomeString(SyncNowOutcome outcome) {

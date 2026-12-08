@@ -317,7 +317,11 @@
       "port": "Port",
       "name": "Adatbázis neve",
       "user": "Felhasználó",
-      "password": "Jelszó"
+      "password": "Jelszó",
+      "recompute": "Minden éjszaka összesítésének újraszámítása",
+      "recomputeHint": "Újraszámolja minden éjszaka napi adatait (órák, AHI, szivárgás, nyomás) a tárolt munkamenetekből. Normál használatban nincs rá szükség: minden éjszaka kiszámításra kerül a beolvasásakor. Kis teljesítményű gépen néhány percig tarthat.",
+      "recomputeAsked": "Kérve. A háttérben fut, két szinkronizálás között.",
+      "recomputeRefused": "Nem sikerült kérni: a gyűjtő nem fut."
     },
     "mqtt": {
       "heading": "MQTT",

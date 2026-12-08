@@ -1921,6 +1921,17 @@ void CpapController::discoverDevices(const drogon::HttpRequestPtr&,
     cb(jsonResp(result));
 }
 
+void CpapController::recomputeDailySummary(const drogon::HttpRequestPtr&,
+                                           std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    if (!burst_service_) {
+        cb(jsonError("Collector not available", drogon::k503ServiceUnavailable));
+        return;
+    }
+    Json::Value result;
+    result["accepted"] = burst_service_->requestDailySummaryRederive();
+    cb(jsonResp(result));
+}
+
 void CpapController::syncNow(const drogon::HttpRequestPtr&,
                              std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
     if (!burst_service_) {

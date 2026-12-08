@@ -95,6 +95,7 @@ public:
     ADD_METHOD_TO(CpapController::updateLlmPrompt,"/api/llm-prompt",   drogon::Put);
     ADD_METHOD_TO(CpapController::discoverDevices, "/api/discover/devices", drogon::Get);
     ADD_METHOD_TO(CpapController::syncNow,         "/api/sync/now",         drogon::Post);
+    ADD_METHOD_TO(CpapController::recomputeDailySummary, "/api/daily-summary/recompute", drogon::Post);
     ADD_METHOD_TO(CpapController::triggerBackfill, "/api/backfill",        drogon::Post);
     ADD_METHOD_TO(CpapController::backfillStatus,  "/api/backfill/status", drogon::Get);
     ADD_METHOD_TO(CpapController::backfillScan,    "/api/backfill/scan",   drogon::Get);
@@ -300,6 +301,10 @@ public:
                          std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     /// SDD-005: force one burst cycle now. Deliberately NOT /api/backfill,
     /// which means "go re-read historical data" in this codebase.
+    /// Settings, "Recompute every night's summary": queued for the collector,
+    /// which does it between two cycles.
+    void recomputeDailySummary(const drogon::HttpRequestPtr& req,
+                               std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     void syncNow(const drogon::HttpRequestPtr& req,
                  std::function<void(const drogon::HttpResponsePtr&)>&& cb);
 

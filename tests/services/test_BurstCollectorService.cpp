@@ -6652,6 +6652,24 @@ TEST_F(BurstOrchestrationTest, Issue163_ASettledBlockWithNoRecordsDoesNotKeepIts
     fs::remove(path);
 }
 
+// Every night's daily summary used to be re-derived at every start, before the
+// web server was up: minutes of nothing answering on a small computer with a
+// large database. It is done only when Settings asks, once per asking.
+TEST_F(BurstOrchestrationTest, EveryNightsSummaryIsRecomputedOnlyWhenAsked) {
+    auto svc = makeService(seedOneSession);
+
+    EXPECT_FALSE(svc->requestDailySummaryRederive()) << "a collector that is not running has no worker to ask";
+
+    EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions(_)).Times(0);
+    EXPECT_FALSE(svc->rederiveDailySummaryIfAsked()) << "nothing asked, nothing done";
+    ::testing::Mock::VerifyAndClearExpectations(mock_db.get());
+
+    svc->askDailySummaryRederiveForTest();
+    EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions(_)).Times(1).WillOnce(Return(true));
+    EXPECT_TRUE(svc->rederiveDailySummaryIfAsked());
+    EXPECT_FALSE(svc->rederiveDailySummaryIfAsked()) << "one asking, one run";
+}
+
 // ── Issue #198 ──────────────────────────────────────────────────────────────
 //
 // A card read late: away for days, or its history read at install. The burst

@@ -317,7 +317,11 @@
       "port": "Puerto",
       "name": "Nombre de la base de datos",
       "user": "Usuario",
-      "password": "Contraseña"
+      "password": "Contraseña",
+      "recompute": "Recalcular el resumen de cada noche",
+      "recomputeHint": "Vuelve a calcular las cifras diarias de cada noche (horas, IAH, fuga, presión) a partir de sus sesiones guardadas. No hace falta en el uso normal: cada noche se calcula al leerse. Puede tardar unos minutos en un equipo pequeño.",
+      "recomputeAsked": "Solicitado. Se ejecuta en segundo plano, entre dos sincronizaciones.",
+      "recomputeRefused": "No se pudo solicitar: el recolector no está en marcha."
     },
     "mqtt": {
       "heading": "MQTT",
