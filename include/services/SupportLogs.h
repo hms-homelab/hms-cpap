@@ -50,6 +50,45 @@ inline constexpr const char* kMasked = "***";
 ///   - the password of a scheme://user:password@host address.
 std::string maskSecrets(const std::string& line, const std::vector<std::string>& secrets);
 
+/// maskSecrets over every line of `text`, line ends kept. A whole log at once:
+/// the per-line rules (an Authorization value runs to its line's end) must
+/// never run past the line they started on.
+std::string maskText(const std::string& text, const std::vector<std::string>& secrets);
+
+// ── a Sleep Bridge's diagnostics file, under the same setting ──────────────
+//
+// The owner who let support read the log is asking for help, and the log
+// alone does not say WHICH file a rebuild holds: that is in the bridge's
+// diagnostics file (held.json, geometry.json, its state history, the end of
+// the log). The same setting lets support ask for that file. Never the
+// variant with the batches themselves: the therapy data cannot be asked for
+// from the cloud at all.
+//
+// From CpapDash:
+//   {"t":"diagnostics","req_id":N,"sender":"TAP-S3-..."}     sender optional
+// To CpapDash, in order:
+//   {"t":"diagnostics_part","req_id":N,"seq":K,"last":bool,"name":"..zip","size":B,"data":"<base64>"}
+// or, when there is no file to send:
+//   {"t":"diagnostics_end","req_id":N,"ok":false,"reason":"refused|no_bridge|failed|too_large"}
+
+inline constexpr std::size_t kDiagPartBytes = 48 * 1024;          ///< before encoding
+inline constexpr std::size_t kDiagMaxBytes  = 32 * 1024 * 1024;   ///< a larger file is refused
+
+/// What the install has to send for a diagnostics request.
+struct DiagAnswer {
+    bool        ok = false;
+    std::string reason;   ///< when not ok: no_bridge | failed
+    std::string name;     ///< the file's name
+    std::string bytes;    ///< the zip
+};
+
+/// Standard base64 with padding.
+std::string base64(const std::string& bytes);
+
+/// The frames for one diagnostics request: the file in parts, or one
+/// diagnostics_end saying why there is none. `allowed` is the owner's setting.
+std::vector<std::string> diagnosticsFrames(Json::UInt64 req_id, bool allowed, const DiagAnswer& answer);
+
 class Stream {
 public:
     using Clock = std::chrono::steady_clock;

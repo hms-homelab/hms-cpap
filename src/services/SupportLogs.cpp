@@ -143,6 +143,88 @@ std::string maskSecrets(const std::string& line, const std::vector<std::string>&
     return s;
 }
 
+std::string maskText(const std::string& text, const std::vector<std::string>& secrets) {
+    std::string out;
+    out.reserve(text.size());
+    std::size_t from = 0;
+    while (from <= text.size()) {
+        const std::size_t nl = text.find('\n', from);
+        const std::size_t to = nl == std::string::npos ? text.size() : nl;
+        // A CR before the LF stays outside the line the rules see.
+        const bool cr = to > from && text[to - 1] == '\r';
+        out += maskSecrets(text.substr(from, to - from - (cr ? 1 : 0)), secrets);
+        if (cr) out.push_back('\r');
+        if (nl == std::string::npos) break;
+        out.push_back('\n');
+        from = nl + 1;
+    }
+    return out;
+}
+
+std::string base64(const std::string& bytes) {
+    static const char kAlphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve((bytes.size() + 2) / 3 * 4);
+    std::size_t i = 0;
+    for (; i + 2 < bytes.size(); i += 3) {
+        const unsigned v = (static_cast<unsigned char>(bytes[i]) << 16) |
+                           (static_cast<unsigned char>(bytes[i + 1]) << 8) |
+                           static_cast<unsigned char>(bytes[i + 2]);
+        out.push_back(kAlphabet[(v >> 18) & 63]);
+        out.push_back(kAlphabet[(v >> 12) & 63]);
+        out.push_back(kAlphabet[(v >> 6) & 63]);
+        out.push_back(kAlphabet[v & 63]);
+    }
+    if (i + 1 == bytes.size()) {
+        const unsigned v = static_cast<unsigned char>(bytes[i]) << 16;
+        out.push_back(kAlphabet[(v >> 18) & 63]);
+        out.push_back(kAlphabet[(v >> 12) & 63]);
+        out += "==";
+    } else if (i + 2 == bytes.size()) {
+        const unsigned v = (static_cast<unsigned char>(bytes[i]) << 16) |
+                           (static_cast<unsigned char>(bytes[i + 1]) << 8);
+        out.push_back(kAlphabet[(v >> 18) & 63]);
+        out.push_back(kAlphabet[(v >> 12) & 63]);
+        out.push_back(kAlphabet[(v >> 6) & 63]);
+        out.push_back('=');
+    }
+    return out;
+}
+
+std::vector<std::string> diagnosticsFrames(Json::UInt64 req_id, bool allowed, const DiagAnswer& answer) {
+    const auto none = [req_id](const std::string& reason) {
+        Json::Value v;
+        v["t"]      = "diagnostics_end";
+        v["req_id"] = req_id;
+        v["ok"]     = false;
+        v["reason"] = reason;
+        return std::vector<std::string>{compact(v)};
+    };
+    if (!allowed) return none("refused");
+    if (!answer.ok) return none(answer.reason.empty() ? "failed" : answer.reason);
+    if (answer.bytes.size() > kDiagMaxBytes) return none("too_large");
+
+    std::vector<std::string> out;
+    const std::size_t size = answer.bytes.size();
+    Json::UInt64 seq = 0;
+    std::size_t at = 0;
+    do {
+        const std::size_t n = std::min(kDiagPartBytes, size - at);
+        Json::Value v;
+        v["t"]      = "diagnostics_part";
+        v["req_id"] = req_id;
+        v["seq"]    = seq++;
+        v["last"]   = at + n >= size;
+        v["name"]   = answer.name;
+        v["size"]   = static_cast<Json::UInt64>(size);
+        v["data"]   = base64(answer.bytes.substr(at, n));
+        out.push_back(compact(v));
+        at += n;
+    } while (at < size);
+    return out;
+}
+
 std::vector<std::string> Stream::end(const char* reason) {
     std::vector<std::string> out;
     if (following_) out.push_back(endFrame(req_id_, reason));

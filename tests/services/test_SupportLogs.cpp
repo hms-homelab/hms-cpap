@@ -11,6 +11,11 @@
 
 namespace fs = std::filesystem;
 namespace sl = hms_cpap::support_logs;
+using sl::base64;
+using sl::DiagAnswer;
+using sl::diagnosticsFrames;
+using sl::kDiagMaxBytes;
+using sl::maskText;
 
 // The support log read over the CpapDash socket. Every file here is written
 // by the test in a temporary directory; nothing reads a real log, and every
@@ -281,6 +286,57 @@ TEST(SupportLogsMask, WhatLooksLikeACredentialIsMaskedByItsShape) {
               "connecting postgres://maestro:***@db:5432/cpap");
     EXPECT_EQ(sl::maskSecrets("api_key=K1 access_token: T1 client_secret=S1", none),
               "api_key=*** access_token: *** client_secret=***");
+}
+
+TEST(SupportLogsMask, AWholeLogIsMaskedLineByLine) {
+    const std::string text = "Authorization: Bearer made-up-abc\r\nan ordinary line\nkey made-up-secret-1 here";
+    EXPECT_EQ(maskText(text, {"made-up-secret-1"}),
+              "Authorization: ***\r\nan ordinary line\nkey *** here")
+        << "a rule that runs to its line's end stops there, and line ends are kept";
+    EXPECT_EQ(maskText("", {}), "");
+    EXPECT_EQ(maskText("one\n", {}), "one\n");
+}
+
+TEST(SupportDiagnostics, Base64IsTheStandardOne) {
+    EXPECT_EQ(base64(""), "");
+    EXPECT_EQ(base64("f"), "Zg==");
+    EXPECT_EQ(base64("fo"), "Zm8=");
+    EXPECT_EQ(base64("foo"), "Zm9v");
+    EXPECT_EQ(base64("foobar"), "Zm9vYmFy");
+    EXPECT_EQ(base64(std::string("\xff\xfe\x00", 3)), "//4A");
+}
+
+TEST(SupportDiagnostics, AFileTooLargeOrMissingIsSaidNotSent) {
+    Json::CharReaderBuilder rb;
+    const auto parse = [&](const std::string& s) {
+        Json::Value v; std::string e; std::istringstream in(s);
+        EXPECT_TRUE(Json::parseFromStream(rb, in, &v, &e));
+        return v;
+    };
+    DiagAnswer big;
+    big.ok = true;
+    big.bytes.assign(kDiagMaxBytes + 1, 'x');
+    auto f = diagnosticsFrames(3, true, big);
+    ASSERT_EQ(f.size(), 1u);
+    EXPECT_EQ(parse(f[0])["reason"].asString(), "too_large");
+
+    DiagAnswer none;
+    f = diagnosticsFrames(4, true, none);
+    ASSERT_EQ(f.size(), 1u);
+    EXPECT_EQ(parse(f[0])["t"].asString(), "diagnostics_end");
+    EXPECT_EQ(parse(f[0])["reason"].asString(), "failed");
+
+    DiagAnswer ok;
+    ok.ok = true;
+    ok.name = "d.zip";
+    ok.bytes = "abc";
+    f = diagnosticsFrames(5, false, ok);
+    ASSERT_EQ(f.size(), 1u);
+    EXPECT_EQ(parse(f[0])["reason"].asString(), "refused") << "off: not even a small file";
+    f = diagnosticsFrames(5, true, ok);
+    ASSERT_EQ(f.size(), 1u);
+    EXPECT_TRUE(parse(f[0])["last"].asBool());
+    EXPECT_EQ(parse(f[0])["data"].asString(), "YWJj");
 }
 
 TEST(SupportLogsMask, AnOrdinaryLineIsLeftAsItIs) {

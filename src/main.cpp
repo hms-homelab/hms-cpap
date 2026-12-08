@@ -2484,6 +2484,39 @@ int main(int argc, char** argv) {
                     sleep_bridge->setReleaseFeed(release_feed.get());
                     hms_cpap::sleepbridge::installRoutes(sleep_bridge.get(), release_feed.get());
                     sleep_bridge->start();
+                    // CpapDash support may ask for a bridge's diagnostics file
+                    // under the owner's log setting: the file the Devices page
+                    // downloads, its log masked, never with the batches.
+                    if (cpapdash_stream) {
+                        cpapdash_stream->setDiagnosticsSource(
+                            [svc = sleep_bridge.get()](const std::string& asked,
+                                                       const std::vector<std::string>& secrets) {
+                                hms_cpap::support_logs::DiagAnswer a;
+                                a.reason = "no_bridge";
+                                std::string sender = asked;
+                                if (sender.empty()) {
+                                    const Json::Value all = svc->status();
+                                    if (all["bridges"].size() != 1) return a;
+                                    sender = all["bridges"][0]["sender"].asString();
+                                }
+                                const auto f = svc->diagnostics(
+                                    sender, hms_cpap::sleepbridge::kDiagKeepDays, /*sectors=*/false,
+                                    [secrets](const std::string& log) {
+                                        return hms_cpap::support_logs::maskText(log, secrets);
+                                    });
+                                if (!f.ok) {
+                                    if (f.error != "no such bridge") a.reason = "failed";
+                                    return a;
+                                }
+                                std::ifstream in(f.path, std::ios::binary);
+                                if (!in) { a.reason = "failed"; return a; }
+                                a.bytes.assign(std::istreambuf_iterator<char>(in),
+                                               std::istreambuf_iterator<char>());
+                                a.name = f.name;
+                                a.ok   = true;
+                                return a;
+                            });
+                    }
                     // SDD-084: the bridges known from before this start: listed,
                     // not heard yet.
                     for (const auto& b : sleep_bridge->status()["bridges"])

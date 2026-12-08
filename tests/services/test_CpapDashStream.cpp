@@ -1780,6 +1780,62 @@ TEST_F(StreamTest, ALogRequestIsRefusedUntilTheOwnerTurnsTheSettingOn) {
     streamer_->stop();
 }
 
+TEST_F(StreamTest, ADiagnosticsFileGoesOnlyWithTheOwnersSettingOn) {
+    startStreamer();
+    std::atomic<int> made{0};
+    // 100 000 bytes: three parts of at most 48 KB.
+    std::string file(100000, '\0');
+    for (size_t i = 0; i < file.size(); ++i) file[i] = static_cast<char>(i * 31 + 7);
+    streamer_->setSupportLogSource([] { return std::string(); },
+                                   [] { return std::vector<std::string>{"made-up-secret"}; });
+    streamer_->setDiagnosticsSource(
+        [&](const std::string& sender, const std::vector<std::string>& secrets) {
+            ++made;
+            hms_cpap::support_logs::DiagAnswer a;
+            if (sender == "TAP-S3-NOPE") { a.reason = "no_bridge"; return a; }
+            EXPECT_EQ(secrets.size(), 1u) << "the install's secrets reach the file's maker";
+            a.ok = true;
+            a.name = "diag.zip";
+            a.bytes = file;
+            return a;
+        });
+    ASSERT_TRUE(waitState("connected"));
+
+    // Off: a refusal, and the file is not even made.
+    server_->sendText(R"({"t":"diagnostics","req_id":7})");
+    ASSERT_TRUE(server_->waitFor([&] { return server_->logsLocked() >= 1; }, 5000));
+    auto got = server_->logs();
+    EXPECT_EQ(got[0]["t"].asString(), "diagnostics_end");
+    EXPECT_EQ(got[0]["reason"].asString(), "refused");
+    EXPECT_EQ(made.load(), 0);
+
+    // On: the file, whole, in order.
+    streamer_->apply({true, kToken, true});
+    server_->sendText(R"({"t":"diagnostics","req_id":8})");
+    ASSERT_TRUE(server_->waitFor([&] { return server_->logsLocked() >= 4; }, 8000));
+    got = server_->logs();
+    std::string b64;
+    for (size_t i = 1; i < 4; ++i) {
+        EXPECT_EQ(got[i]["t"].asString(), "diagnostics_part");
+        EXPECT_EQ(got[i]["req_id"].asUInt(), 8u);
+        EXPECT_EQ(got[i]["seq"].asUInt(), i - 1);
+        EXPECT_EQ(got[i]["last"].asBool(), i == 3);
+        EXPECT_EQ(got[i]["size"].asUInt64(), file.size());
+        EXPECT_EQ(got[i]["name"].asString(), "diag.zip");
+        b64 += got[i]["data"].asString();
+    }
+    // 48 KB is a multiple of 3, so the parts' base64 joins into the file's.
+    EXPECT_EQ(b64, hms_cpap::support_logs::base64(file));
+
+    // A bridge this install does not have.
+    server_->sendText(R"({"t":"diagnostics","req_id":9,"sender":"TAP-S3-NOPE"})");
+    ASSERT_TRUE(server_->waitFor([&] { return server_->logsLocked() >= 5; }, 5000));
+    got = server_->logs();
+    EXPECT_EQ(got[4]["t"].asString(), "diagnostics_end");
+    EXPECT_EQ(got[4]["reason"].asString(), "no_bridge");
+    streamer_->stop();
+}
+
 TEST_F(StreamTest, TheHelloSaysWhenTheOwnerAllowsLogReading) {
     startStreamer(false);
     streamer_->apply({true, kToken, true});

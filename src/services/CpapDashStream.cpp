@@ -763,6 +763,11 @@ void CpapDashStreamer::apply(const Settings& s) {
     cv_.notify_all();
 }
 
+void CpapDashStreamer::setDiagnosticsSource(DiagSource source) {
+    std::lock_guard<std::mutex> lk(mu_);
+    diag_source_ = std::move(source);
+}
+
 void CpapDashStreamer::setSupportLogSource(std::function<std::string()> path,
                                            std::function<std::vector<std::string>()> secrets) {
     std::lock_guard<std::mutex> lk(mu_);
@@ -1240,6 +1245,34 @@ std::optional<CpapDashStreamer::SessionEnd> CpapDashStreamer::handle(CpapDashLin
                       << std::endl;
         }
         if (!sendLogFrames(link, frames)) {
+            SessionEnd e;
+            e.end = End::Closed;
+            return e;
+        }
+    } else if (t == "diagnostics") {
+        // CpapDash support asks for a Sleep Bridge's diagnostics file: the
+        // same setting as the log. Off, the answer is a refusal and no file
+        // is made.
+        DiagSource source;
+        std::function<std::vector<std::string>()> secrets_of;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            source     = diag_source_;
+            secrets_of = log_secrets_;
+        }
+        const bool allowed = support_logs_on_.load();
+        support_logs::DiagAnswer answer;
+        answer.reason = "no_bridge";
+        if (allowed && source)
+            answer = source(v.get("sender", "").asString(),
+                            secrets_of ? secrets_of() : std::vector<std::string>());
+        std::cout << kTag << "CpapDash support asked for a Sleep Bridge's diagnostics file: "
+                  << (!allowed ? "refused (the setting is off)"
+                               : answer.ok ? "sent " + answer.name
+                                           : "none (" + answer.reason + ")")
+                  << std::endl;
+        if (!sendLogFrames(link, support_logs::diagnosticsFrames(v.get("req_id", 0).asUInt64(),
+                                                                allowed, answer))) {
             SessionEnd e;
             e.end = End::Closed;
             return e;

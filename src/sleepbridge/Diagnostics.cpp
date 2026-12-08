@@ -324,7 +324,8 @@ DiagFile writeDiagnostics(const DiagRequest& rq) {
                                           nullptr, 0, MZ_DEFAULT_LEVEL);
 
     if (!rq.app_log.empty()) {
-        const std::string log = tail(rq.app_log, kDiagLogTail);
+        std::string log = tail(rq.app_log, kDiagLogTail);
+        if (rq.log_filter) log = rq.log_filter(log);
         if (!log.empty()) ok = ok && addText(zip, "hms-cpap.log", log);
     }
 
