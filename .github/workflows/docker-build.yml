@@ -663,13 +663,19 @@ jobs:
       - name: Install Qt (build toolchain only, never shipped to users)
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.*'
+          # 6.12: the dashboard's own window uses the system's web view through
+          # Qt WebView, whose C++ class and Edge WebView2 backend arrived in
+          # Qt 6.11. Homebrew's Qt on the macOS job is 6.12 as well.
+          version: '6.12.*'
           host: windows
           target: desktop
           arch: win64_msvc2022_64
           # SDD-073: the Sleep Bridge setup steps wait on hms_cpap's watch
           # socket (Qt WebSockets, an add-on module). windeployqt ships its DLL.
-          modules: 'qtwebsockets'
+          # qtwebview: the dashboard window (WebView2 on Windows). NOT
+          # qtwebengine: that is a whole bundled browser, which is the thing
+          # the system web view avoids shipping.
+          modules: 'qtwebsockets qtwebview'
           cache: true
 
       - name: Build HMS-CPAP (MSVC)
@@ -792,6 +798,23 @@ jobs:
           # here rather than discovered by whoever installs it.
           if (-not (Test-Path dist-windows\platforms\qwindows.dll)) {
             throw "windeployqt did not produce platforms\qwindows.dll"
+          }
+
+          # The dashboard's own window: Qt WebView's plugin for the system's
+          # Edge WebView2. Without it the window opens with nothing behind it
+          # (the app then falls back to the browser, but that is the fallback,
+          # not what ships). Qt WebView's other plugin renders with Qt
+          # WebEngine, which is not installed and not shipped: remove it so
+          # nothing tries to load a DLL whose own DLLs are absent.
+          $wv = "dist-windows\webview"
+          if (-not (Test-Path $wv)) {
+            New-Item -ItemType Directory -Path $wv | Out-Null
+            Copy-Item "$env:QT_ROOT_DIR\plugins\webview\*.dll" $wv
+          }
+          Get-ChildItem $wv -Filter "*webengine*" -ErrorAction SilentlyContinue | Remove-Item -Force
+          Get-ChildItem $wv | ForEach-Object { Write-Host "webview plugin: $($_.Name) $($_.Length)" }
+          if (-not (Get-ChildItem $wv -Filter "*webview2*" -ErrorAction SilentlyContinue)) {
+            throw "Qt WebView's WebView2 plugin is not in dist-windows\webview"
           }
 
       - name: Sign binaries

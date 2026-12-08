@@ -415,7 +415,26 @@ void TrayShell::openDashboard() {
         return;
     }
 
-    QDesktopServices::openUrl(QUrl(baseUrl()));
+    showDashboard();
+}
+
+void TrayShell::showDashboard() {
+    const QUrl url(baseUrl());
+    if (!DashboardWindow::available() || dashboard_in_browser_) {
+        QDesktopServices::openUrl(url);
+        return;
+    }
+    if (!dashboard_) {
+        dashboard_ = new DashboardWindow();
+        // The system's web view could not load the page at all (Windows
+        // without the WebView2 runtime): the browser shows the same page, now
+        // and for the rest of this run.
+        dashboard_->onUnusable = [this](const QUrl& u) {
+            dashboard_in_browser_ = true;
+            QDesktopServices::openUrl(u);
+        };
+    }
+    dashboard_->open(url);
 }
 
 /// Reveal where HmsCpap is actually installed.
@@ -760,7 +779,7 @@ void TrayShell::pollHealth() {
         // it now rather than making them ask twice.
         if (ok && open_when_ready_ && ui_available_) {
             open_when_ready_ = false;
-            QDesktopServices::openUrl(QUrl(baseUrl()));
+            showDashboard();
         }
         if (child_->isRunning()) {
             setStatusText(healthy_

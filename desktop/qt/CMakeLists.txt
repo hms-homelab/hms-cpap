@@ -79,6 +79,7 @@ qt_add_executable(${SUPERVISOR_TARGET}
     app/Autostart.cpp
 
     ui/TrayShell.cpp
+    ui/DashboardWindow.cpp
     ui/SettingsDialog.cpp
     ui/ConfiguratorWindow.cpp
     ui/StartupWindow.cpp
@@ -127,6 +128,21 @@ target_link_libraries(${SUPERVISOR_TARGET} PRIVATE
     Qt6::WebSockets
     nlohmann_json::nlohmann_json
 )
+
+# The dashboard in a window of the app's own (ui/DashboardWindow), shown by the
+# SYSTEM's web view through Qt WebView: WKWebView on macOS, Edge WebView2 on
+# Windows. Nothing is bundled to render it, unlike Qt WebEngine, which ships a
+# whole browser. The C++ class (QWebView) and the WebView2 backend arrived in
+# Qt 6.11, so an older Qt, or one without the module, builds as before and the
+# dashboard opens in the browser.
+find_package(Qt6 6.11 QUIET COMPONENTS WebView)
+if(Qt6WebView_FOUND)
+    target_link_libraries(${SUPERVISOR_TARGET} PRIVATE Qt6::WebView)
+    target_compile_definitions(${SUPERVISOR_TARGET} PRIVATE HMS_DESKTOP_WEBVIEW=1)
+    message(STATUS "Desktop: the dashboard opens in the app's own window (Qt WebView ${Qt6WebView_VERSION})")
+else()
+    message(STATUS "Desktop: no Qt WebView 6.11+, the dashboard opens in the browser")
+endif()
 
 # SDD-073 section 5: one picture per hardware step. ONE copy, in the web
 # app's public folder, so the desktop setup and the web wizard show the same

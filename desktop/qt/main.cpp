@@ -72,6 +72,10 @@ bool writeConfig(const nlohmann::json& doc) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // The dashboard's own window uses the system's web view, which has to be
+    // set up before the application object exists. A no-op in a build
+    // without Qt WebView.
+    DashboardWindow::initializeBeforeApp();
     QApplication app(argc, argv);
     QApplication::setApplicationName("HmsCpap");
     QApplication::setOrganizationName("HMS");

@@ -12,6 +12,7 @@
 
 #include "ChildProcess.h"
 #include "ConfigModel.h"
+#include "DashboardWindow.h"
 
 #include <string>
 #include <vector>
@@ -95,6 +96,14 @@ private:
     QTimer   health_timer_;
     std::unique_ptr<QNetworkAccessManager> net_;
     QPointer<QWidget> bridge_setup_;   ///< SDD-073, while it is open
+    /// The dashboard's own window, made the first time it is asked for and
+    /// kept (hidden when closed), so it comes back where it was.
+    QPointer<DashboardWindow> dashboard_;
+    bool dashboard_in_browser_ = false;   ///< the window could not load it: the browser from now on
+
+    /// Show the dashboard: in its own window where this build has one, in the
+    /// browser otherwise (and after the window failed to load it once).
+    void showDashboard();
 
     QString  version_;
     bool     healthy_ = false;

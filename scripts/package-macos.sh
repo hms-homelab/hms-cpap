@@ -88,6 +88,30 @@ QT_BIN="${QT_ROOT_DIR:-/opt/homebrew/opt/qt}/bin"
 "$QT_BIN/macdeployqt" "$APP" -always-overwrite >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------------------
+# The dashboard's window uses the SYSTEM's web view (WKWebView), through Qt
+# WebView's darwin plugin. Qt WebView also has a plugin that renders with Qt
+# WebEngine, a whole bundled browser, and macdeployqt follows it: 208 MB of
+# QtWebEngineCore for a backend this application never asks for. Remove that
+# plugin and what only it needs. The darwin plugin's own needs (QtQml, QtQuick,
+# QtOpenGL) stay.
+if [ -f "$APP/Contents/PlugIns/webview/libqtwebview_webengine.dylib" ]; then
+    echo "==> dropping Qt WebView's WebEngine backend (the system web view is used)"
+    rm -f "$APP/Contents/PlugIns/webview/libqtwebview_webengine.dylib"
+    for fw in QtWebEngineCore QtWebEngineQuick QtWebChannel QtWebChannelQuick \
+              QtPositioning QtWebViewQuick; do
+        rm -rf "$APP/Contents/Frameworks/$fw.framework"
+    done
+fi
+# A build with Qt WebView must ship the plugin that shows the page, or the
+# dashboard window opens empty. Checked here, not found by whoever installs it.
+if otool -L "$APP/Contents/MacOS/"* 2>/dev/null | grep -q 'QtWebView.framework'; then
+    if [ ! -f "$APP/Contents/PlugIns/webview/libqtwebview_darwin.dylib" ]; then
+        echo "ERROR: the app links Qt WebView but its darwin plugin was not bundled" >&2
+        exit 1
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # Everything the SERVICE needs.
 #
 # Written out rather than delegated to dylibbundler, which ran for twenty-one
