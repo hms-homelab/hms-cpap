@@ -1583,14 +1583,10 @@ void BurstCollectorService::start() {
         return;
     }
 
-    // SDD-026: re-derive the daily summary from the sessions once at start,
-    // so an install upgraded from a version where the STR owned those
-    // columns reads OUR index and duration on first boot rather than after
-    // its next night. Local database only, idempotent, and a no-op on a
-    // fresh install.
-    if (db_service_ && !device_id_.empty())
-        db_service_->aggregateDailySummaryFromSessions(device_id_);
-
+    // SDD-026's re-derive of the daily summary at start is the worker's first
+    // job (runLoop), not a step of starting: done here it ran on the caller's
+    // thread, before the web server was up, and on a small computer with a
+    // large database the service answered nothing for minutes.
     running_ = true;
     worker_thread_ = std::thread(&BurstCollectorService::runLoop, this);
     std::cout << "✅ BurstCollectorService started" << std::endl;
@@ -5503,6 +5499,18 @@ bool BurstCollectorService::parseAndStoreSession(
 
 void BurstCollectorService::runLoop() {
     std::cout << "🔁 BurstCollectorService worker thread started" << std::endl;
+
+    // SDD-026: re-derive the daily summary from the sessions once at start,
+    // so an install upgraded from a version where the STR owned those
+    // columns reads OUR index and duration on first boot rather than after
+    // its next night. Local database only, idempotent, and a no-op on a
+    // fresh install. Here, on the worker, so the service is up meanwhile.
+    try {
+        if (db_service_ && !device_id_.empty())
+            db_service_->aggregateDailySummaryFromSessions(device_id_);
+    } catch (const std::exception& e) {
+        std::cerr << "CPAP: the daily summary was not re-derived at start: " << e.what() << std::endl;
+    }
 
     // SDD-032 D2 (ticket 127): once, before the first burst, repair the record
     // count of every ResMed signal file already in the archive the burst

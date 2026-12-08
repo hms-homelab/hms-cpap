@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stream's record of what it had sent and the local sleep model's summary
   gave up with "database is locked", the summary lost after it was written.
   Only the night that changed is re-derived now.
+- **The service comes up at once on a large database (SQLite).** Every start
+  re-derived every night's daily summary before the web pages were served,
+  as one database write. On a Raspberry Pi Zero 2 W with a few hundred nights
+  that took from most of a minute to more than ten, with nothing answering
+  and nothing else able to write. It now runs after the service is up, one
+  night at a time.
 - **A slow database write is waited for (SQLite).** Another part of the
   service waits up to a minute for a write in progress, where it gave up
   after five seconds.

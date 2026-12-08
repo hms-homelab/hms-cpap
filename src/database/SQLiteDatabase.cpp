@@ -2672,8 +2672,39 @@ std::optional<std::string> SQLiteDatabase::getLastSTRDate(const std::string& dev
 // aggregateDailySummaryFromSessions
 // ---------------------------------------------------------------------------
 
+// Every night the device has sessions in, one night at a time. As one
+// statement over all of them it was a single write that read every minute row
+// the device has, six times over: 47 s on a Raspberry Pi Zero 2 W with a few
+// hundred nights, and more than nine minutes once the sort no longer fitted in
+// memory, with every other connection locked out of writing for all of it.
+// Night by night each write is one night's rows and ends before the next
+// begins, so another connection's write gets its turn in between.
 bool SQLiteDatabase::aggregateDailySummaryFromSessions(const std::string& device_id) {
-    return aggregateDailySummary(device_id, "");
+    std::vector<std::string> nights;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        if (!db_) return false;
+        StmtGuard g;
+        if (sqlite3_prepare_v2(db_,
+                               "SELECT DISTINCT date(session_start, '-12 hours') FROM cpap_sessions"
+                               " WHERE device_id = ?1 AND session_start IS NOT NULL ORDER BY 1 DESC",
+                               -1, &g.stmt, nullptr) != SQLITE_OK) {
+            std::cerr << "SQLite: aggregateDailySummaryFromSessions (nights) prepare error: "
+                      << sqlite3_errmsg(db_) << std::endl;
+            return false;
+        }
+        bind_text(g.stmt, 1, device_id);
+        while (sqlite3_step(g.stmt) == SQLITE_ROW) {
+            const unsigned char* night = sqlite3_column_text(g.stmt, 0);
+            if (night) nights.emplace_back(reinterpret_cast<const char*>(night));
+        }
+    }
+    bool ok = true;
+    // Noon of the night's own date is a time in that night (a night is the
+    // twelve hours either side of its midnight, by date(start, '-12 hours')).
+    for (const auto& night : nights)
+        ok = aggregateDailySummary(device_id, night + " 12:00:00") && ok;
+    return ok;
 }
 
 bool SQLiteDatabase::aggregateDailySummaryForNight(
