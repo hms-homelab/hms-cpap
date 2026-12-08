@@ -5,6 +5,27 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.1.3] - 2026-12-08
+
+### Added
+- **CpapDash support can read this install's log, with your leave.** A new
+  setting under Settings, CpapDash: "Let CpapDash support read this
+  install's logs". It is off unless you turn it on. When on, support can read
+  the end of the log the Logs page shows and follow it while they look into a
+  problem, over the connection hms-cpap already holds to CpapDash. Tokens and
+  passwords are masked before a line is sent, CpapDash keeps no copy, and
+  each request is written to your own log. Turn it off and a request is
+  refused; a read that is running stops.
+- **Devices shows where a Sleep Bridge is on your network.** Its IP address,
+  and its Wi-Fi MAC address written the way a router lists it
+  (AA:BB:CC:DD:EE:FF), for an address reservation or a firewall rule. The
+  line a bridge writes to the log when it connects says the address too:
+  `[sleepbridge] <serial> connected from <address>`.
+
+### Changed
+- The row labelled "Chip" on a Sleep Bridge's card is now "Wi-Fi MAC
+  address". It is the same value, with colons.
+
 ## [8.1.2] - 2026-12-07
 
 ### Fixed
