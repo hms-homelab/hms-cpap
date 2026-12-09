@@ -70,8 +70,15 @@ struct StepReport {
     std::string holding_reason;
     uint64_t held_records{0};
     uint64_t held_files{0};
+    /// Which files are held, each as "<path> (N sector(s) missing of S
+    /// bytes)", in the rebuild's order.
+    std::vector<std::string> held_list;
     uint64_t complete_files{0};
     uint64_t cut_files{0};         // session files written in pieces, bad records cut
+    /// Files whose records with no data grew at this step ("<path>: N
+    /// record(s)"), compared with what batches/cut.json held before it. Empty
+    /// on a catch-up step: a gap found again after a restart is not new.
+    std::vector<std::string> new_gaps;
     RebuildGeometry geometry;     // the look's: valid once a layout is trusted
 };
 
@@ -133,6 +140,8 @@ private:
     std::string                 cut_json_;
     std::set<std::string>       cut_pieces_;
     bool                        cut_loaded_{false};
+    /// Each cut file's count of records with no data, as of the last step.
+    std::map<std::string, uint64_t> cut_counts_;
     LearnedUse                  learned_;   // the newest read's use, as the status shows it
     /// Every kept card read still waiting for its place (platform SDD-074
     /// D4: one per card), in the order of those places: the highest sequence

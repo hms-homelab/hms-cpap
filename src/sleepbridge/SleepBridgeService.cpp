@@ -73,6 +73,11 @@ Json::Value stepJson(const StepReport& r) {
     v["held_files"]      = static_cast<Json::UInt64>(r.held_files);
     v["complete_files"]  = static_cast<Json::UInt64>(r.complete_files);
     v["cut_files"]       = static_cast<Json::UInt64>(r.cut_files);
+    if (!r.held_list.empty()) {
+        Json::Value hl(Json::arrayValue);
+        for (const auto& h : r.held_list) hl.append(h);
+        v["held"] = hl;   // which files, in the bridge's state history too
+    }
     // The card's layout the rebuild trusts, and how it was confirmed: what
     // batches/geometry.json keeps across a restart.
     if (r.geometry.valid()) {
@@ -320,6 +325,20 @@ StepReport SleepBridgeService::rebuildNow(const std::string& sender) {
                                   : std::string())
                   << (r.holding ? " (holding: " + r.holding_reason + ")" : std::string())
                   << std::endl;
+        // Which files are held, said when the list changes: the count alone
+        // could not tell a night's file from the machine's journal.
+        std::string held_now;
+        for (const auto& h : r.held_list) held_now += (held_now.empty() ? "" : "; ") + h;
+        bool held_changed = false;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            auto& said = bridges_[sender].held_said;
+            held_changed = said != held_now;
+            said = held_now;
+        }
+        if (held_changed)
+            std::cout << "[sleepbridge] " << sender << " held: " << (held_now.empty() ? "nothing" : held_now)
+                      << std::endl;
         diag_.note(store_.batchesDir(sender), "rebuilt", stepJson(r), std::time(nullptr));
     }
     bool recognised = false;
@@ -336,7 +355,51 @@ StepReport SleepBridgeService::rebuildNow(const std::string& sender) {
     }
     if (r.written > 0 && opt_.on_rebuilt) opt_.on_rebuilt(sender, r);
     if ((r.written > 0 || recognised) && opt_.on_event) opt_.on_event("rebuilt", sender);
+    // SDD-097: a file lost a record just now. The bridge is asked for its own
+    // log while it still holds that minute; one pull covers every file of
+    // the step. A read, never warned, and it waits for the bridge if it is
+    // away.
+    if (!r.new_gaps.empty()) {
+        std::string why = "a record was lost:";
+        for (const auto& g : r.new_gaps) why += " " + g + ";";
+        why.pop_back();
+        Json::Value req(Json::objectValue);
+        req["cmd"] = "logs";
+        req["n"]   = kBridgeLogLines;
+        const auto a = queueCommand(sender, req, why);
+        std::cout << "[sleepbridge] " << sender << " " << why << " Its log was asked for ("
+                  << (a.status == 200 ? "req_id " + a.body["req_id"].asString() : "refused") << ")"
+                  << std::endl;
+    }
     return r;
+}
+
+void SleepBridgeService::keepBridgeLog(const std::string& sender, const std::string& reason,
+                                       const std::string& text, bool cut, std::time_t at) {
+    const fs::path bdir = store_.batchesDir(sender);
+    const std::string name = std::string(kBridgeLogPrefix) + std::to_string(static_cast<long long>(at)) + ".txt";
+    std::ofstream out(bdir / name, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        std::cout << "[sleepbridge] " << sender << " batches/" << name << " not written" << std::endl;
+        return;
+    }
+    out << "# Sleep Bridge " << sender << ", its own log, asked for by hms-cpap\n"
+        << "# why: " << reason << "\n"
+        << "# at: " << static_cast<long long>(at) << " (seconds since 1970, UTC)\n"
+        << (cut ? "# the log was longer than is kept: its end is missing\n" : "") << text;
+    out.close();
+    std::cout << "[sleepbridge] " << sender << " its log is kept in batches/" << name << std::endl;
+    // The newest few stay.
+    std::vector<std::string> kept;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(bdir, ec)) {
+        const std::string n = e.path().filename().string();
+        if (n.rfind(kBridgeLogPrefix, 0) == 0 && e.path().extension() == ".txt") kept.push_back(n);
+    }
+    std::sort(kept.begin(), kept.end(), [](const std::string& a, const std::string& b) {
+        return a.size() != b.size() ? a.size() < b.size() : a < b;
+    });
+    for (size_t i = 0; i + kBridgeLogsKept < kept.size(); ++i) fs::remove(bdir / kept[i], ec);
 }
 
 void SleepBridgeService::offerLearned(const std::string& sender) {
@@ -679,6 +742,11 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
                 c->state       = "answered";
                 c->answered_at = b.last_heard;
                 c->result      = fx.result->result;
+                // SDD-097: a log hms-cpap asked for by itself is kept on disk,
+                // beside cut.json, so the diagnostics file has the bridge's
+                // own account of the minute a record was lost.
+                if (c->cmd == "logs" && !c->own_reason.empty() && !c->logs.empty())
+                    keepBridgeLog(sender, c->own_reason, c->logs, c->logs_cut, std::time(nullptr));
                 // A config answer's values never carry a secret on from here,
                 // not even the bridge's own "***".
                 if (c->cmd == "config" && c->result.isObject() && c->result["values"].isObject())
@@ -760,7 +828,8 @@ void SleepBridgeService::flush(const std::string& sender) {
     }
 }
 
-CommandAnswer SleepBridgeService::queueCommand(const std::string& sender, const Json::Value& req) {
+CommandAnswer SleepBridgeService::queueCommand(const std::string& sender, const Json::Value& req,
+                                               const std::string& own_reason) {
     CommandAnswer a;
     auto refuse = [&a](int status, const std::string& why) {
         a.status        = status;
@@ -853,6 +922,7 @@ CommandAnswer SleepBridgeService::queueCommand(const std::string& sender, const 
         frame["req_id"] = static_cast<Json::UInt64>(c.req_id);
         c.frame        = frame;
         c.shown        = shown;
+        c.own_reason   = own_reason;
         c.queued_at    = std::time(nullptr);
         b.commands.push_back(std::move(c));
         while (b.commands.size() > kCommandsKept) {
@@ -971,6 +1041,7 @@ Json::Value SleepBridgeService::commandJson(const Command& c) {
         v["logs"]     = c.logs;
         v["logs_cut"] = c.logs_cut;
     }
+    if (!c.own_reason.empty()) v["asked_by"] = "hms-cpap: " + c.own_reason;
     // A reboot restarts the bridge before it can answer; its next hello is
     // the sign it came back.
     if (c.cmd == "reboot") v["answered_by_bridge"] = false;

@@ -5052,9 +5052,29 @@ bool BurstCollectorService::takeBridgeEvents() {
     storeBridgeSteps();
     // After the steps, so the step that carried the mask-off is stored first.
     if (!bridge_ended_.exchange(false)) return false;
-    // The session is no longer held open by its steps: the walk closes it.
-    // Nothing but the bridge's mask-off does this; no time passing does.
+    // The bridge's mask-off closes the sessions its steps were holding open,
+    // here and now, at the end of what is stored. Nothing else does this; no
+    // time passing does. Not left to the walk: the walk lists "tonight's"
+    // folder by this computer's clock, and on a computer in another zone
+    // than the machine (a container on UTC) that is the wrong folder for
+    // five hours a day, so the session stayed open.
+    bool closed = false;
+    if (db_service_) {
+        for (const auto& [start, folder] : held_open_) {
+            const bool newly = closeOnStoredSpan(start);
+            closed = closed || newly;
+            noteNightSeen(*db_service_, device_id_, folder, start, std::chrono::system_clock::now(),
+                          /*already_closed=*/!newly);
+            publishStreamedSessionEnd(start);
+            if (newly)
+                std::cout << "CPAP: Session " << wall::text(start)
+                          << " closed at its Sleep Bridge's mask-off" << std::endl;
+        }
+    }
     held_open_.clear();
+    // The STR the machine wrote at this mask-off, as the walk reads it for a
+    // session it closes.
+    if (closed) processSessionSummary();
     sync_now_requested_.store(true);
     return true;
 }
@@ -5134,7 +5154,7 @@ int BurstCollectorService::storeBridgeFolder(const std::string& date_folder,
             const auto compared = compareCheckpoints(
                 db_service_->getCheckpointFileSizes(device_id_, session.session_start), session);
             if (compared.all_unchanged && !compared.has_new_files) {
-                held_open_.insert(session.session_start);
+                held_open_[session.session_start] = date_folder;
                 continue;
             }
         }
@@ -5158,7 +5178,7 @@ int BurstCollectorService::storeBridgeFolder(const std::string& date_folder,
             db_service_->reopenSession(device_id_, session.session_start);
             noteNightGrowth(*db_service_, device_id_, date_folder, session.session_start, now);
         }
-        if (therapy) held_open_.insert(session.session_start);
+        if (therapy) held_open_[session.session_start] = date_folder;
         ++stored;
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::steady_clock::now() - t0).count();

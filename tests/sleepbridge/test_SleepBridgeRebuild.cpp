@@ -203,6 +203,67 @@ TEST(SleepBridgeRebuild, ANightCutAtABadMinuteGoesOnAndItsPieceGoesWhenItHeals) 
     EXPECT_EQ(slurp(cut_json).find("600"), std::string::npos) << "no file is cut any more";
 }
 
+TEST(SleepBridgeRebuild, ARecordLostAsksTheBridgeForItsLogAndKeepsIt) {
+    TempDir t;
+    SleepBridgeService svc({t.path.string(), kDefaultPort, 0.01}, fakeFactory(std::make_shared<FakeLog>()));
+    auto down = std::make_shared<std::vector<std::string>>();
+    auto c = svc.open({kSender, "bench", ""}, [down](const std::string& s) {
+        down->push_back(s);
+        return true;
+    });
+    svc.apply(kSender, c->onText(R"({"t":"hello","state":{"fw_version":"1.0.3"}})"));
+    auto logPulls = [&] {
+        std::vector<Json::Value> out;
+        for (const auto& s : *down) {
+            Json::Value v;
+            Json::CharReaderBuilder rb;
+            std::istringstream ss(s);
+            if (Json::parseFromStream(rb, ss, &v, nullptr) && v["cmd"].asString() == "logs") out.push_back(v);
+        }
+        return out;
+    };
+
+    svc.apply(kSender, c->onBinary(frame(0, cardStatement(kCard))));
+    svc.apply(kSender, c->onBinary(frame(1, run(0, 1, 600))));
+    svc.rebuildNow(kSender);
+    EXPECT_TRUE(logPulls().empty()) << "a whole file: nothing to ask";
+
+    // The file loses a record: the bridge is asked for its log, once.
+    svc.apply(kSender, c->onBinary(frame(2, run(1, 1, 601))));
+    svc.rebuildNow(kSender);
+    auto pulls = logPulls();
+    ASSERT_EQ(pulls.size(), 1u);
+    EXPECT_EQ(pulls[0]["n"].asInt(), kBridgeLogLines);
+    const uint64_t req = pulls[0]["req_id"].asUInt64();
+    svc.rebuildNow(kSender);
+    EXPECT_EQ(logPulls().size(), 1u) << "the same gap is not asked about again";
+
+    // Its answer is kept beside cut.json, with why it was asked.
+    FrameHeader h;
+    h.req_id = static_cast<uint32_t>(req);
+    h.seq    = 0;
+    h.flags  = 1;
+    h.kind   = kKindLogText;
+    svc.apply(kSender, c->onBinary(encodeFrameHeader(h) + "W (41) cap: overflow near write lba 163082\n"));
+    std::ostringstream res;
+    res << R"({"t":"result","req_id":)" << req << R"(,"result":{"ok":true}})";
+    svc.apply(kSender, c->onText(res.str()));
+
+    std::string kept;
+    for (const auto& e : fs::directory_iterator(t.path / kSender / "batches"))
+        if (e.path().filename().string().rfind(kBridgeLogPrefix, 0) == 0) kept = slurp(e.path());
+    EXPECT_NE(kept.find("# why: a record was lost: DATALOG/20261030/600.edf: 1 record(s)"), std::string::npos)
+        << kept;
+    EXPECT_NE(kept.find("overflow near write lba 163082"), std::string::npos) << kept;
+
+    bool listed = false;
+    const Json::Value commands = svc.status()["bridges"][0]["commands"];   // a copy: the status is a temporary
+    for (const auto& k : commands)
+        if (k["req_id"].asUInt64() == req)
+            listed = k["asked_by"].asString().rfind("hms-cpap: a record was lost", 0) == 0;
+    EXPECT_TRUE(listed) << "the command list says who asked and why";
+}
+
 TEST(SleepBridgeRebuild, APathOutsideTheCardRootIsRefused) {
     TempDir t;
     BatchStore store(t.path.string());

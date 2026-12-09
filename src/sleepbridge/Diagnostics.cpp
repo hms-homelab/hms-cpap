@@ -317,6 +317,17 @@ DiagFile writeDiagnostics(const DiagRequest& rq) {
         ok = ok && mz_zip_writer_add_file(&zip, as.c_str(), (bdir / name).string().c_str(), nullptr, 0,
                                           MZ_DEFAULT_LEVEL);
     }
+    // SDD-097: the bridge's own log, pulled when a file lost a record.
+    std::vector<std::string> bridge_logs;
+    for (const auto& e : fs::directory_iterator(bdir, ec)) {
+        const std::string n = e.path().filename().string();
+        if (e.is_regular_file(ec) && n.rfind("bridge-log-", 0) == 0 && e.path().extension() == ".txt")
+            bridge_logs.push_back(n);
+    }
+    std::sort(bridge_logs.begin(), bridge_logs.end());
+    for (const auto& name : bridge_logs)
+        ok = ok && mz_zip_writer_add_file(&zip, name.c_str(), (bdir / name).string().c_str(), nullptr, 0,
+                                          MZ_DEFAULT_LEVEL);
     std::vector<std::string> cards;
     for (const auto& e : fs::directory_iterator(bdir / "cards", ec))
         if (e.is_regular_file(ec) && e.path().extension() == ".json") cards.push_back(e.path().filename().string());

@@ -102,6 +102,13 @@ std::string configShapeError(const Json::Value& request);
 bool configTouchesNetwork(const Json::Value& request);
 
 inline constexpr size_t kCommandsKept = 20;           // per bridge, newest kept
+/// SDD-097: when a session file loses a record, the bridge is asked for its
+/// own log while it still holds that minute. The answer is kept as
+/// batches/bridge-log-<unix seconds>.txt, the newest kBridgeLogsKept of them,
+/// and goes into the diagnostics file.
+inline constexpr const char* kBridgeLogPrefix = "bridge-log-";
+inline constexpr int         kBridgeLogLines  = 1000;
+inline constexpr size_t      kBridgeLogsKept  = 5;
 inline constexpr size_t kCommandLogMax = 256 * 1024;  // a log pull's text, kept up to this
 
 /// What a stream command's url may be: "" (the cloud), or an IP address or
@@ -220,7 +227,11 @@ public:
     /// warned command while the machine records and no confirm; otherwise
     /// 200 with the req_id and whether it was sent now or waits for the
     /// bridge.
-    CommandAnswer queueCommand(const std::string& sender, const Json::Value& request);
+    /// `own_reason`, when not empty, marks a command hms-cpap asks by itself
+    /// (a log pull when a file loses a record): it is listed with that
+    /// reason, and a log pull's text is kept in batches/ (kBridgeLogPrefix).
+    CommandAnswer queueCommand(const std::string& sender, const Json::Value& request,
+                               const std::string& own_reason = "");
 
     /// Drops a command still queued (never sent). 404 for a req_id not
     /// listed, 409 for one already sent.
@@ -333,11 +344,13 @@ private:
         Json::Value result{Json::nullValue};
         std::string logs;               // a log pull's kind 4 text
         bool        logs_cut{false};    // longer than kCommandLogMax
+        std::string own_reason;         // not empty: asked by hms-cpap itself, and why
     };
 
     struct Bridge {
         std::string machine;        // X-Coyote-Machine, the bridge's own label
         std::string card_machine;   // the rebuild's: "resmed", "luna", "" unknown
+        std::string held_said;      // the held files as last said in the log
         bool        night_said_open{false};   // a write since the last "quiet" event
         std::string chip_id;
         std::string address;        // where its latest session connected from
@@ -361,6 +374,10 @@ private:
     /// when it holds none, has no geometry yet, and no other bridge holds
     /// that card (SDD-061 D5). Under rebuild_mu_.
     void offerLearned(const std::string& sender);
+    /// Writes a log hms-cpap pulled by itself to batches/bridge-log-<at>.txt
+    /// and keeps the newest kBridgeLogsKept.
+    void keepBridgeLog(const std::string& sender, const std::string& reason, const std::string& text,
+                       bool cut, std::time_t at);
 
     struct Conn {
         Admission    who;

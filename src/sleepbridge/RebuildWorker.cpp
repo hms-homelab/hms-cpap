@@ -492,11 +492,13 @@ StepReport RebuildWorker::step(bool force) {
         Json::CharReaderBuilder rb;
         std::string errs;
         if (in && Json::parseFromStream(rb, in, &was, &errs) && was.isArray())
-            for (const auto& c : was)
+            for (const auto& c : was) {
+                if (c["path"].isString()) cut_counts_[c["path"].asString()] = c["cut_records"].asUInt64();
                 for (const auto& p : c["pieces"])
                     if (p.isString() && p.asString() != c["path"].asString() &&
                         safeCardPath(p.asString()))
                         cut_pieces_.insert(p.asString());
+            }
     }
     Json::Value cut(Json::arrayValue);
     std::set<std::string> pieces_now;
@@ -525,6 +527,16 @@ StepReport RebuildWorker::step(bool force) {
         cut.append(v);
     }
     r.cut_files = look.cut.size();
+    // Which of them lost a record at THIS step: what the bridge is asked
+    // about while its own log still holds that minute.
+    std::map<std::string, uint64_t> counts_now;
+    for (const auto& c : look.cut) {
+        counts_now[c.path] = c.cut_records;
+        const auto before = cut_counts_.find(c.path);
+        if (!r.catch_up && (before == cut_counts_.end() || c.cut_records > before->second))
+            r.new_gaps.push_back(c.path + ": " + std::to_string(c.cut_records) + " record(s)");
+    }
+    cut_counts_ = std::move(counts_now);
     for (const auto& p : cut_pieces_) {
         if (pieces_now.count(p) || written_now.count(p)) continue;
         std::error_code rec;
@@ -543,6 +555,8 @@ StepReport RebuildWorker::step(bool force) {
         v["size"]            = static_cast<Json::UInt64>(h.size);
         v["missing_sectors"] = static_cast<Json::UInt64>(h.missing_sectors);
         held.append(v);
+        r.held_list.push_back(h.path + " (" + std::to_string(h.missing_sectors) +
+                              " sector(s) missing of " + std::to_string(h.size) + " bytes)");
     }
     Json::StreamWriterBuilder wb;
     wb["indentation"] = " ";

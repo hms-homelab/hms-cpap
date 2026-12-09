@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [8.3.1] - 2026-12-09
 
+8.3.0 was not released by itself: this release carries it.
+
+### Added
+- **A Sleep Bridge is asked for its own log when a record is lost.** The
+  moment a session file is found with a minute that was not captured,
+  hms-cpap asks the bridge for its last 1,000 log lines, once, while the
+  bridge still holds that minute. The answer is kept in the bridge's
+  `batches` folder as `bridge-log-<time>.txt` (the newest five) and is part
+  of the diagnostics file. The bridge's command list says hms-cpap asked,
+  and why.
+- **The log names the files a Sleep Bridge's rebuild is holding.** It said
+  only how many. It now says which files, how many sectors each is missing
+  and their size, whenever that list changes.
+
 ### Fixed
+- **A Sleep Bridge's session closes at its mask-off on a computer in another
+  time zone than the machine.** The close was left to the next read of
+  "tonight's" folder, which is worked out from the computer's clock. On a
+  computer five hours ahead of the machine (a container on UTC, a machine in
+  the US) that was the wrong folder from the machine's 7 AM to its noon, and
+  a session ending in those hours stayed open. The mask-off now closes the
+  session itself.
 - **One badly captured minute no longer stops a Sleep Bridge's night.** When
   a sector of a session file (the flow, the pressure or the oximetry) was not
   captured, or did not agree with the machine's own checksum, the whole file

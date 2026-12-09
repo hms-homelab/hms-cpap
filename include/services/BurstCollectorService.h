@@ -1061,7 +1061,8 @@ private:
     std::map<std::string, std::map<std::string, std::set<std::string>>> bridge_steps_;
     /// Worker thread only: the sessions a step stored since their bridge last
     /// said the mask was off.
-    std::set<std::chrono::system_clock::time_point> held_open_;
+    /// Each with its night folder, so the mask-off closes it by itself.
+    std::map<std::chrono::system_clock::time_point, std::string> held_open_;
 
     /**
      * SDD-037 D1: how old a local night must be before storing it also closes
