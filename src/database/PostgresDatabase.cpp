@@ -192,6 +192,11 @@ bool PostgresDatabase::aggregateDailySummaryFromSessions(const std::string& devi
     return db_->aggregateDailySummaryFromSessions(device_id);
 }
 
+bool PostgresDatabase::aggregateDailySummaryForNight(
+    const std::string& device_id, const std::chrono::system_clock::time_point& session_start) {
+    return db_->aggregateDailySummaryForNight(device_id, session_start);
+}
+
 // -- Nightly / range metrics --------------------------------------------------
 
 std::optional<SessionMetrics> PostgresDatabase::getNightlyMetrics(

@@ -4,6 +4,7 @@
 #include "services/As11NightWriter.h"
 #include "database/SQLiteDatabase.h"
 #include "utils/SessionEnd.h"
+#include "../NightAggregationSpy.h"
 
 #include <chrono>
 #include <filesystem>
@@ -52,9 +53,11 @@ protected:
                ("as11_import_" + std::to_string(::getpid()) + "_" +
                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(dir_);
-        db_ = std::make_shared<SQLiteDatabase>((dir_ / "test.db").string());
+        db_ = std::make_shared<test::NightAggregationSpy>((dir_ / "test.db").string());
         ASSERT_TRUE(db_->connect());
     }
+    /// How the daily summary was asked for (NightAggregationSpy.h).
+    test::NightAggregationSpy& spy() { return static_cast<test::NightAggregationSpy&>(*db_); }
     void TearDown() override {
         db_->disconnect();
         std::error_code ec;
@@ -201,6 +204,23 @@ TEST_F(ImportTest, ANewProcessReadsTheNewestStoredNightOnceAndAGrownOneAgain) {
     EXPECT_EQ(imp.run({}).grown, 0);
 }
 
+// An import re-derives the daily row of the night it stored and of no other:
+// a night stored long before, with no daily row, still has none afterwards.
+// Every night used to be re-derived after each session the import saved.
+TEST_F(ImportTest, AnImportReDerivesOnlyTheNightItStored) {
+    ASSERT_TRUE(test::seedUntouchedNight(*db_, kDevice, at(kT0 / 1000 - 30 * 86400)));
+    streamNight();
+    auto imp = importer();
+    const auto r = imp.run({});
+    ASSERT_EQ(r.imported, 1);
+    ASSERT_EQ(r.saved.size(), 1u);
+
+    EXPECT_EQ(spy().whole, 0) << "an import asked for every night of the history";
+    ASSERT_EQ(spy().nights.size(), 1u);
+    EXPECT_EQ(spy().nights[0], *r.saved[0].session_start);
+    EXPECT_EQ(test::dailyRowNights(*db_, kDevice).size(), 1u) << "the stored night's row, and only it";
+}
+
 TEST_F(ImportTest, TheCardsCopyReplacesTheBluetoothRowItOverlaps) {
     streamNight();
     const auto r = importer().run({});
@@ -211,7 +231,12 @@ TEST_F(ImportTest, TheCardsCopyReplacesTheBluetoothRowItOverlaps) {
     const auto card_start = bt_start + seconds(10);
     saveCardSession(card_start, 50);
     const auto end = card_start + seconds(50);
+    spy().nights.clear();
     EXPECT_EQ(As11NightImport::replaceConstructedFiles(*db_, kDevice, card_start, end), 1);
+    // The night that lost the row is re-derived there, and only that night.
+    EXPECT_EQ(spy().whole, 0);
+    ASSERT_EQ(spy().nights.size(), 1u);
+    EXPECT_EQ(spy().nights[0], bt_start);
     EXPECT_FALSE(db_->sessionExists(kDevice, bt_start)) << "the Bluetooth row is gone";
     EXPECT_TRUE(db_->sessionExists(kDevice, card_start)) << "the card's row stays";
     EXPECT_EQ(As11NightImport::replaceConstructedFiles(*db_, kDevice, card_start, end), 0);

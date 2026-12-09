@@ -201,7 +201,7 @@ NightFacts modelNight(SessionMetrics m, const STRDailyRecord* str,
 }
 
 Narration narrateAndStore(IDatabase& db, const std::string& device_id, const std::string& sleep_day,
-                          ILocalModel& model, const STRDailyRecord* str) {
+                          ILocalModel& model, const STRDailyRecord* str, bool force) {
     Narration r;
     if (!model.ready()) {
         r.why = model.whyNotReady();
@@ -225,8 +225,9 @@ Narration narrateAndStore(IDatabase& db, const std::string& device_id, const std
     // D-701-3: a night announced again (a re-read, a second upload of the
     // same card, every stored session read once per process) is summarized
     // again only when what the model would be given changed.
+    // Not when it was asked for by hand (force): Regenerate always writes.
     const auto earlier = localSummaryRows(db, device_id, sleep_day);
-    if (!earlier.empty() && earlier.front().facts == block) {
+    if (!force && !earlier.empty() && earlier.front().facts == block) {
         r.night = night;
         r.skipped = true;
         r.why = "already summarized from these facts";

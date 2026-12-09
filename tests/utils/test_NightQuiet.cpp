@@ -15,6 +15,8 @@
 #include "utils/AppConfig.h"
 #include "utils/MachineZone.h"
 #include "utils/NightQuiet.h"
+#include "../NightAggregationSpy.h"
+#include "StrTestUtil.h"
 #include "../services/FakeGarminServer.h"
 #include "mqtt_client.h"
 
@@ -52,7 +54,7 @@ protected:
                   ::testing::UnitTest::GetInstance()->current_test_info()->name() + ".db"))
                     .string();
         fs::remove(path_);
-        db_ = std::make_shared<SQLiteDatabase>(path_);
+        db_ = std::make_shared<test::NightAggregationSpy>(path_);
         ASSERT_TRUE(db_->connect());
         now_ = time_point_cast<seconds>(system_clock::now());
     }
@@ -68,6 +70,9 @@ protected:
         s.duration_seconds = 7 * 3600;
         ASSERT_TRUE(db_->saveSession(s));
     }
+
+    /// How the daily summary and the STR were written (NightAggregationSpy.h).
+    test::NightAggregationSpy& spy() { return static_cast<test::NightAggregationSpy&>(*db_); }
 
     std::string path_;
     std::shared_ptr<SQLiteDatabase> db_;
@@ -138,7 +143,126 @@ TEST_F(NightQuietTest, TheStrSignatureMovesWithTheNightsFigures) {
     EXPECT_NE(a, strSignature(r)) << "the mask-off rewrite of the day record";
 }
 
+// The days written after an STR read: all of them the first time, then only
+// the new ones and the ones that differ in ANY field, including the fields
+// strSignature leaves out.
+TEST_F(NightQuietTest, OnlyTheStrDaysThatDifferAreWrittenAgain) {
+    std::vector<STRDailyRecord> days(3);
+    for (int i = 0; i < 3; ++i) {
+        days[i].device_id = "q_dev";
+        days[i].record_date = system_clock::time_point(seconds(1800000000 + 86400LL * i));
+        days[i].duration_minutes = 400 + i;
+    }
+    EXPECT_EQ(strDaysToSave(days, nullptr).size(), 3u) << "nothing written yet: every day";
+    EXPECT_TRUE(strDaysToSave(days, &days).empty()) << "the same read again: none";
+
+    auto next = days;
+    next[1].spo2_95 = 97;                      // not in strSignature
+    auto changed = strDaysToSave(next, &days);
+    ASSERT_EQ(changed.size(), 1u);
+    EXPECT_EQ(changed[0].record_date, days[1].record_date);
+
+    next = days;
+    next[0].settings["S.RampTime"] = 20;       // a setting the machine wrote
+    next[2].mask_pairs.push_back({days[2].record_date, days[2].record_date + minutes(5)});
+    EXPECT_EQ(strDaysToSave(next, &days).size(), 2u);
+
+    next = days;
+    STRDailyRecord fresh = days[2];
+    fresh.record_date += hours(24);
+    next.push_back(fresh);
+    changed = strDaysToSave(next, &days);
+    ASSERT_EQ(changed.size(), 1u) << "a new day";
+    EXPECT_EQ(changed[0].record_date, fresh.record_date);
+
+    // SDD-029: a removed night is left out of what is written, so once it is
+    // restored it is not among the days last written and goes again.
+    const std::vector<STRDailyRecord> without = {days[0], days[2]};
+    changed = strDaysToSave(days, &without);
+    ASSERT_EQ(changed.size(), 1u);
+    EXPECT_EQ(changed[0].record_date, days[1].record_date);
+}
+
 // ── the collector ───────────────────────────────────────────────────────────
+
+// "Saved 174 STR daily records" on every cycle: the whole STR history was
+// written again each time it was read. It is written once after a start, then
+// only the days that changed; a write that failed is not remembered, so its
+// days go again; and no STR read re-derives every night of the history.
+TEST_F(NightQuietTest, TheCollectorWritesTheWholeStrOnceThenOnlyWhatChanged) {
+    const fs::path card = fs::temp_directory_path() / ("hms_quiet_str_" + std::to_string(::getpid()));
+    fs::remove_all(card);
+    fs::create_directories(card / "DATALOG");
+    const auto writeStr = [&](int last_off) {
+        strtest::write(card / "STR.edf",
+                       strtest::str("01.11.26", {{{{660, 1000}}, 340}, {{{660, 1010}}, 350}, {{{660, last_off}}, last_off - 660}}));
+    };
+    writeStr(900);
+
+    setEnv("CPAP_DEVICE_ID", "q_str");
+    BurstCollectorService svc(300);
+    setEnv("CPAP_DEVICE_ID", nullptr);
+    svc.injectDependenciesForTest(db_, nullptr, nullptr);
+    svc.setSourceForTest("local");
+    svc.setLocalDirForTest(card.string());
+
+    // The first write fails: nothing is remembered, the same days go again.
+    spy().fail_str_save = true;
+    svc.processSessionSummaryForTest();
+    ASSERT_EQ(spy().str_saves, (std::vector<std::size_t>{3}));
+    spy().fail_str_save = false;
+    svc.processSessionSummaryForTest();
+    ASSERT_EQ(spy().str_saves, (std::vector<std::size_t>{3, 3})) << "the first write since the start: every day";
+
+    svc.processSessionSummaryForTest();
+    svc.processSessionSummaryForTest();
+    EXPECT_EQ(spy().str_saves.size(), 2u) << "an unchanged STR was written again";
+
+    writeStr(960);   // the machine rewrote the newest day at a mask-off
+    svc.processSessionSummaryForTest();
+    ASSERT_EQ(spy().str_saves.size(), 3u);
+    EXPECT_EQ(spy().str_saves.back(), 1u) << "only the day that changed";
+    const auto rows = db_->executeQuery(
+        "SELECT duration_minutes_str FROM cpap_daily_summary WHERE device_id = ? ORDER BY record_date", {"q_str"});
+    ASSERT_EQ(rows.size(), 3u);
+    EXPECT_NEAR(std::stod(rows[2]["duration_minutes_str"].asString()), 300.0, 1e-6);
+
+    EXPECT_EQ(spy().whole, 0) << "an STR read re-derived every night of the history";
+    std::error_code ec;
+    fs::remove_all(card, ec);
+}
+
+// A source with no STR re-derives the nights of the sessions the cycle stored,
+// each once, and nothing when it stored none: never every night.
+TEST_F(NightQuietTest, WithNoStrOnlyTheStoredNightsAreReDerived) {
+    setEnv("CPAP_DEVICE_ID", "q_nostr");
+    BurstCollectorService svc(300);
+    setEnv("CPAP_DEVICE_ID", nullptr);
+    svc.injectDependenciesForTest(db_, nullptr, nullptr);
+
+    const auto evening = system_clock::time_point(seconds(1800000000 / 86400 * 86400 + 22 * 3600));
+    ASSERT_TRUE(test::seedUntouchedNight(*db_, "q_nostr", evening - hours(24 * 30)));
+    ASSERT_TRUE(test::seedUntouchedNight(*db_, "q_nostr", evening));
+    ASSERT_TRUE(test::seedUntouchedNight(*db_, "q_nostr", evening + hours(3)));
+    ASSERT_TRUE(test::seedUntouchedNight(*db_, "q_nostr", evening + hours(24)));
+
+    for (const char* source : {"sefam", "lowenstein", "bmc", "philips", "resvent"}) {
+        svc.setSourceForTest(source);
+        svc.processSessionSummaryForTest();
+        EXPECT_TRUE(spy().nights.empty()) << source << ": nothing stored, nothing re-derived";
+        svc.processSessionSummaryForTest({evening, evening + hours(3), evening + hours(24)});
+        EXPECT_EQ(spy().nights.size(), 2u) << source << ": two nights, each once";
+        spy().nights.clear();
+    }
+    // A ResMed source whose STR cannot be read: the same.
+    svc.setSourceForTest("local");
+    svc.setLocalDirForTest((fs::temp_directory_path() / "hms_quiet_no_such_card").string());
+    svc.processSessionSummaryForTest();
+    EXPECT_TRUE(spy().nights.empty());
+
+    EXPECT_EQ(spy().whole, 0) << "a cycle re-derived every night of the history";
+    EXPECT_EQ(test::dailyRowNights(*db_, "q_nostr").size(), 2u) << "the night stored long before has no row";
+}
 
 TEST_F(NightQuietTest, TheCollectorAnnouncesAQuietNightOnce) {
     setEnv("CPAP_DEVICE_ID", "q_dev");

@@ -9,6 +9,7 @@
 #include "database/SQLiteDatabase.h"
 #include "services/CardUpload.h"
 #include "services/SefamIngestion.h"
+#include "../NightAggregationSpy.h"
 
 #include <cpapdash/parser/WallClock.h>
 #include "utils/AppConfig.h"
@@ -70,8 +71,9 @@ protected:
         fs::create_directories(root_);
         path_ = (fs::temp_directory_path() / ("hms_card_upload_" + tag + ".db")).string();
         fs::remove(path_);
-        auto lite = std::make_unique<SQLiteDatabase>(path_);
+        auto lite = std::make_unique<test::NightAggregationSpy>(path_);
         ASSERT_TRUE(lite->connect());
+        spy_ = lite.get();
         db_ = std::move(lite);
     }
     void TearDown() override {
@@ -88,6 +90,7 @@ protected:
     fs::path root_;
     std::string path_;
     std::unique_ptr<IDatabase> db_;
+    test::NightAggregationSpy* spy_ = nullptr;   ///< db_, and how its daily summary was asked for
     static int counter_;
 };
 int CardUploadTest::counter_ = 0;
@@ -219,10 +222,18 @@ TEST_F(CardUploadTest, ALowensteinCardStoresEventTimesReadInTenthsOfASecond) {
         "<RespEvent RespEventID = \"111\" EndTime = \"5000\" Duration = \"200\"/>\n"
         "</desc>\n");
 
+    // A night stored long before, with no daily row: the upload must not
+    // re-derive it, only the night it brings.
+    ASSERT_TRUE(test::seedUntouchedNight(
+        *db_, "dev", std::chrono::system_clock::time_point(std::chrono::seconds(1600000000))));
+
     const auto c = importCardSessions(*db_, UploadedCard::Lowenstein, root_.string(),
                                       "dev", "prisma");
     ASSERT_EQ(c.found, 1);
     ASSERT_EQ(c.imported, 1);
+    EXPECT_EQ(spy_->whole, 0) << "an upload asked for every night of the history";
+    EXPECT_EQ(spy_->nights.size(), 1u);
+    EXPECT_EQ(test::dailyRowNights(*db_, "dev").size(), 1u) << "the uploaded night's row, and only it";
 
     // The machine's own events only; desaturations the synthetic oximetry
     // channel yields are stored alongside them.

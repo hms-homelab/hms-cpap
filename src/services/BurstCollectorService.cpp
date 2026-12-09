@@ -1732,6 +1732,19 @@ bool BurstCollectorService::forceCompleteLastSession() {
 
 bool BurstCollectorService::generateSummaryForDate(const std::string& sleep_day) {
     if (!llm_enabled_ || !llm_client_) {
+        // No LLM configured: the model on this computer writes it, when it is
+        // on and in place. The button used to fail here on an install that
+        // summarizes its nights by itself.
+        if (summary_fallback_) {
+            const std::string why_not = summary_fallback_(sleep_day);
+            if (why_not.empty()) {
+                std::cout << "generateSummaryForDate: no LLM, the model on this computer was asked for "
+                          << sleep_day << std::endl;
+                return true;
+            }
+            std::cerr << "generateSummaryForDate: no LLM, and " << why_not << std::endl;
+            return false;
+        }
         std::cerr << "generateSummaryForDate: LLM not enabled" << std::endl;
         return false;
     }
@@ -2648,7 +2661,8 @@ void BurstCollectorService::captureSettings(const std::string& archive_root, lon
     settings_state_.logs_on_card = logs;
 }
 
-void BurstCollectorService::processSessionSummary() {
+void BurstCollectorService::processSessionSummary(
+    const std::vector<std::chrono::system_clock::time_point>& stored) {
     // STR.edf is a ResMed artefact. A Lowenstein or Sefam card has no equivalent,
     // so there is nothing for processSTRFile() to read and cpap_daily_summary can
     // only come from the sessions we just parsed.
@@ -2657,10 +2671,13 @@ void BurstCollectorService::processSessionSummary() {
         // TODO(#15): avg_mask_pressure/avg_spo2/avg_epr_pressure etc. are always 0 in
         // cpap_session_metrics because PrismaParser never aggregates the per-minute
         // WMEDF signal samples (pressure/leak/SpO2/HR) into those fields. Once that
-        // lands, aggregateDailySummaryFromSessions() below will pick up real values.
+        // lands, the aggregation below will pick up real values.
         // TODO: parse statistics_year.bin for the device's own daily aggregated
         // stats + trend data, instead of re-deriving cpap_daily_summary from sessions.
-        db_service_->aggregateDailySummaryFromSessions(device_id_);
+        //
+        // Only the nights of the sessions just stored. Every night of the
+        // history used to be re-derived here on every cycle that parsed one.
+        db_service_->aggregateDailySummaryForNights(device_id_, stored);
         return;
     }
 
@@ -2678,12 +2695,41 @@ void BurstCollectorService::processSessionSummary() {
     // Derive the summary from the sessions instead. It is strictly worse than
     // STR (no mask pairs, leak from our own percentiles), and a later STR upserts
     // over it on (device_id, record_date), so this only ever fills a gap.
+    const std::vector<STRDailyRecord> held_before = last_str_records_;
     str_summary_ok_ = processSTRFile();
     // SDD-026: always, not only when the STR is missing. The STR fills the
     // _str columns and the nights we have no sessions for; the session
     // writer then re-asserts our index and duration on every night that has
     // them, so ours wins whichever of the two arrived last.
-    db_service_->aggregateDailySummaryFromSessions(device_id_);
+    //
+    // With no STR read, only the nights the caller stored: a ResMed session
+    // re-derives its own night where it is saved, so there is usually none.
+    // With one, only the nights whose STR day changed since the last read:
+    // the STR's save leaves a computed night's own figures alone, and a
+    // night's sessions re-derive it when they are stored. Re-deriving every night of a long history on
+    // every read took a minute on a Raspberry Pi Zero 2 W, and held the
+    // collector while a Sleep Bridge's steps and its mask-off waited
+    // (2026-12-09: a close 83 s after the machine's own). The whole history
+    // is re-derived when Settings asks for it (rederiveDailySummaryIfAsked),
+    // never by itself.
+    if (!str_summary_ok_) {
+        db_service_->aggregateDailySummaryForNights(device_id_, stored);
+        return;
+    }
+    std::map<long long, std::string> before;
+    for (const auto& r : held_before) before[wall::seconds(r.record_date)] = strSignature(r);
+    // The first read since the start has nothing to compare with. The STR's
+    // two newest days are the ones the machine may have written while this
+    // was not running; older days do not change.
+    const std::size_t newest_from =
+        held_before.empty() && last_str_records_.size() > 2 ? last_str_records_.size() - 2 : 0;
+    for (std::size_t i = newest_from; i < last_str_records_.size(); ++i) {
+        const auto& r = last_str_records_[i];
+        const auto was = before.find(wall::seconds(r.record_date));
+        if (was != before.end() && was->second == strSignature(r)) continue;
+        // record_date is noon of its day: six hours on is inside its night.
+        db_service_->aggregateDailySummaryForNight(device_id_, r.record_date + std::chrono::hours(6));
+    }
 }
 
 bool BurstCollectorService::processSTRFile(const std::string& pulled) {
@@ -2776,18 +2822,27 @@ bool BurstCollectorService::processSTRFile(const std::string& pulled) {
             n > 0)
             std::cout << "STR: " << n << " day(s) keep only their active therapy's pressures" << std::endl;
 
-        // Persist the FULL STR history. saveSTRDailyRecords is a single-transaction
-        // idempotent upsert (ON CONFLICT(device_id,record_date) DO UPDATE), so
-        // re-asserting all days is cheap and self-healing — it back-fills any gap
-        // and never freezes the dashboard. (Previously this saved only a trailing
-        // 7-day window, which left cpap_daily_summary stuck whenever STR processing
-        // lagged and made the dashboard depend on a separate backfill — issue #8.)
-        // SDD-029: minus the nights an operator removed. This write re-asserts
-        // the WHOLE history every local burst, so without the filter a removed
-        // day's summary row is back on the next one (#31).
+        // Persist the STR history: all of it on the first read since the start,
+        // then only the days that are new or differ from what was last written.
+        // saveSTRDailyRecords is a single-transaction idempotent upsert
+        // (ON CONFLICT(device_id,record_date) DO UPDATE), and the first read's
+        // full write back-fills any gap. (A trailing 7-day window, saved
+        // whatever the database held, left cpap_daily_summary stuck whenever STR
+        // processing lagged and made the dashboard depend on a separate
+        // backfill, issue #8. Here a day is only left out once it was written
+        // as it is: a write that fails is not remembered, so the same days go
+        // again on the next read.) Every day on every cycle was a few hundred
+        // upserts a cycle on a small computer, for rows that had not changed.
+        // SDD-029: minus the nights an operator removed, so a removed day's
+        // summary row is never written back (#31). A night that is restored is
+        // in this list again and not in what was last written, so it is saved.
         // Issue #74: and an STR-only night it closed is announced.
-        night_landed::saveStrDaysAndAnnounce(*db_service_,
-            withoutRemovedNights(all_records, removedNightSet(*db_service_, device_id_)));
+        {
+            auto days = withoutRemovedNights(all_records, removedNightSet(*db_service_, device_id_));
+            const auto changed = strDaysToSave(days, str_days_saved_ ? &*str_days_saved_ : nullptr);
+            if (changed.empty() || night_landed::saveStrDaysAndAnnounce(*db_service_, changed))
+                str_days_saved_ = std::move(days);
+        }
 
         // SDD-008: an STR that parses is the ONLY thing that clears the STR
         // debt. Doing it here means the retry happens ON RECOVERY rather than on
@@ -3374,8 +3429,12 @@ bool BurstCollectorService::executeBurstCycle() {
         if (look.parsed == 0 && look.reopened == 0) return true;
 
         // cpap_daily_summary has no other writer for Lowenstein (no STR.edf) --
-        // re-aggregate from the sessions just saved (issue #14).
-        processSessionSummary();
+        // re-aggregate from the sessions just saved (issue #14), their nights
+        // only.
+        std::vector<std::chrono::system_clock::time_point> stored;
+        for (const auto& s : look.saved)
+            if (s.session_start) stored.push_back(*s.session_start);
+        processSessionSummary(stored);
 
         if (data_publisher_) {
             for (size_t i = 0; i < look.saved.size(); ++i) {
@@ -3509,8 +3568,9 @@ bool BurstCollectorService::executeBurstCycle() {
         }
 
         // Same reason as Lowenstein: a Sefam card has no STR.edf equivalent, so
-        // nothing else writes cpap_daily_summary.
-        processSessionSummary();
+        // nothing else writes cpap_daily_summary. [landed] is every session
+        // saved above, so only their nights are re-derived.
+        processSessionSummary(landed);
         night_landed::announceStarts(landed);   // SDD-013 D-701-3
 
         if (data_publisher_) {
@@ -5404,6 +5464,8 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
     // SDD-013 D-701-3: the starts of the sessions this pass stored closed, or
     // closed on their stored span below; their nights landed.
     std::vector<std::chrono::system_clock::time_point> landed;
+    // Every session saved by this pass: the nights whose daily row follows.
+    std::vector<std::chrono::system_clock::time_point> stored_starts;
     for (std::size_t i = 0; i < sessions.size(); ++i) {
         auto& s = *sessions[i].session;
         const int closed = sessions[i].closed;
@@ -5472,6 +5534,7 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
             landed.push_back(start);                                // SDD-013 D-701-3
         }
         card_seen_[key] = seen_value;
+        stored_starts.push_back(start);
         if (stored) ++grown; else ++imported;
         // The newest night is the one Home Assistant shows. SDD-077 D5: an
         // older session read again is saved and closed above, never published
@@ -5507,8 +5570,9 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
     }
     if (live_quiet) card_live_start_ = 0;
 
-    // No STR on these cards: the daily summary comes from the sessions.
-    if (imported + grown > 0) processSessionSummary();
+    // No STR on these cards: the daily summary comes from the sessions, for
+    // the nights of the ones saved above.
+    if (imported + grown > 0) processSessionSummary(stored_starts);
     night_landed::announceStarts(landed);
 
     if (card_pending_publish_ && data_publisher_ && mqtt_client_ && mqtt_client_->canPublish()) {
@@ -5678,8 +5742,11 @@ bool BurstCollectorService::parseAndStoreSession(
     // built from a Bluetooth stream of the same therapy (overlapping in time;
     // the machine may cut its card files where the stream had one) is
     // replaced by this row. The collector and a local folder both save here.
-    int replaced = As11NightImport::replaceConstructedFiles(
+    // It re-derives the night of each row it removes.
+    As11NightImport::replaceConstructedFiles(
         *db_service_, device_id_, session_start, dataEndOf(*parsed).value_or(session_start));
+    // This session's night, and the night of each row removed just below.
+    std::vector<std::chrono::system_clock::time_point> changed{session_start};
 
     // Issue #188: a row starting at one of this session's later checkpoint
     // files is the same data, stored when the folder grouped as two stretches.
@@ -5688,10 +5755,9 @@ bool BurstCollectorService::parseAndStoreSession(
         if (!db_service_->sessionExists(device_id_, at)) continue;
         if (!As11NightImport::deleteSessionAt(*db_service_, device_id_, at)) continue;
         // Found within a few seconds of `at`, deleted at `at` exactly: a row
-        // still there was not this one, and nothing was replaced. Counting it
-        // re-derived every night's summary for nothing.
+        // still there was not this one, and nothing was replaced.
         if (db_service_->sessionExists(device_id_, at)) continue;
-        ++replaced;
+        changed.push_back(at);
         std::cout << "CPAP: " << session.session_prefix
                   << " now holds a stretch stored as a session of its own: that row is removed" << std::endl;
     }
@@ -5699,12 +5765,10 @@ bool BurstCollectorService::parseAndStoreSession(
     // SDD-026: the night's row in cpap_daily_summary is ours wherever the
     // night has sessions, so every save re-derives it. Per session, so the
     // dashboard follows the sessions list as it fills (issue #16 was a full
-    // session list behind a blank dashboard). Only this night changed, unless
-    // a replaced copy stood in another one.
-    if (replaced > 0)
-        db_service_->aggregateDailySummaryFromSessions(device_id_);
-    else
-        db_service_->aggregateDailySummaryForNight(device_id_, session_start);
+    // session list behind a blank dashboard). Only this night changed, and
+    // the night a replaced copy stood in when that was another one: never
+    // every night of the history.
+    db_service_->aggregateDailySummaryForNights(device_id_, changed);
 
     return true;
 }

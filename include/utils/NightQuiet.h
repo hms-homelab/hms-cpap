@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace hms_cpap {
@@ -235,6 +236,55 @@ inline std::string strSignature(const STRDailyRecord& r) {
                   r.rin, r.csr, r.mask_press_50, r.mask_press_95, r.leak_50, r.leak_95,
                   r.resp_rate_50, r.mask_events);
     return buf;
+}
+
+/// Whether two STR day records are the same in every field. Every field, not
+/// strSignature's few: this decides whether a day is written to the database
+/// again, and each field is a column there. The binding names every member, so
+/// a field added to the record stops the build here until it is compared too.
+inline bool sameStrDay(const STRDailyRecord& a, const STRDailyRecord& b) {
+    const auto all = [](const STRDailyRecord& r) {
+        const auto& [device_id, record_date, mask_pairs, mask_events, duration_minutes, patient_hours,
+                     ahi, hi, ai, oai, cai, uai, rin, csr, blow_press_95, blow_press_5,
+                     mask_press_50, mask_press_95, mask_press_max, leak_50, leak_95, leak_70, leak_max,
+                     spo2_50, spo2_95, spo2_max, resp_rate_50, resp_rate_95, resp_rate_max,
+                     tid_vol_50, tid_vol_95, tid_vol_max, min_vent_50, min_vent_95, min_vent_max,
+                     mode, epr_level, pressure_setting, max_pressure, min_pressure, family,
+                     bl_max_ipap, bl_min_epap, bl_ps, bl_ipap, bl_epap, fault_device, fault_alarm,
+                     asv_start_press, asv_epap, asv_max_ps, asv_min_ps, asvauto_min_epap, asvauto_max_epap,
+                     tgt_ipap_50, tgt_ipap_95, tgt_ipap_max, tgt_epap_50, tgt_epap_95, tgt_epap_max,
+                     tgt_vent_50, tgt_vent_95, tgt_vent_max, settings] = r;
+        return std::tie(device_id, record_date, mask_pairs, mask_events, duration_minutes, patient_hours,
+                        ahi, hi, ai, oai, cai, uai, rin, csr, blow_press_95, blow_press_5,
+                        mask_press_50, mask_press_95, mask_press_max, leak_50, leak_95, leak_70, leak_max,
+                        spo2_50, spo2_95, spo2_max, resp_rate_50, resp_rate_95, resp_rate_max,
+                        tid_vol_50, tid_vol_95, tid_vol_max, min_vent_50, min_vent_95, min_vent_max,
+                        mode, epr_level, pressure_setting, max_pressure, min_pressure, family,
+                        bl_max_ipap, bl_min_epap, bl_ps, bl_ipap, bl_epap, fault_device, fault_alarm,
+                        asv_start_press, asv_epap, asv_max_ps, asv_min_ps, asvauto_min_epap, asvauto_max_epap,
+                        tgt_ipap_50, tgt_ipap_95, tgt_ipap_max, tgt_epap_50, tgt_epap_95, tgt_epap_max,
+                        tgt_vent_50, tgt_vent_95, tgt_vent_max, settings);
+    };
+    return all(a) == all(b);
+}
+
+/// The STR days to write after a read: all of [now] when nothing was written
+/// since the start ([saved] is null), else only the days that are new or
+/// differ from what was last written. Writing every day of a long history on
+/// every cycle was most of what a cycle cost on a small computer.
+inline std::vector<STRDailyRecord> strDaysToSave(const std::vector<STRDailyRecord>& now,
+                                                 const std::vector<STRDailyRecord>* saved) {
+    if (!saved) return now;
+    std::map<long long, const STRDailyRecord*> was;
+    for (const auto& r : *saved)
+        was[std::chrono::duration_cast<std::chrono::seconds>(r.record_date.time_since_epoch()).count()] = &r;
+    std::vector<STRDailyRecord> out;
+    for (const auto& r : now) {
+        const auto it =
+            was.find(std::chrono::duration_cast<std::chrono::seconds>(r.record_date.time_since_epoch()).count());
+        if (it == was.end() || !sameStrDay(*it->second, r)) out.push_back(r);
+    }
+    return out;
 }
 
 }  // namespace hms_cpap

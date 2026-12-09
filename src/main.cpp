@@ -1712,6 +1712,10 @@ int main(int argc, char** argv) {
                     [](const Json::Value& st) { hms_cpap::SetupWatch::localModelEvent(st); });
                 local_model->start();
                 hms_cpap::model::installRoutes(local_model.get());
+                // Regenerate with no LLM configured: this model writes it.
+                if (burst_service)
+                    burst_service->setSummaryFallback(
+                        [m = local_model](const std::string& day) { return m->requestRegenerate(day); });
                 // Every path that stores a night says so (services/NightLanded.h),
                 // with the night's STR row when it has one, so the model is
                 // given the night the daily summary is.

@@ -20,6 +20,7 @@
 #include "utils/MachineClocks.h"
 #include "utils/MachineZone.h"
 #include "OscarFakes.h"
+#include "../NightAggregationSpy.h"
 
 #include <gtest/gtest.h>
 #include <json/json.h>
@@ -60,7 +61,7 @@ protected:
         card_ = dir_ / "sleepbridge" / "TAP-S3-00000080";
         oscar_ = std::make_unique<FakeOscarDb>(data_);
         cardFile(card_, "P-SERIES/1A2B3C4D/PROP.BIN");
-        db_ = std::make_shared<SQLiteDatabase>((dir_ / "hms.db").string());
+        db_ = std::make_shared<hms_cpap::test::NightAggregationSpy>((dir_ / "hms.db").string());
         ASSERT_TRUE(db_->connect());
         settings_.program = "/opt/oscar/OSCAR20";
         settings_.data_dir = data_.string();
@@ -305,7 +306,18 @@ TEST_F(OscarTest, AnImportStoresTheNewSessionsAsCardAndANothingNewStoresNone) {
                     "WHERE s.device_id = ?"),
               0);
 
+    // The stored session's night is re-derived, never every night of the
+    // history; a read that stores nothing re-derives nothing.
+    auto& spy = static_cast<hms_cpap::test::NightAggregationSpy&>(*db_);
+    EXPECT_EQ(spy.whole, 0);
+    ASSERT_EQ(spy.nights.size(), 1u);
+    EXPECT_EQ(spy.nights[0], sessionLabel(kT0, kDevice));
+    EXPECT_EQ(hms_cpap::test::dailyRowNights(*db_, kDevice).size(), 1u);
+    spy.nights.clear();
+
     r = reader.readOnce();
+    EXPECT_EQ(spy.whole, 0);
+    EXPECT_TRUE(spy.nights.empty());
     EXPECT_EQ(r.outcome, Outcome::NothingNew);
     EXPECT_EQ(r.stored, 0);
     EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_sessions WHERE device_id = ?"), 1);

@@ -56,6 +56,8 @@ public:
     MOCK_METHOD(bool, saveSTRDailyRecords, (const std::vector<STRDailyRecord>&), (override));
     MOCK_METHOD((std::optional<std::string>), getLastSTRDate, (const std::string&), (override));
     MOCK_METHOD(bool, aggregateDailySummaryFromSessions, (const std::string&), (override));
+    MOCK_METHOD(bool, aggregateDailySummaryForNight,
+                (const std::string&, const std::chrono::system_clock::time_point&), (override));
     MOCK_METHOD((std::optional<SessionMetrics>), getNightlyMetrics, (const std::string&, const std::chrono::system_clock::time_point&), (override));
     MOCK_METHOD((std::vector<SessionMetrics>), getMetricsForDateRange, (const std::string&, int), (override));
     MOCK_METHOD(bool, saveSummary, (const std::string&, const std::string&, const std::string&, const std::string&, int, double, double, double, const std::string&, const std::string&), (override));
@@ -417,9 +419,11 @@ TEST(BackfillServiceTest, BackfillWithoutStrDerivesDailySummaryFromSessions) {
 
     // No STR to save...
     EXPECT_CALL(*mock_db, saveSTRDailyRecords(_)).Times(0);
-    // ...so the summary MUST be derived from the sessions instead.
-    EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions("test_device"))
+    // ...so the summary MUST be derived from the sessions instead: the one
+    // night written, never every night of the history.
+    EXPECT_CALL(*mock_db, aggregateDailySummaryForNight("test_device", _))
         .Times(1).WillOnce(Return(true));
+    EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions(_)).Times(0);
 
     BackfillService svc(cfg, mock_db);
     svc.start();
@@ -500,11 +504,16 @@ TEST(BackfillServiceTest, WithAnStrTheDailySummaryIsStillDerivedFromTheSessions)
         .WillOnce(Return(true));
 
     // The STR is written (it keeps the machine's own figures)...
-    EXPECT_CALL(*mock_db, saveSTRDailyRecords(::testing::SizeIs(1)))
-        .Times(1).WillOnce(Return(true));
-    // ...and then ours are re-asserted over the nights that have sessions.
-    EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions("test_device"))
-        .Times(1).WillOnce(Return(true));
+    // ...and then ours are re-asserted over the night this backfill wrote,
+    // after the STR (never every night of the history).
+    {
+        ::testing::InSequence order;
+        EXPECT_CALL(*mock_db, saveSTRDailyRecords(::testing::SizeIs(1)))
+            .Times(1).WillOnce(Return(true));
+        EXPECT_CALL(*mock_db, aggregateDailySummaryForNight("test_device", _))
+            .Times(1).WillOnce(Return(true));
+    }
+    EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions(_)).Times(0);
 
     BackfillService svc(cfg, mock_db);
     svc.start();
@@ -561,9 +570,10 @@ TEST(BackfillServiceTest, AnStrInsideDatalogIsIgnoredBecauseThatIsNotWhereItLive
     // THE ASSERTION: the misplaced STR is never parsed or saved...
     EXPECT_CALL(*mock_db, saveSTRDailyRecords(_)).Times(0);
     // ...so the summary falls back to per-session aggregation, exactly as it
-    // would if no STR existed at all.
-    EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions("test_device"))
+    // would if no STR existed at all: the one night written.
+    EXPECT_CALL(*mock_db, aggregateDailySummaryForNight("test_device", _))
         .Times(1).WillOnce(Return(true));
+    EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions(_)).Times(0);
 
     BackfillService svc(cfg, mock_db);
     svc.start();
@@ -606,6 +616,7 @@ TEST(BackfillServiceTest, ALocalDirPointedAtDatalogRefusesAndImportsNothing) {
     EXPECT_CALL(*mock_db, markSessionCompleted(_, _)).Times(0);
     EXPECT_CALL(*mock_db, saveSTRDailyRecords(_)).Times(0);
     EXPECT_CALL(*mock_db, aggregateDailySummaryFromSessions(_)).Times(0);
+    EXPECT_CALL(*mock_db, aggregateDailySummaryForNight(_, _)).Times(0);
 
     BackfillService svc(cfg, mock_db);
     svc.start();

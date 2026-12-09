@@ -24,6 +24,7 @@
 #include <gtest/gtest.h>
 
 #include "database/SQLiteDatabase.h"
+#include "../NightAggregationSpy.h"
 #include "database/SqlDialect.h"
 #include "services/PrismaIngestion.h"
 #include "services/PrismaReparse.h"
@@ -488,6 +489,7 @@ TEST_P(PrismaRunsTest, AReparseIsADryRunUntilAppliedAndBacksUpFirst) {
     card.events(respEvent(101, 400, 150));
     card.stopWrite();
     ASSERT_EQ(look(card.root()).closed, 1);
+    ASSERT_TRUE(test::seedUntouchedNight(*db_, device_, start() - std::chrono::hours(24 * 30)));
 
     cpapdash::parser::WallClockLabels labels;
     PrismaIngestion ing(card.root().string());
@@ -510,6 +512,11 @@ TEST_P(PrismaRunsTest, AReparseIsADryRunUntilAppliedAndBacksUpFirst) {
     EXPECT_NE(text.find("cpap_session_metrics"), std::string::npos);
     EXPECT_TRUE(db_->prismaCursors(device_).empty());   // the next burst adopts the run again
     EXPECT_TRUE(db_->sessionExists(device_, start()));
+    // The night stored again has its daily row; a night the reparse did not
+    // touch was not re-derived with it.
+    const auto rows = test::dailyRowNights(*db_, device_);
+    ASSERT_EQ(rows.size(), 1u) << engineName(GetParam());
+    EXPECT_EQ(rows[0], "2030-01-01") << engineName(GetParam());
 }
 
 INSTANTIATE_TEST_SUITE_P(Engines, PrismaRunsTest,

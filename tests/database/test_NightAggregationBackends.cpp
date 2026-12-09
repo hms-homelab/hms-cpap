@@ -610,16 +610,72 @@ TEST_P(NightAggregationBackendTest, OneNightsAggregationEqualsTheWholeHistorys) 
     EXPECT_EQ(one, dailyRow()) << engineName(GetParam());
 }
 
+// Every engine narrows it: the other nights are not read and not written.
 TEST_P(NightAggregationBackendTest, OneNightsAggregationLeavesTheOtherNights) {
-    if (db_->dbType() != DbType::SQLITE)
-        GTEST_SKIP() << "only SQLite narrows it; the others re-derive every night";
     saveRespiratorySession(nightStart() - std::chrono::hours(24), 1, {12.0}, {400}, {5.0});
     saveRespiratorySession(nightStart(), 1, {14.0}, {420}, {6.0});
-    ASSERT_TRUE(db_->aggregateDailySummaryForNight(device_, nightStart()));
+    ASSERT_TRUE(db_->aggregateDailySummaryForNight(device_, nightStart())) << engineName(GetParam());
 
     const auto rows = dailyRow();
-    ASSERT_EQ(rows.size(), 1u);
-    EXPECT_NEAR(num(rows[0u]["resp_rate_50"]), 14.0, 1e-6);
+    ASSERT_EQ(rows.size(), 1u) << engineName(GetParam());
+    EXPECT_NEAR(num(rows[0u]["resp_rate_50"]), 14.0, 1e-6) << engineName(GetParam());
+}
+
+// Three nights: one before with a single session, the STR's night with two
+// sessions (so the STR's percentiles win, SDD-033 D1) and events, and one
+// after with therapy pressure. Each night re-derived alone gives the row the
+// whole-history pass gives it, column for column, and touches no other row.
+TEST_P(NightAggregationBackendTest, EachNightAloneEqualsItsRowInTheWholeHistory) {
+    const auto before = nightStart() - std::chrono::hours(24);
+    const auto after = nightStart() + std::chrono::hours(24);
+    saveStrDay(/*leak_95=*/21.5, /*leak_50=*/6.5, /*spo2_50=*/94.0);
+    saveRespiratorySession(before, 3, {12.0, 13.0, 15.0}, {400, 410, 430}, {5.0, 5.5, 6.0}, {8.0, 8.5, 9.0});
+    saveSession(nightStart(), 161, /*leak=*/10.0, /*ipap=*/9.023, 2, 1, 8.4, /*spo2=*/95.0);
+    saveSession(nightStart() + minutes(200), 103, /*leak=*/4.0, /*ipap=*/9.766, 1, 3, 30.1);
+    saveEprSession(after, {9.0, 9.2, 9.4, 9.6}, {7.0, 7.2, 7.4, 7.6});
+
+    // Every column the re-derive writes, but not updated_at (the clock).
+    const auto rowsOf = [&] {
+        return db_->executeQuery(
+            "SELECT record_date, duration_minutes, patient_hours, ahi, hi, ai, oai, cai, uai, rin,"
+            " mask_events, mask_press_50, leak_50, leak_95, spo2_50, epr_level, mode, index_kind,"
+            " index_source, resp_rate_50, tid_vol_50, min_vent_50, mask_press_95, mask_press_max,"
+            " therapy_press_50, therapy_press_95, therapy_press_max, leak_95_str, spo2_50_str"
+            " FROM cpap_daily_summary WHERE device_id = " + sql::param(1, db_->dbType()) +
+                " ORDER BY record_date",
+            {device_});
+    };
+
+    // One at a time, newest first: each adds or changes its own row only.
+    ASSERT_TRUE(db_->aggregateDailySummaryForNight(device_, after)) << engineName(GetParam());
+    auto rows = rowsOf();
+    ASSERT_EQ(rows.size(), 2u) << engineName(GetParam()) << ": the STR's row and the night asked for";
+    const auto str_row_untouched = rows[0u];
+    EXPECT_EQ(rows[0u]["index_source"].asString(), "str") << engineName(GetParam());
+
+    ASSERT_TRUE(db_->aggregateDailySummaryForNight(device_, before)) << engineName(GetParam());
+    rows = rowsOf();
+    ASSERT_EQ(rows.size(), 3u) << engineName(GetParam());
+    EXPECT_EQ(rows[1u], str_row_untouched) << engineName(GetParam()) << ": another night's pass changed it";
+
+    ASSERT_TRUE(db_->aggregateDailySummaryForNight(device_, nightStart() + minutes(200)))
+        << engineName(GetParam());
+    const auto one_by_one = rowsOf();
+    ASSERT_EQ(one_by_one.size(), 3u) << engineName(GetParam());
+    EXPECT_EQ(one_by_one[1u]["index_source"].asString(), "computed") << engineName(GetParam());
+    // SDD-033 D1 through the one-night form: two sessions, the STR's percentile.
+    EXPECT_NEAR(num(one_by_one[1u]["leak_95"]), 21.5, 0.01) << engineName(GetParam());
+    EXPECT_GT(num(one_by_one[2u]["therapy_press_95"]), 0.0) << engineName(GetParam());
+    EXPECT_GT(num(one_by_one[0u]["resp_rate_50"]), 0.0) << engineName(GetParam());
+
+    ASSERT_TRUE(db_->aggregateDailySummaryFromSessions(device_)) << engineName(GetParam());
+    EXPECT_EQ(one_by_one, rowsOf()) << engineName(GetParam());
+
+    // And the helper the services call: the same rows, each night once.
+    ASSERT_TRUE(db_->aggregateDailySummaryForNights(
+        device_, {before, nightStart(), nightStart() + minutes(200), after}))
+        << engineName(GetParam());
+    EXPECT_EQ(one_by_one, rowsOf()) << engineName(GetParam());
 }
 
 // SDD-047 D2: one night, one AHI. A day of three stretches, one of them

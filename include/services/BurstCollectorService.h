@@ -198,6 +198,12 @@ public:
     /// night (#136). False when there is no session.
     bool forceCompleteLastSession();
     bool generateSummaryForDate(const std::string& sleep_day);
+    /// Who writes a night's summary when Regenerate is pressed and no LLM is
+    /// configured: asked for the night (YYYY-MM-DD), answers "" once it has
+    /// taken it, else why not. Set once, before the collector starts.
+    void setSummaryFallback(std::function<std::string(const std::string&)> f) {
+        summary_fallback_ = std::move(f);
+    }
 
     /// Issue #74: the configured LLM's summary of a summary-only night (no
     /// session files, a myAir or STR daily record), skipped when written
@@ -947,6 +953,11 @@ private:
 
     // Cached STR records for on-demand insights regeneration
     std::vector<STRDailyRecord> last_str_records_;
+    /// The STR days as last written to the database (removed nights left
+    /// out); empty until the first write since the start succeeds. The next
+    /// read writes only the days that differ from these.
+    std::optional<std::vector<STRDailyRecord>> str_days_saved_;
+    std::function<std::string(const std::string&)> summary_fallback_;
 
     /// Whether the most recent STR attempt actually populated cpap_daily_summary.
     /// False means the dashboard is being fed by the session-derived fallback, so
@@ -1229,6 +1240,11 @@ public:
     /// Test-only seam for SDD-053: a run that has already parsed an STR, so
     /// the first-run read does not stand in for the close's.
     void markStrReadForTest() { str_summary_ok_ = true; }
+    /// Test-only seam: the summary step as a cycle runs it, for the sessions
+    /// the cycle stored.
+    void processSessionSummaryForTest(const std::vector<std::chrono::system_clock::time_point>& stored = {}) {
+        processSessionSummary(stored);
+    }
     /// Test-only seams for SDD-054: the planner's clock (epoch seconds) and
     /// the machine clock it plans on.
     void setNowForTest(std::function<long long()> now) { now_for_test_ = std::move(now); }
@@ -1490,8 +1506,13 @@ private:
      * ResMed: download + parse STR.edf, save to DB, publish to MQTT.
      * Lowenstein: parse statistics_year.bin (future).
      * Non-fatal: failure does not affect the session cycle.
+     *
+     * [stored]: the starts of the sessions the caller stored or changed and
+     * whose nights were not re-derived where they were saved. Where there is
+     * no STR to read, only those nights' daily rows are re-derived: never
+     * the whole history, which Settings asks for.
      */
-    void processSessionSummary();
+    void processSessionSummary(const std::vector<std::chrono::system_clock::time_point>& stored = {});
 
     /**
      * @return true only if STR.edf was found, parsed, and its daily records were

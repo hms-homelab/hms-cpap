@@ -147,6 +147,9 @@ public:
     std::optional<std::string> getLastSTRDate(const std::string& device_id) override;
 
     bool aggregateDailySummaryFromSessions(const std::string& device_id) override;
+    bool aggregateDailySummaryForNight(
+        const std::string& device_id,
+        const std::chrono::system_clock::time_point& session_start) override;
 
     std::optional<SessionMetrics> getNightlyMetrics(
         const std::string& device_id,
@@ -317,6 +320,10 @@ private:
 
     /// One-shot fill of cpap_session_files from the older *_file_path columns.
     void backfillSessionFiles();
+
+    /// The daily summary of one night, or of every night when session_start
+    /// (fmtTimestamp) is empty.
+    bool aggregateDailySummary(const std::string& device_id, const std::string& session_start);
 
     /// Format a time_point as "YYYY-MM-DD HH:MM:SS"
     static std::string fmtTimestamp(const std::chrono::system_clock::time_point& tp);

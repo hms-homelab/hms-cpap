@@ -141,6 +141,9 @@ public:
     bool saveSTRDailyRecords(const std::vector<STRDailyRecord>& records) override;
     std::optional<std::string> getLastSTRDate(const std::string& device_id) override;
     bool aggregateDailySummaryFromSessions(const std::string& device_id) override;
+    bool aggregateDailySummaryForNight(
+        const std::string& device_id,
+        const std::chrono::system_clock::time_point& session_start) override;
 
     std::optional<SessionMetrics> getNightlyMetrics(const std::string& device_id,
                                                     const std::chrono::system_clock::time_point& session_start) override;
@@ -280,6 +283,10 @@ public:
                           const std::vector<std::string>& params = {}) override;
 
 private:
+    /// The daily summary of one night, or of every night when session_start
+    /// ("YYYY-MM-DD HH:MM:SS" on the machine's clock) is empty.
+    bool aggregateDailySummary(const std::string& device_id, const std::string& session_start);
+
     std::string connection_string_;
     std::unique_ptr<pqxx::connection> conn_;
     mutable std::recursive_mutex mutex_;

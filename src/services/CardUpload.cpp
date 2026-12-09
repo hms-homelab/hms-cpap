@@ -368,9 +368,11 @@ CardImportCounts importCardSessions(IDatabase& db, UploadedCard kind, const std:
 
     // Everything a night needs once the parser has handed it over: the same
     // two calls the burst makes, without its MQTT and AI summary.
+    std::vector<std::chrono::system_clock::time_point> stored;
     auto save = [&](const CPAPSession& s, const std::chrono::system_clock::time_point& start) {
         if (!db.saveSession(s)) return false;
         closeWithDataEnd(db, device_id, start, s);   // SDD-037 D2
+        stored.push_back(start);
         ++c.imported;
         c.nights.insert(nightOf(start));
         return true;
@@ -469,8 +471,9 @@ CardImportCounts importCardSessions(IDatabase& db, UploadedCard kind, const std:
     if (progress) progress(c.found, c.found);
 
     // Neither card has an STR, so the sessions are the only writer of the
-    // daily summary (as in the burst's Löwenstein and Sefam branches).
-    if (c.imported > 0) db.aggregateDailySummaryFromSessions(device_id);
+    // daily summary (as in the burst's Löwenstein and Sefam branches). Only
+    // the nights this card brought: the others did not change.
+    db.aggregateDailySummaryForNights(device_id, stored);
     std::cout << "CardUpload: " << uploadedCardName(kind) << " card at " << root << ": "
               << c.found << " session(s), " << c.imported << " imported, "
               << c.already_stored << " already stored, " << c.removed << " removed night(s), "
