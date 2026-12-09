@@ -5,6 +5,25 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.3.1] - 2026-12-09
+
+### Fixed
+- **One badly captured minute no longer stops a Sleep Bridge's night.** When
+  a sector of a session file (the flow, the pressure or the oximetry) was not
+  captured, or did not agree with the machine's own checksum, the whole file
+  was held and stayed as it was at that moment: the flow charts ended there
+  while the rest of the night went on. The file is now kept as one file under
+  its own name, with that minute written as "no data" and everything after
+  it in place, so the charts show a short break and carry on to the end of
+  the night. A night already held this way is put right at the next start.
+  The minutes left out are listed in the bridge's `cut.json` (which file,
+  which records, how many seconds in), and that file is part of the
+  diagnostics file. The marked minute is every sample at the signal's lowest
+  value; a program that does not know the marker draws it as such.
+- **A session file cut in pieces keeps its first piece.** When a closed file
+  had damaged records and its first piece kept the file's name, that piece
+  was removed right after it was written.
+
 ## [8.3.0] - 2026-12-09
 
 ### Added
