@@ -509,6 +509,19 @@ StepReport RebuildWorker::step(bool force) {
             if (p != c.path && safeCardPath(p)) pieces_now.insert(p);
         }
         v["pieces"] = pieces;
+        // Where in the file, and when: a record's place is its time.
+        Json::Value gaps(Json::arrayValue);
+        for (const auto& [first, count] : c.gaps) {
+            Json::Value g(Json::objectValue);
+            g["first_record"] = static_cast<Json::UInt64>(first);
+            g["records"]      = static_cast<Json::UInt64>(count);
+            g["from_second"]  = static_cast<Json::UInt64>(
+                static_cast<double>(first) * c.record_seconds);
+            g["seconds"]      = static_cast<Json::UInt64>(
+                static_cast<double>(count) * c.record_seconds);
+            gaps.append(g);
+        }
+        v["gaps"] = gaps;
         cut.append(v);
     }
     r.cut_files = look.cut.size();

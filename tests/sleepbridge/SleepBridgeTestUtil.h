@@ -216,7 +216,8 @@ public:
                 offer("DATALOG/20261030/600.edf", bytes.substr(0, 256), "");
                 offer("DATALOG/20261030/600-late.edf", bytes.substr(256), "");
                 l.cut.push_back({"DATALOG/20261030/600.edf", 1,
-                                 {"DATALOG/20261030/600.edf", "DATALOG/20261030/600-late.edf"}});
+                                 {"DATALOG/20261030/600.edf", "DATALOG/20261030/600-late.edf"},
+                                 {{2, 1}}, 60.0});
                 continue;
             }
             offer("DATALOG/20261030/" + std::to_string(lba) + ".edf", bytes, "");

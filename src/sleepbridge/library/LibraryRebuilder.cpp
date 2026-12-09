@@ -106,7 +106,9 @@ public:
         out.held.reserve(l.held.size());
         for (auto& h : l.held) out.held.push_back({std::move(h.path), h.size, h.missing_sectors});
         out.cut.reserve(l.cut.size());
-        for (auto& c : l.cut) out.cut.push_back({std::move(c.path), c.cut_records, std::move(c.pieces)});
+        for (auto& c : l.cut)
+            out.cut.push_back({std::move(c.path), c.cut_records, std::move(c.pieces),
+                               std::move(c.gaps), c.record_seconds});
         out.cards.reserve(l.cards.size());
         for (auto& c : l.cards)
             out.cards.push_back(

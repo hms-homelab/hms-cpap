@@ -75,14 +75,19 @@ struct RebuildHeld {
     uint64_t    missing_sectors{0};
 };
 
-/// A session file written without its bad records: each run of good records
-/// is its own file, `pieces` in order, the first being `path` itself when the
-/// file's first record is good. Listed at every look while it holds; once the
-/// file is whole again it is not, and the pieces that are not `path` go.
+/// A session file written with records that hold no data (a sector not seen,
+/// or failing the machine's own checksum). A signal file stays one file
+/// under its own name, each such record written as the no-data marker;
+/// `gaps` names them as {first record, count} and `pieces` is `path` alone.
+/// An annotation file, once closed, is written without them (`gaps` empty).
+/// Listed at every look while it holds; once the file is whole again it is
+/// not, and a piece that is not `path` goes.
 struct RebuildCut {
     std::string              path;
     uint64_t                 cut_records{0};
     std::vector<std::string> pieces;
+    std::vector<std::pair<uint64_t, uint64_t>> gaps;
+    double                   record_seconds{0};   // how long one record lasts
 };
 
 /// A card this bridge has seen (platform SDD-074): known by its layout and

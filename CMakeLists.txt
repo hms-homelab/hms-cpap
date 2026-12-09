@@ -265,10 +265,12 @@ else()
         # Earlier: v12.5.0 (an AirCurve day's bi-level / ASV pressures are its
         # active therapy's, TherapyProfile.h) and v12.4.1 (the settings
         # history naming an AirCurve 11's Mode).
+        # v12.11.0: a record written as the no-data marker is a break, read
+        # as the stretches around it (a Sleep Bridge file with a bad record).
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        fb95b76055c90a6101e9d39e46c29174e73dfbd4
+        GIT_TAG        168ebb4591685653c3b998ae2830aa470b5494de
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)

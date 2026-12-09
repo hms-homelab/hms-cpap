@@ -182,6 +182,10 @@ TEST(SleepBridgeRebuild, ANightCutAtABadMinuteGoesOnAndItsPieceGoesWhenItHeals) 
         const std::string cut = slurp(cut_json);
         EXPECT_NE(cut.find("\"cut_records\" : 1"), std::string::npos) << cut;
         EXPECT_NE(cut.find("600-late.edf"), std::string::npos) << cut;
+        // Which record, and where that is in time: record 2 of 60 s records.
+        EXPECT_NE(cut.find("\"first_record\" : 2"), std::string::npos) << cut;
+        EXPECT_NE(cut.find("\"from_second\" : 120"), std::string::npos) << cut;
+        EXPECT_NE(cut.find("\"seconds\" : 60"), std::string::npos) << cut;
     }
 
     // After a restart the worker still knows which file is a piece: the bad
