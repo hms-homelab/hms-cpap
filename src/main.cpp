@@ -2463,6 +2463,12 @@ int main(int argc, char** argv) {
                         // SDD-080 D2: a .B01 among them is a DreamStation 2
                         // closing a session: OSCAR reads the card.
                         if (burst_service) burst_service->oscarCardWritten(card_root, step.written_paths);
+                        // SDD-096 D2: the sessions these files belong to are
+                        // stored by the collector's own thread within a second.
+                        // Not a catch-up step: that one returns every file of
+                        // the card after a start, and the cycle reads those.
+                        if (burst_service && !step.catch_up)
+                            burst_service->noteBridgeStep(card_root, step.written_paths);
                         if (burst_service) burst_service->requestSyncNow();
                     };
                     // Issue #57: a batch landing is the stream alive, which

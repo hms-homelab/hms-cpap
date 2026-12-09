@@ -596,6 +596,129 @@ TEST_P(SessionSourceTest, AStretchRegroupedIntoAnotherSessionIsStoredOnce) {
     EXPECT_EQ(rows().size(), 1u);
 }
 
+// ── SDD-096 D2: a Sleep Bridge's step is stored when it lands ────────────────
+
+namespace {
+
+/// The card paths a rebuild step would report for every file of [night].
+std::vector<std::string> stepPaths(const fs::path& card, const std::string& night,
+                                   const std::string& only = "") {
+    std::vector<std::string> out;
+    for (const auto& e : fs::directory_iterator(card / "DATALOG" / night)) {
+        const std::string name = e.path().filename().string();
+        if (only.empty() || name.find(only) != std::string::npos)
+            out.push_back("DATALOG/" + night + "/" + name);
+    }
+    return out;
+}
+
+int64_t anHourAgoMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               system_clock::now().time_since_epoch()).count() - 3600LL * 1000;
+}
+
+}  // namespace
+
+// The session is in the database from the step alone, open, and the cycle the
+// step woke neither parses it again nor closes it while its stream runs.
+TEST_P(SessionSourceTest, ABridgeStepStoresItsSessionAndTheCycleLeavesItOpen) {
+    stream(anHourAgoMs());
+    const std::string night = fs::directory_iterator(dir_ / "as11" / kSerial / "DATALOG")
+                                  ->path().filename().string();
+    copyToCard(night);
+
+    auto svc = collector();
+    svc->noteBridgeStep(card_.string(), stepPaths(card_, night));
+    svc->noteBridgeStep(card_.string(), stepPaths(card_, night));   // a second step, same files
+    EXPECT_EQ(svc->storeBridgeStepsForTest(), 1) << "steps that pile up cost one parse";
+    EXPECT_EQ(svc->storeBridgeStepsForTest(), 0) << "and are taken once";
+
+    auto now = rows();
+    ASSERT_EQ(now.size(), 1u) << engineName(GetParam());
+    EXPECT_TRUE(now[0].finish.empty()) << "a step never closes a session";
+    EXPECT_FALSE(db_->getCheckpointFileSizes(device_, now[0].start).empty())
+        << "the sizes are recorded, so a cycle finds the session unchanged";
+
+    testing::internal::CaptureStdout();
+    svc->runBurstCycleForTest();
+    std::string out = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(out.find("Parsing session"), std::string::npos) << "the cycle parsed it again:\n" << out;
+    EXPECT_NE(out.find("left open"), std::string::npos) << out;
+    now = rows();
+    ASSERT_EQ(now.size(), 1u);
+    EXPECT_TRUE(now[0].finish.empty()) << "closed between two steps";
+
+    // Nothing has landed for kStepQuiet: the cycle's own rule closes it.
+    svc->ageStepStoresForTest(BurstCollectorService::kStepQuiet + seconds(1));
+    svc->runBurstCycleForTest();
+    now = rows();
+    ASSERT_EQ(now.size(), 1u);
+    EXPECT_FALSE(now[0].finish.empty()) << "the net: a session whose steps stopped is closed";
+}
+
+// A step that lands while a cycle runs is taken after it: the cycle stored
+// the session, so the step has nothing left to parse.
+TEST_P(SessionSourceTest, AStepTheCycleAlreadyReadParsesNothing) {
+    stream(anHourAgoMs());
+    const std::string night = fs::directory_iterator(dir_ / "as11" / kSerial / "DATALOG")
+                                  ->path().filename().string();
+    copyToCard(night);
+
+    auto svc = collector();
+    svc->runBurstCycleForTest();
+    ASSERT_EQ(rows().size(), 1u) << engineName(GetParam());
+
+    svc->noteBridgeStep(card_.string(), stepPaths(card_, night, "_BRP"));
+    testing::internal::CaptureStdout();
+    EXPECT_EQ(svc->storeBridgeStepsForTest(), 0);
+    const std::string out = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(out.find("Parsing session"), std::string::npos) << out;
+}
+
+// A closed session whose therapy file grows is stored again and reopened by
+// the step, as a cycle would (SDD-077 D5).
+TEST_P(SessionSourceTest, AStepReopensAClosedSessionThatGrew) {
+    const int64_t t0 = anHourAgoMs();
+    stream(t0, 120);
+    const std::string night = fs::directory_iterator(dir_ / "as11" / kSerial / "DATALOG")
+                                  ->path().filename().string();
+    copyToCard(night);
+
+    auto svc = collector();
+    svc->runBurstCycleForTest();
+    svc->runBurstCycleForTest();   // unchanged: closed
+    auto now = rows();
+    ASSERT_EQ(now.size(), 1u) << engineName(GetParam());
+    ASSERT_FALSE(now[0].finish.empty());
+    const auto before = db_->getCheckpointFileSizes(device_, now[0].start);
+
+    // The same stretch, longer.
+    fs::remove_all(dir_ / "as11");
+    stream(t0, 300);
+    copyToCard(night);
+
+    svc->noteBridgeStep(card_.string(), stepPaths(card_, night, "_BRP"));
+    ASSERT_EQ(svc->storeBridgeStepsForTest(), 1);
+    now = rows();
+    ASSERT_EQ(now.size(), 1u) << "the grown stretch is the same session";
+    EXPECT_TRUE(now[0].finish.empty()) << "the mask is on again";
+    EXPECT_NE(db_->getCheckpointFileSizes(device_, now[0].start), before);
+}
+
+// Only the folder this collector reads, and only a night's files.
+TEST_P(SessionSourceTest, AStepFromAnotherRootOrOutsideANightIsNotStored) {
+    stream(anHourAgoMs());
+    const std::string night = fs::directory_iterator(dir_ / "as11" / kSerial / "DATALOG")
+                                  ->path().filename().string();
+    copyToCard(night);
+
+    auto svc = collector();
+    svc->noteBridgeStep((dir_ / "another-bridge").string(), stepPaths(card_, night));
+    svc->noteBridgeStep(card_.string(), {"STR.edf", "SETTINGS/x.tgt", "DATALOG/" + night});
+    EXPECT_EQ(svc->storeBridgeStepsForTest(), 0);
+    EXPECT_TRUE(rows().empty()) << engineName(GetParam());
+}
+
 INSTANTIATE_TEST_SUITE_P(Engines, SessionSourceTest,
                          ::testing::Values(Engine::SQLite, Engine::MySQL, Engine::Postgres),
                          [](const ::testing::TestParamInfo<Engine>& i) { return engineName(i.param); });

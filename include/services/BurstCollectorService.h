@@ -438,6 +438,24 @@ public:
         return parseDirForNight(session, folder_dir, folder_has_one_group);
     }
 
+    /// SDD-096 D2: a Sleep Bridge rebuild step wrote these card paths
+    /// (card-relative, "DATALOG/<night>/<file>") under [card_root]. Callable
+    /// from any thread. Nothing is parsed here: the paths are kept until the
+    /// collector's worker thread stores the sessions they belong to, within a
+    /// second when it is waiting and right after the cycle when it is not. A
+    /// step is never dropped, and steps that pile up cost one parse a session.
+    void noteBridgeStep(const std::string& card_root,
+                        const std::vector<std::string>& written_paths);
+    /// How long after a step stored a session a cycle leaves it open. The
+    /// cloud's rule for a bridge's night: 120 s with nothing landing.
+    static constexpr std::chrono::seconds kStepQuiet{120};
+    /// Test-only: what the worker does with the steps noted so far.
+    int storeBridgeStepsForTest() { return storeBridgeSteps(); }
+    /// Test-only: the step's "recently" as if [ago] had passed since.
+    void ageStepStoresForTest(std::chrono::seconds ago) {
+        for (auto& [start, at] : step_stored_at_) at -= ago;
+    }
+
     /// Test-only: SDD-040 D7, did a folder resolve to one group?
     static bool folderHasOneGroupForTest(const std::vector<SessionFileSet>& sessions,
                                          const std::string& date_folder) {
@@ -1005,6 +1023,26 @@ private:
     bool parseAndStoreSession(const std::string& session_dir,
                               const SessionFileSet& session,
                               std::vector<CPAPSession>& parsed_sessions);
+
+    /// SDD-096 D2: the worker's half of noteBridgeStep. Takes the steps noted
+    /// so far and stores the sessions that own a written file, each parsed
+    /// once however many steps named it. Worker thread only (the one thread
+    /// that writes nights). Returns how many sessions it stored.
+    int storeBridgeSteps();
+    int storeBridgeFolder(const std::string& date_folder, const std::set<std::string>& written,
+                          const std::set<std::string>& removed_nights);
+    /// The session was stored from a step less than kStepQuiet ago: its
+    /// stream is still running, so an unchanged comparison is not its end.
+    bool stepStoredRecently(const std::chrono::system_clock::time_point& session_start);
+    /// The latest session in progress, to MQTT, with its night's metrics.
+    void publishSessionInProgress(const CPAPSession& latest);
+
+    std::mutex bridge_steps_mu_;
+    /// card root -> date folder -> the file names steps wrote there.
+    std::map<std::string, std::map<std::string, std::set<std::string>>> bridge_steps_;
+    /// Worker thread only: when a step last stored each session.
+    std::map<std::chrono::system_clock::time_point, std::chrono::steady_clock::time_point>
+        step_stored_at_;
 
     /**
      * SDD-037 D1: how old a local night must be before storing it also closes
