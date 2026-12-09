@@ -5,6 +5,31 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.3.2] - 2026-12-09
+
+### Fixed
+- **Nothing automatic re-derives the whole history any more.** After every
+  read of the machine's summary file, each night's daily summary was
+  recomputed from its sessions. On a small computer with a long history
+  (a Pi Zero 2 W, 328 nights) that took about a minute per cycle, and while
+  it ran nothing else was stored: a Sleep Bridge's session appeared late and
+  its mask-off close took 83 seconds. Now only the nights whose day changed
+  in the summary file are recomputed (on the first read after a start, its
+  two newest days are checked), and the same step takes milliseconds.
+- **Every import recomputes only the nights it stored.** Card upload, the
+  AirSense 11 Bluetooth import, DreamStation 2, the OSCAR reader, backfill
+  and the prisma reparse each recomputed every night. MySQL and PostgreSQL
+  had no one-night form at all: asking for one night recomputed all of them.
+- **The summary file's days are saved only when they change.** All days on
+  the first read after a start, then only days that are new or differ.
+  An AirSense 11's Bluetooth-built days are therefore no longer overwritten
+  by the card's on every cycle, only when that day changes.
+- **Regenerate summary works with no LLM configured.** It failed with
+  "LLM not enabled". It now writes the night again with the model on this
+  computer.
+
+A full recompute of every night is still there when asked for in Settings.
+
 ## [8.3.1] - 2026-12-09
 
 8.3.0 was not released by itself: this release carries it.
