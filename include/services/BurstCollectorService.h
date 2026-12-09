@@ -953,10 +953,6 @@ private:
 
     // Cached STR records for on-demand insights regeneration
     std::vector<STRDailyRecord> last_str_records_;
-    /// Every night's daily summary was re-derived from its sessions once
-    /// since this start (processSessionSummary); after that only the nights
-    /// whose STR day changed are.
-    bool daily_rederived_once_ = false;
     std::function<std::string(const std::string&)> summary_fallback_;
 
     /// Whether the most recent STR attempt actually populated cpap_daily_summary.

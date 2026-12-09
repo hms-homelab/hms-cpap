@@ -2698,20 +2698,28 @@ void BurstCollectorService::processSessionSummary() {
     // writer then re-asserts our index and duration on every night that has
     // them, so ours wins whichever of the two arrived last.
     //
-    // Every night once per start, and whenever no STR was read. After that,
-    // only the nights whose STR day changed since the last read: the STR's
-    // save leaves a computed night's own figures alone, a night's sessions
-    // re-derive it when they are stored, and re-deriving every night of a
-    // long history on every read took a minute on a Raspberry Pi Zero 2 W.
-    // It held the collector while a Sleep Bridge's steps and its mask-off
-    // waited (2026-12-09: a close 83 s after the machine's own).
-    if (!str_summary_ok_ || !daily_rederived_once_) {
-        daily_rederived_once_ = db_service_->aggregateDailySummaryFromSessions(device_id_);
+    // With no STR read, every night, as before. With one, only the nights
+    // whose STR day changed since the last read: the STR's save leaves a
+    // computed night's own figures alone, and a night's sessions re-derive
+    // it when they are stored. Re-deriving every night of a long history on
+    // every read took a minute on a Raspberry Pi Zero 2 W, and held the
+    // collector while a Sleep Bridge's steps and its mask-off waited
+    // (2026-12-09: a close 83 s after the machine's own). The whole history
+    // is re-derived when Settings asks for it (rederiveDailySummaryIfAsked),
+    // never by itself.
+    if (!str_summary_ok_) {
+        db_service_->aggregateDailySummaryFromSessions(device_id_);
         return;
     }
     std::map<long long, std::string> before;
     for (const auto& r : held_before) before[wall::seconds(r.record_date)] = strSignature(r);
-    for (const auto& r : last_str_records_) {
+    // The first read since the start has nothing to compare with. The STR's
+    // two newest days are the ones the machine may have written while this
+    // was not running; older days do not change.
+    const std::size_t newest_from =
+        held_before.empty() && last_str_records_.size() > 2 ? last_str_records_.size() - 2 : 0;
+    for (std::size_t i = newest_from; i < last_str_records_.size(); ++i) {
+        const auto& r = last_str_records_[i];
         const auto was = before.find(wall::seconds(r.record_date));
         if (was != before.end() && was->second == strSignature(r)) continue;
         // record_date is noon of its day: six hours on is inside its night.
