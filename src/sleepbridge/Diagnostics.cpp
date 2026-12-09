@@ -120,7 +120,9 @@ std::string readme(const DiagRequest& rq, int state_days, int batches) {
       << "): its\n"
       << "                sequences, when it was stored, and the sectors it carries\n"
       << "                as [first address, count]. Addresses only.\n"
-      << "held.json ...   the receiver's own notes\n"
+      << "held.json ...   the receiver's own notes (cut.json: the session files\n"
+      << "                written in pieces because a record was bad, and how many\n"
+      << "                records were left out)\n"
       << "hms-cpap.log    the end of hms-cpap's log, when it keeps one\n\n";
     if (rq.sectors)
         o << "sectors/        the batches themselves. THIS IS THE THERAPY DATA the machine\n"
@@ -308,13 +310,24 @@ DiagFile writeDiagnostics(const DiagRequest& rq) {
     ok = ok && addText(zip, "batches.jsonl", lines);
 
     // The receiver's own notes, as they are.
-    for (const char* name : {"bridge.json", "held.json", "gaps.jsonl", "cursor.json", "geometry.json",
+    for (const char* name : {"bridge.json", "held.json", "cut.json", "gaps.jsonl", "cursor.json", "geometry.json",
                              "forgotten.json"}) {
         if (!fs::is_regular_file(bdir / name, ec)) continue;
         const std::string as = std::string(name) == "bridge.json" ? "first-seen.json" : name;
         ok = ok && mz_zip_writer_add_file(&zip, as.c_str(), (bdir / name).string().c_str(), nullptr, 0,
                                           MZ_DEFAULT_LEVEL);
     }
+    // SDD-097: the bridge's own log, pulled when a file lost a record.
+    std::vector<std::string> bridge_logs;
+    for (const auto& e : fs::directory_iterator(bdir, ec)) {
+        const std::string n = e.path().filename().string();
+        if (e.is_regular_file(ec) && n.rfind("bridge-log-", 0) == 0 && e.path().extension() == ".txt")
+            bridge_logs.push_back(n);
+    }
+    std::sort(bridge_logs.begin(), bridge_logs.end());
+    for (const auto& name : bridge_logs)
+        ok = ok && mz_zip_writer_add_file(&zip, name.c_str(), (bdir / name).string().c_str(), nullptr, 0,
+                                          MZ_DEFAULT_LEVEL);
     std::vector<std::string> cards;
     for (const auto& e : fs::directory_iterator(bdir / "cards", ec))
         if (e.is_regular_file(ec) && e.path().extension() == ".json") cards.push_back(e.path().filename().string());

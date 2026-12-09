@@ -741,8 +741,12 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   /** GET /api/realtime into the LIVE SESSION panel and the status card. */
   private loadRealtime() {
     this.api.getRealtime().subscribe({
-      next: (rt) => {
-        if (!rt) return;
+      next: (answer) => {
+        // An answer with nothing in it is an answer: nothing is live. A null
+        // (an older server with no session and no ring) used to return here,
+        // and the banner of a session that had just ended stayed up until
+        // the page was reloaded.
+        const rt = answer || {};
         this.liveSession = rt.session || null;
         if (this.keyMetrics) this.keyMetrics = { ...this.keyMetrics, sessionActive: !!this.liveSession };
         if (rt.oximetry?.active) {

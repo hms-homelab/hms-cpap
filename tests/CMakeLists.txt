@@ -305,6 +305,8 @@ set(TEST_SOURCES
     # SDD-090: the Home Assistant integration's mirror of MQTT discovery.
     ha/test_HaWatch.cpp
     sleepbridge/test_SleepBridgeLearnedCard.cpp
+    # SDD-096 D10: the whole STR a bridge's rebuild lays its sectors over.
+    sleepbridge/test_SleepBridgeStrBase.cpp
     # SDD-073: the card read in this computer, "Use this bridge", the setup
     # steps' events and the QR code.
     sleepbridge/test_SleepBridgeSetup.cpp

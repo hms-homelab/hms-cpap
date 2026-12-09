@@ -5,6 +5,89 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.3.1] - 2026-12-09
+
+8.3.0 was not released by itself: this release carries it.
+
+### Added
+- **A Sleep Bridge is asked for its own log when a record is lost.** The
+  moment a session file is found with a minute that was not captured,
+  hms-cpap asks the bridge for its last 1,000 log lines, once, while the
+  bridge still holds that minute. The answer is kept in the bridge's
+  `batches` folder as `bridge-log-<time>.txt` (the newest five) and is part
+  of the diagnostics file. The bridge's command list says hms-cpap asked,
+  and why.
+- **The log names the files a Sleep Bridge's rebuild is holding.** It said
+  only how many. It now says which files, how many sectors each is missing
+  and their size, whenever that list changes.
+
+### Fixed
+- **A Sleep Bridge's session closes at its mask-off on a computer in another
+  time zone than the machine.** The close was left to the next read of
+  "tonight's" folder, which is worked out from the computer's clock. On a
+  computer five hours ahead of the machine (a container on UTC, a machine in
+  the US) that was the wrong folder from the machine's 7 AM to its noon, and
+  a session ending in those hours stayed open. The mask-off now closes the
+  session itself.
+- **One badly captured minute no longer stops a Sleep Bridge's night.** When
+  a sector of a session file (the flow, the pressure or the oximetry) was not
+  captured, or did not agree with the machine's own checksum, the whole file
+  was held and stayed as it was at that moment: the flow charts ended there
+  while the rest of the night went on. The file is now kept as one file under
+  its own name, with that minute written as "no data" and everything after
+  it in place, so the charts show a short break and carry on to the end of
+  the night. A night already held this way is put right at the next start.
+  The minutes left out are listed in the bridge's `cut.json` (which file,
+  which records, how many seconds in), and that file is part of the
+  diagnostics file. The marked minute is every sample at the signal's lowest
+  value; a program that does not know the marker draws it as such.
+- **A session file cut in pieces keeps its first piece.** When a closed file
+  had damaged records and its first piece kept the file's name, that piece
+  was removed right after it was written.
+
+## [8.3.0] - 2026-12-09
+
+### Added
+- **A Sleep Bridge's night is on the page as it is breathed.** Each minute
+  the machine writes, the bridge's files are rebuilt and the session they
+  belong to is stored within a second, where it waited for the next
+  five-minute cycle. The dashboard is told at each of them and at the close,
+  so the live night, its charts and the banner follow without a refresh.
+- **The STR is rebuilt for a Sleep Bridge (ResMed).** A machine never rewrites
+  its whole `STR.edf`, only the records that changed, so a bridge alone never
+  saw the file whole and the day's summary and its mask-off were missing. The
+  sectors the bridge captures are now laid over a whole copy of the file, and
+  the result is kept only when every record's checksum agrees. The whole copy
+  comes from a card read (the `.cpapcard` export), from an ez Share archive of
+  the same machine, or from `str-base.edf` placed in the bridge's `batches`
+  folder. A copy of another machine, or of another card of the same machine,
+  is refused and the file stays held.
+
+### Changed
+- **A Sleep Bridge's card is read when the bridge says something, never on
+  the clock.** The five-minute cycle no longer walks a bridge's rebuilt card:
+  a step, a mask-off and the bridge's stream ending are what start a read.
+  "Next burst cycle" is no longer printed for a bridge.
+- **A Sleep Bridge's session closes at its mask-off.** The machine's own
+  mask-off, read from the STR it writes, ends the session at that moment. No
+  timer closes it.
+
+### Fixed
+- **A Sleep Bridge's evening test is no longer joined to the night after
+  it.** Where one session ends was read from each file's modification time.
+  On a bridge's rebuilt card that is when hms-cpap last wrote the file, not
+  when the machine did, so a rewrite hours later (a restart, a card read)
+  made a two-minute test at 5:45 PM and the night from 9:51 PM one session,
+  starting at 5:45 PM. A bridge's file now ends where its own records end.
+- **The live banner clears by itself.** When nothing was live, the page was
+  answered with nothing at all and kept showing the last live night until it
+  was refreshed.
+- **A Sleep Bridge's files are placed again after a restart.** The card's
+  layout, worked out from the first few writes, was kept as first answered
+  even when later writes proved another. After a restart every file was then
+  "unplaced" and nothing was complete. What is kept now follows what the
+  writes prove.
+
 ## [8.2.1] - 2026-12-08
 
 ### Changed

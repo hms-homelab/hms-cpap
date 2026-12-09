@@ -194,8 +194,17 @@ SessionDiscoveryService::groupFiles(const std::vector<EzShareFileEntry>& files,
             cp.prefix = prefix;
             cp.timestamp = parseSessionTime(prefix);
             cp.card_stamp = cardStampUtc(file);
-            cp.end = estimateCheckpointEnd(cp.timestamp, is_brp, file.size_kb,
-                                           file.getModTime());
+            // A Sleep Bridge's rebuilt file carries this computer's write
+            // time: a rewrite hours later (a restart, a card read) read as
+            // the machine still writing, and an evening test and the night
+            // after it were grouped as one session. Its end is what its own
+            // records say.
+            const auto stopped =
+                !file.stamp_is_ours ? file.getModTime()
+                : file.content_seconds >= 0
+                    ? cp.timestamp + std::chrono::seconds(file.content_seconds)
+                    : std::chrono::system_clock::time_point{};
+            cp.end = estimateCheckpointEnd(cp.timestamp, is_brp, file.size_kb, stopped);
             cp.size_kb = file.size_kb;
             cp.size_bytes = file.size_bytes;
             cp.is_brp = is_brp;

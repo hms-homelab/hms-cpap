@@ -207,6 +207,19 @@ public:
                 offer("DATALOG/20261030/500-b.edf", bytes.substr(256), "DATALOG/20261030/500.edf");
                 continue;
             }
+            // SDD-097: 600 is a night still being written. With 601 it has a
+            // bad record: its first half keeps the name, the rest is a new
+            // file, and nothing is named as replaced. With 602 the bad sector
+            // arrived: whole again, no cut.
+            if (lba == 601 || lba == 602) continue;
+            if (lba == 600 && sectors_.count(601) && !sectors_.count(602)) {
+                offer("DATALOG/20261030/600.edf", bytes.substr(0, 256), "");
+                offer("DATALOG/20261030/600-late.edf", bytes.substr(256), "");
+                l.cut.push_back({"DATALOG/20261030/600.edf", 1,
+                                 {"DATALOG/20261030/600.edf", "DATALOG/20261030/600-late.edf"},
+                                 {{2, 1}}, 60.0});
+                continue;
+            }
             offer("DATALOG/20261030/" + std::to_string(lba) + ".edf", bytes, "");
         }
         const bool s7 = sectors_.count(7) != 0, s8 = sectors_.count(8) != 0;

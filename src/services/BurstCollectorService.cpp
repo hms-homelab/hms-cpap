@@ -3555,6 +3555,13 @@ bool BurstCollectorService::executeBurstCycle() {
         // across a transport -- fetching, mirroring into the archive, and the
         // residual walk -- are skipped when the source's files are already
         // where the archive would put them.
+        // SDD-096: a Sleep Bridge tells, so its card is not walked on the
+        // clock. What only time can say still runs: a night quiet for its
+        // hour is announced (SDD-046).
+        if (bridgeFed() && !walk_this_cycle_) {
+            announceQuietNights(std::chrono::system_clock::now());
+            return true;
+        }
         const bool local = (cpap_source_ == "local");
         if (local) {
             std::cout << "CPAP: Scanning local card root " << local_source_dir_
@@ -4433,6 +4440,15 @@ bool BurstCollectorService::executeBurstCycle() {
                 look(session.eve_files);
             }
             if (all_unchanged && !has_new_files && archived && !sidecar_rewritten) {
+                // SDD-096 D2: a Sleep Bridge step stored this session, which
+                // is why it compares unchanged. Its stream is still running:
+                // it ends when its bridge says the mask is off (D3), never
+                // because time passed.
+                if (heldOpenByItsSteps(session.session_start)) {
+                    std::cout << "CPAP: Session " << session.session_prefix
+                              << " is being stored by its Sleep Bridge's steps, left open" << std::endl;
+                    continue;
+                }
                 std::cout << "CPAP: Session " << session.session_prefix
                           << " stopped (all checkpoint files unchanged)" << std::endl;
 
@@ -4681,49 +4697,7 @@ bool BurstCollectorService::executeBurstCycle() {
             }
         );
 
-        if (latest->session_start.has_value()) {
-            std::cout << "📡 CPAP: Publishing latest session to MQTT..." << std::endl;
-
-            // Display session summary
-            std::cout << "\n" << std::string(60, '-') << std::endl;
-            std::cout << "📋 Latest Session Summary:" << std::endl;
-            std::cout << std::string(60, '-') << std::endl;
-            {
-                // Issue #200: the session's times are labels (SDD-074 D4), so
-                // they read back as the machine's wall clock in their frame.
-                cpapdash::parser::WallClockLabels labels;
-                std::cout << latest->toString() << std::endl;
-            }
-            std::cout << std::string(60, '-') << std::endl;
-
-            data_publisher_->publishSession(*latest);
-            // In progress again: the next end is said again (issue #57).
-            session_end_said_.reset();
-
-            // Also publish nightly aggregated metrics.
-            //
-            // SDD-008: not for a night already known to be partial. This is the
-            // in-progress path, so it normally runs while a night is genuinely
-            // live and publishing running metrics is correct; the guard covers
-            // the case where a settled, STR-less night gets re-parsed later and
-            // would otherwise push its short usage hours into Home Assistant's
-            // retained history, which is the thing decision 2 exists to prevent.
-            auto metrics = isNightPartial(latest->session_start.value())
-                               ? std::nullopt
-                               : db_service_->getNightlyMetrics(device_id_,
-                                                                latest->session_start.value());
-            if (metrics.has_value()) {
-                data_publisher_->publishHistoricalState(metrics.value());
-                std::cout << "   Nightly metrics updated ("
-                          << metrics.value().usage_hours.value_or(0.0) << "h, AHI "
-                          << metrics.value().ahi << ")" << std::endl;
-            }
-
-            // Session is always IN_PROGRESS during parsing.
-            // Completion (metrics, STR, summary) fires from the checkpoint
-            // path when file sizes stop changing between cycles.
-            std::cout << "  Session status: in_progress (files still growing)" << std::endl;
-        }
+        if (latest->session_start.has_value()) publishSessionInProgress(*latest);
     }
 
     // Step 9: Update device last_seen
@@ -5005,6 +4979,221 @@ int BurstCollectorService::closeSettledOpenNights(std::chrono::system_clock::tim
         std::cout << "CPAP: closed " << closed << " settled night(s) on their own data" << std::endl;
     }
     return closed;
+}
+
+void BurstCollectorService::publishSessionInProgress(const CPAPSession& latest) {
+    if (!data_publisher_ || !latest.session_start.has_value()) return;
+    std::cout << "📡 CPAP: Publishing latest session to MQTT..." << std::endl;
+
+    // Display session summary
+    std::cout << "\n" << std::string(60, '-') << std::endl;
+    std::cout << "📋 Latest Session Summary:" << std::endl;
+    std::cout << std::string(60, '-') << std::endl;
+    {
+        // Issue #200: the session's times are labels (SDD-074 D4), so
+        // they read back as the machine's wall clock in their frame.
+        cpapdash::parser::WallClockLabels labels;
+        std::cout << latest.toString() << std::endl;
+    }
+    std::cout << std::string(60, '-') << std::endl;
+
+    data_publisher_->publishSession(latest);
+    // In progress again: the next end is said again (issue #57).
+    session_end_said_.reset();
+
+    // Also publish nightly aggregated metrics.
+    //
+    // SDD-008: not for a night already known to be partial. This is the
+    // in-progress path, so it normally runs while a night is genuinely
+    // live and publishing running metrics is correct; the guard covers
+    // the case where a settled, STR-less night gets re-parsed later and
+    // would otherwise push its short usage hours into Home Assistant's
+    // retained history, which is the thing decision 2 exists to prevent.
+    auto metrics = isNightPartial(latest.session_start.value())
+                       ? std::nullopt
+                       : db_service_->getNightlyMetrics(device_id_, latest.session_start.value());
+    if (metrics.has_value()) {
+        data_publisher_->publishHistoricalState(metrics.value());
+        std::cout << "   Nightly metrics updated (" << metrics.value().usage_hours.value_or(0.0)
+                  << "h, AHI " << metrics.value().ahi << ")" << std::endl;
+    }
+
+    // Session is always IN_PROGRESS during parsing.
+    // Completion (metrics, STR, summary) fires from the checkpoint
+    // path when file sizes stop changing between cycles.
+    std::cout << "  Session status: in_progress (files still growing)" << std::endl;
+}
+
+// ── SDD-096 D2: a Sleep Bridge's step is stored when it lands ────────────────
+
+void BurstCollectorService::noteBridgeStep(const std::string& card_root,
+                                           const std::vector<std::string>& written_paths) {
+    std::lock_guard<std::mutex> lk(bridge_steps_mu_);
+    for (const auto& rel : written_paths) {
+        // "DATALOG/<night>/<file>": anything else on the card (the STR, the
+        // settings) is the cycle's to read.
+        const std::filesystem::path p(rel);
+        std::vector<std::string> parts;
+        for (const auto& part : p) parts.push_back(part.string());
+        if (parts.size() != 3 || parts[0] != "DATALOG") continue;
+        bridge_steps_[card_root][parts[1]].insert(parts[2]);
+    }
+}
+
+bool BurstCollectorService::bridgeFed() const {
+    if (cpap_source_ != "local" || local_source_dir_.empty()) return false;
+    std::error_code ec;
+    const auto dir  = std::filesystem::weakly_canonical(local_source_dir_, ec).string();
+    const auto root = (std::filesystem::weakly_canonical(AppConfig::dataDir(), ec) / "sleepbridge").string();
+    return dir.size() > root.size() && dir.compare(0, root.size(), root) == 0;
+}
+
+bool BurstCollectorService::takeBridgeEvents() {
+    storeBridgeSteps();
+    // After the steps, so the step that carried the mask-off is stored first.
+    if (!bridge_ended_.exchange(false)) return false;
+    // The bridge's mask-off closes the sessions its steps were holding open,
+    // here and now, at the end of what is stored. Nothing else does this; no
+    // time passing does. Not left to the walk: the walk lists "tonight's"
+    // folder by this computer's clock, and on a computer in another zone
+    // than the machine (a container on UTC) that is the wrong folder for
+    // five hours a day, so the session stayed open.
+    bool closed = false;
+    if (db_service_) {
+        for (const auto& [start, folder] : held_open_) {
+            const bool newly = closeOnStoredSpan(start);
+            closed = closed || newly;
+            noteNightSeen(*db_service_, device_id_, folder, start, std::chrono::system_clock::now(),
+                          /*already_closed=*/!newly);
+            publishStreamedSessionEnd(start);
+            if (newly)
+                std::cout << "CPAP: Session " << wall::text(start)
+                          << " closed at its Sleep Bridge's mask-off" << std::endl;
+        }
+    }
+    held_open_.clear();
+    // The STR the machine wrote at this mask-off, as the walk reads it for a
+    // session it closes.
+    if (closed) processSessionSummary();
+    sync_now_requested_.store(true);
+    return true;
+}
+
+bool BurstCollectorService::heldOpenByItsSteps(
+    const std::chrono::system_clock::time_point& session_start) const {
+    return held_open_.count(session_start) > 0;
+}
+
+int BurstCollectorService::storeBridgeSteps() {
+    std::map<std::string, std::map<std::string, std::set<std::string>>> taken;
+    {
+        std::lock_guard<std::mutex> lk(bridge_steps_mu_);
+        taken.swap(bridge_steps_);
+    }
+    if (taken.empty()) return 0;
+    // Only the folder this collector reads, and only the way a cycle would
+    // read it (ResMed files in place). Anything else is dropped here and found
+    // by the cycle, which stays the net (D5).
+    if (cpap_source_ != "local" || !db_service_ || !discovery_service_ || !data_source_ ||
+        device_id_.empty() || !data_source_->filesAreInPlace())
+        return 0;
+    if (prisma_ingestion_ || sefam_ingestion_ || bmc_ingestion_ || philips_ingestion_ ||
+        resvent_ingestion_)
+        return 0;
+    std::error_code ec;
+    const auto mine = std::filesystem::weakly_canonical(local_source_dir_, ec);
+    int stored = 0;
+    try {
+        const auto removed = removedNightSet(*db_service_, device_id_);
+        for (const auto& [root, folders] : taken) {
+            if (std::filesystem::weakly_canonical(root, ec) != mine) continue;
+            for (const auto& [folder, written] : folders)
+                stored += storeBridgeFolder(folder, written, removed);
+        }
+        if (stored > 0) db_service_->updateDeviceLastSeen(device_id_);
+    } catch (const std::exception& e) {
+        // The files are on disk and their sizes were not recorded: the next
+        // cycle finds them changed and stores them.
+        std::cerr << "CPAP: a Sleep Bridge step was not stored (" << e.what()
+                  << "); the next cycle reads it" << std::endl;
+    }
+    return stored;
+}
+
+int BurstCollectorService::storeBridgeFolder(const std::string& date_folder,
+                                             const std::set<std::string>& written,
+                                             const std::set<std::string>& removed_nights) {
+    const auto sessions = discovery_service_->groupSessionsInFolder(date_folder);
+    if (sessions.empty()) return 0;
+    const bool one_group = folderHasOneGroup(sessions, date_folder);
+    const std::string folder_dir =
+        (std::filesystem::path(datalogDirFor(data_source_->rootPath())) / date_folder).string();
+    const bool in_current_night = date_folder == currentNightFolder(card_folders_, sessions);
+
+    auto wrote = [&](const std::vector<std::string>& names) {
+        return std::any_of(names.begin(), names.end(),
+                           [&](const std::string& n) { return written.count(n) > 0; });
+    };
+    int stored = 0;
+    std::optional<CPAPSession> latest;
+    std::vector<CPAPSession> parsed;
+    for (const auto& session : sessions) {
+        // Therapy written is the mask on; an EVE or a CSL alone is the
+        // machine adding to a session it may have closed (issue #191).
+        const bool therapy = wrote(session.brp_files) || wrote(session.pld_files) ||
+                             wrote(session.sad_files) || wrote(session.tcv_files);
+        const bool sidecar = wrote(session.eve_files) || wrote(session.csl_files);
+        if (!therapy && !sidecar) continue;
+        if (isRemovedNight(removed_nights, session.session_start)) continue;   // SDD-029
+        // #167: a forced session never grows; the cycle repairs it.
+        if (db_service_->isForceCompleted(device_id_, session.session_start)) continue;
+
+        const bool existed = db_service_->sessionExists(device_id_, session.session_start);
+        if (existed && !sidecar) {
+            // A cycle got here first (a step that landed while one ran).
+            const auto compared = compareCheckpoints(
+                db_service_->getCheckpointFileSizes(device_id_, session.session_start), session);
+            if (compared.all_unchanged && !compared.has_new_files) {
+                held_open_[session.session_start] = date_folder;
+                continue;
+            }
+        }
+
+        const auto t0 = std::chrono::steady_clock::now();
+        const std::string dir = parseDirForNight(session, folder_dir, one_group);
+        if (!parseAndStoreSession(dir, session, parsed)) {
+            std::cerr << "CPAP: Sleep Bridge step: session " << session.session_prefix
+                      << " was not stored; the next cycle reads it" << std::endl;
+            continue;
+        }
+        db_service_->updateCheckpointFileSizes(device_id_, session.session_start,
+                                               checkpointSizes(session));
+        const auto now = std::chrono::system_clock::now();
+        if (!existed) {
+            noteNightGrowth(*db_service_, device_id_, date_folder, session.session_start, now);
+            // SDD-037: a night days old is closed as it is stored.
+            closeIfSettledLocalNight(session.session_start, parsed);
+        } else if (therapy && in_current_night) {
+            // The mask is on again: the same rule a cycle applies (SDD-077 D5).
+            db_service_->reopenSession(device_id_, session.session_start);
+            noteNightGrowth(*db_service_, device_id_, date_folder, session.session_start, now);
+        }
+        if (therapy) held_open_[session.session_start] = date_folder;
+        ++stored;
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - t0).count();
+        std::cout << "CPAP: Sleep Bridge step: session " << session.session_prefix
+                  << (existed ? " stored again" : " stored") << " in " << ms << " ms ("
+                  << session.total_size_kb << " KB)" << std::endl;
+        if (!therapy || !in_current_night) continue;
+        for (const auto& p : parsed) {
+            if (!p.session_start.has_value() || *p.session_start != session.session_start) continue;
+            if (!latest || *latest->session_start < *p.session_start) latest = p;
+        }
+    }
+    // Home Assistant hears the session in progress as it hears it from a cycle.
+    if (latest) publishSessionInProgress(*latest);
+    return stored;
 }
 
 bool BurstCollectorService::closeOnStoredSpan(const std::chrono::system_clock::time_point& session_start) {
@@ -5592,7 +5781,17 @@ void BurstCollectorService::runLoop() {
         // and reports AlreadyRunning, so the caller is told a sync is happening
         // rather than being promised a second one.
         // SDD-054 D6: a Sync now is also a reason to list everything recent.
-        if (sync_now_requested_.exchange(false)) sync_now_taken_ = true;
+        // SDD-096 D2: the steps that landed first, so the cycle a step woke
+        // finds their sessions stored and does not parse them a second time.
+        // D3: and a mask-off, which asks for this cycle.
+        takeBridgeEvents();
+        const bool asked = sync_now_requested_.exchange(false);
+        if (asked) sync_now_taken_ = true;
+        // SDD-096: a Sleep Bridge's card is walked when something happened,
+        // never because the clock came round. The first cycle after a start
+        // always walks (walk_this_cycle_ starts true).
+        if (cycles_run_ > 0) walk_this_cycle_ = asked;
+        ++cycles_run_;
         // Settings, "Recompute every night's summary": here, between cycles,
         // on the one thread that writes nights.
         rederiveDailySummaryIfAsked();
@@ -5722,9 +5921,12 @@ void BurstCollectorService::runLoop() {
         auto next_cycle = std::chrono::system_clock::now() + std::chrono::seconds(burst_interval_seconds_);
         std::time_t next_time = std::chrono::system_clock::to_time_t(next_cycle);
 
-        std::cout << "⏰ CPAP: Next burst cycle at "
-                  << std::put_time(std::localtime(&next_time), "%Y-%m-%d %H:%M:%S")
-                  << std::endl;
+        // SDD-096: a Sleep Bridge's card has no next cycle to announce: it is
+        // read when the bridge says something.
+        if (!bridgeFed())
+            std::cout << "⏰ CPAP: Next burst cycle at "
+                      << std::put_time(std::localtime(&next_time), "%Y-%m-%d %H:%M:%S")
+                      << std::endl;
 
         // Sleep in small intervals to allow clean shutdown
         auto sleep_start = std::chrono::system_clock::now();
@@ -5736,6 +5938,12 @@ void BurstCollectorService::runLoop() {
             if (elapsed >= burst_interval_seconds_) {
                 break;
             }
+
+            // SDD-096 D2: a Sleep Bridge's step, stored within this second.
+            // Before the sync-now check: the step asked for a cycle as well,
+            // and this is what lets that cycle find the session already there.
+            // D3: a mask-off asks for the cycle that closes the session.
+            takeBridgeEvents();
 
             // SDD-005: the tray's "Sync Now" lands here. The existing 1s tick
             // is what makes this cheap — no condition variable needed, worst

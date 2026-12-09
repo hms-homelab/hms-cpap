@@ -59,6 +59,58 @@ void setModTime(EzShareFileEntry& e, const fs::path& p) {
     e.second = tm.tm_sec;
 }
 
+/// A number in an EDF header's ASCII field, -1 when it is not one.
+double edfNumber(const std::string& buf, std::size_t at, std::size_t len) {
+    if (at + len > buf.size()) return -1;
+    try {
+        std::size_t used = 0;
+        const std::string s = buf.substr(at, len);
+        const double v = std::stod(s, &used);
+        for (; used < s.size(); ++used)
+            if (s[used] != ' ') return -1;
+        return v;
+    } catch (...) {
+        return -1;
+    }
+}
+
+}  // namespace
+
+long long LocalDataSource::edfContentSeconds(const std::string& path) {
+    std::error_code ec;
+    const auto size = fs::file_size(path, ec);
+    if (ec || size < 256) return -1;
+    std::ifstream in(path, std::ios::binary);
+    std::string head(256, '\0');
+    if (!in.read(head.data(), 256)) return -1;
+    const double header_bytes = edfNumber(head, 184, 8);
+    const double record_secs  = edfNumber(head, 244, 8);
+    const double signals      = edfNumber(head, 252, 4);
+    if (signals < 1 || signals > 512 || record_secs <= 0 ||
+        header_bytes != 256 + signals * 256 || size < header_bytes)
+        return -1;
+    // Samples per record: the ninth of the per-signal fields, 8 characters
+    // each, after 216 characters a signal of the fields before it.
+    const auto ns = static_cast<std::size_t>(signals);
+    std::string spr(ns * 8, '\0');
+    in.seekg(static_cast<std::streamoff>(256 + ns * 216));
+    if (!in.read(spr.data(), static_cast<std::streamsize>(spr.size()))) return -1;
+    double samples = 0;
+    for (std::size_t i = 0; i < ns; ++i) {
+        const double n = edfNumber(spr, i * 8, 8);
+        if (n < 0) return -1;
+        samples += n;
+    }
+    if (samples < 1) return -1;
+    // The size, not the header's record count: a file the machine is still
+    // writing has records its header does not count yet.
+    const auto records = static_cast<long long>((size - static_cast<std::uintmax_t>(header_bytes)) /
+                                                static_cast<std::uintmax_t>(samples * 2));
+    return static_cast<long long>(static_cast<double>(records) * record_secs);
+}
+
+namespace {
+
 bool isDateFolderName(const std::string& name) {
     return name.size() == 8 &&
            std::all_of(name.begin(), name.end(),
@@ -141,6 +193,9 @@ std::vector<EzShareFileEntry> LocalDataSource::listFolder(const std::string& dir
                                                           std::error_code& ec) {
     std::vector<EzShareFileEntry> files;
     ec.clear();
+    // A night's folder of a Sleep Bridge's card (<bridge>/DATALOG/<night>):
+    // hms-cpap wrote these files, whenever the rebuild last did.
+    const bool ours = isBridgeFolder(fs::path(dir).parent_path().parent_path().string());
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code fe;
         if (!it->is_regular_file(fe)) continue;
@@ -159,6 +214,10 @@ std::vector<EzShareFileEntry> LocalDataSource::listFolder(const std::string& dir
         // card. The local grouping path takes the same value from the
         // filesystem; this is how one cycle can produce one answer.
         setModTime(e, it->path());
+        if (ours) {
+            e.stamp_is_ours   = true;
+            e.content_seconds = edfContentSeconds(it->path().string());
+        }
         files.push_back(std::move(e));
     }
     std::sort(files.begin(), files.end(),

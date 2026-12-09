@@ -52,6 +52,11 @@ public:
     /// A Sleep Bridge's card folder: its batches/ directory is there.
     static bool isBridgeFolder(const std::string& card_root);
 
+    /// How long an EDF's records run, in seconds: its record layout from the
+    /// header, its record count from the file's size. -1 when the file is not
+    /// an EDF that can be read that way.
+    static long long edfContentSeconds(const std::string& path);
+
     std::vector<std::string> listDateFolders() override;
     std::vector<EzShareFileEntry> listFiles(const std::string& date_folder) override;
     std::vector<EzShareFileEntry> listDir(const std::string& card_path) override;

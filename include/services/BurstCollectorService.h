@@ -438,6 +438,33 @@ public:
         return parseDirForNight(session, folder_dir, folder_has_one_group);
     }
 
+    /// SDD-096 D2: a Sleep Bridge rebuild step wrote these card paths
+    /// (card-relative, "DATALOG/<night>/<file>") under [card_root]. Callable
+    /// from any thread. Nothing is parsed here: the paths are kept until the
+    /// collector's worker thread stores the sessions they belong to, within a
+    /// second when it is waiting and right after the cycle when it is not. A
+    /// step is never dropped, and steps that pile up cost one parse a session.
+    void noteBridgeStep(const std::string& card_root,
+                        const std::vector<std::string>& written_paths);
+    /// SDD-096 D3: a Sleep Bridge said the mask came off (the STR written at
+    /// mask-off, or its quiet rule). Callable from any thread. The worker
+    /// walks the card once for it, and the session, no longer held open by
+    /// its steps, closes where its data ends.
+    void noteBridgeMaskOff() { bridge_ended_.store(true); }
+    /// The source is a Sleep Bridge's rebuilt card (a folder under
+    /// <data>/sleepbridge). Such a card is never walked on the clock: the
+    /// bridge tells, so it is walked when something happened (a step, the
+    /// mask off, a start, a Sync now) and at no other time.
+    bool bridgeFed() const;
+    /// Test-only: what the worker does with the steps noted so far.
+    int storeBridgeStepsForTest() { return storeBridgeSteps(); }
+    /// Test-only: the worker's look at what a bridge said; true when it asks
+    /// for a walk of the card.
+    bool takeBridgeEventsForTest() { return takeBridgeEvents(); }
+    /// Test-only: the next cycle is one the clock started (true: something
+    /// asked for it).
+    void setWalkAskedForTest(bool asked) { walk_this_cycle_ = asked; }
+
     /// Test-only: SDD-040 D7, did a folder resolve to one group?
     static bool folderHasOneGroupForTest(const std::vector<SessionFileSet>& sessions,
                                          const std::string& date_folder) {
@@ -1005,6 +1032,37 @@ private:
     bool parseAndStoreSession(const std::string& session_dir,
                               const SessionFileSet& session,
                               std::vector<CPAPSession>& parsed_sessions);
+
+    /// SDD-096 D2: the worker's half of noteBridgeStep. Takes the steps noted
+    /// so far and stores the sessions that own a written file, each parsed
+    /// once however many steps named it. Worker thread only (the one thread
+    /// that writes nights). Returns how many sessions it stored.
+    int storeBridgeSteps();
+    int storeBridgeFolder(const std::string& date_folder, const std::set<std::string>& written,
+                          const std::set<std::string>& removed_nights);
+    /// A step stored this session and its bridge has not said the mask is
+    /// off since: its stream is still running, so an unchanged comparison is
+    /// not its end. No clock in it: only the mask-off lets it go.
+    bool heldOpenByItsSteps(const std::chrono::system_clock::time_point& session_start) const;
+    /// The latest session in progress, to MQTT, with its night's metrics.
+    void publishSessionInProgress(const CPAPSession& latest);
+
+    /// Worker thread: the steps stored, then whether a bridge's mask-off asks
+    /// for a walk of the card (it then also asks for the cycle).
+    bool takeBridgeEvents();
+    std::atomic<bool> bridge_ended_{false};
+    /// Worker thread only: this cycle was asked for (a step, a mask off, a
+    /// Sync now, the first one after a start), not started by the clock.
+    bool walk_this_cycle_ = true;
+    long cycles_run_ = 0;
+
+    std::mutex bridge_steps_mu_;
+    /// card root -> date folder -> the file names steps wrote there.
+    std::map<std::string, std::map<std::string, std::set<std::string>>> bridge_steps_;
+    /// Worker thread only: the sessions a step stored since their bridge last
+    /// said the mask was off.
+    /// Each with its night folder, so the mask-off closes it by itself.
+    std::map<std::chrono::system_clock::time_point, std::string> held_open_;
 
     /**
      * SDD-037 D1: how old a local night must be before storing it also closes

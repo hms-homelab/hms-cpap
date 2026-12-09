@@ -75,6 +75,21 @@ struct RebuildHeld {
     uint64_t    missing_sectors{0};
 };
 
+/// A session file written with records that hold no data (a sector not seen,
+/// or failing the machine's own checksum). A signal file stays one file
+/// under its own name, each such record written as the no-data marker;
+/// `gaps` names them as {first record, count} and `pieces` is `path` alone.
+/// An annotation file, once closed, is written without them (`gaps` empty).
+/// Listed at every look while it holds; once the file is whole again it is
+/// not, and a piece that is not `path` goes.
+struct RebuildCut {
+    std::string              path;
+    uint64_t                 cut_records{0};
+    std::vector<std::string> pieces;
+    std::vector<std::pair<uint64_t, uint64_t>> gaps;
+    double                   record_seconds{0};   // how long one record lasts
+};
+
 /// A card this bridge has seen (platform SDD-074): known by its layout and
 /// the volume serial its boot sector carries. Its image is kept while the
 /// bridge is on another card and resumes when it comes back.
@@ -102,6 +117,8 @@ struct RebuildLook {
     std::vector<RebuildFile> files;
     /// Every file currently held.
     std::vector<RebuildHeld> held;
+    /// Every session file written in pieces at this look, its bad records cut.
+    std::vector<RebuildCut>  cut;
     uint64_t    complete_files{0};
     uint64_t    unseen_files{0};
     /// The layout trusted now (valid() false while none is). It changes when
@@ -109,6 +126,9 @@ struct RebuildLook {
     RebuildGeometry geometry;
     /// Every card the bridge has seen, the one in use included (SDD-074 D6).
     std::vector<RebuildCard> cards;
+    /// SDD-096 D9: what became of the base file at this look: "" (none given,
+    /// or the file is whole from the stream), "ok", or why it was refused.
+    std::string base_merge;
 };
 
 /// A card read on a computer (SDD-061): its sectors as the computer read
@@ -146,6 +166,15 @@ public:
     /// image goes and it starts over the next time it is seen (SDD-074 D6).
     virtual bool forgetCard(uint32_t /*sectors_per_cluster*/, uint32_t /*data_begin_lba*/,
                             const std::string& /*volume_serial*/) {
+        return false;
+    }
+    /// SDD-096 D9: a whole copy of a file the stream alone never makes whole
+    /// (STR.edf: the machine rewrites only its header and the day's record).
+    /// Each look then lays the sectors the bridge captured over it and
+    /// returns the file when every record's own checksum validates
+    /// (RebuildLook::base_merge says what became of it). False when the
+    /// rebuild does not take that path.
+    virtual bool baseFile(const std::string& /*path*/, const std::string& /*bytes*/) {
         return false;
     }
 };

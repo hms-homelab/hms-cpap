@@ -1,6 +1,8 @@
 #include "sleepbridge/RebuildWorker.h"
 
 #include "sleepbridge/LearnedFiles.h"
+#include "sleepbridge/StrBase.h"
+#include "utils/ConfigManager.h"
 
 #include <json/json.h>
 
@@ -161,6 +163,27 @@ RebuildWorker::RebuildWorker(BatchStore& store, std::string sender, const Rebuil
         loadLearned();
         loadForgotten();
     }
+}
+
+void RebuildWorker::giveStrBase() {
+    if (str_base_given_ || !rebuilder_) return;
+    const std::string root = store_.cardRoot(sender_);
+    std::string why;
+    const auto base = findStrBase(
+        strBaseCandidates(root, store_.batchesDir(sender_), ConfigManager::get("CPAP_ARCHIVE_DIR", "")),
+        cardSerial(root), &why);
+    if (!base) {
+        if (!why.empty() && why != str_base_why_) {
+            str_base_why_ = why;
+            std::cout << "[sleepbridge] " << sender_ << " no whole STR to rebuild from: " << why
+                      << std::endl;
+        }
+        return;
+    }
+    if (!rebuilder_->baseFile("STR.edf", base->bytes)) return;
+    str_base_given_ = true;
+    std::cout << "[sleepbridge] " << sender_ << " STR.edf will be rebuilt over " << base->path << " ("
+              << base->bytes.size() << " bytes)" << std::endl;
 }
 
 void RebuildWorker::loadForgotten() {
@@ -412,7 +435,14 @@ StepReport RebuildWorker::step(bool force) {
 
     if (items.empty() && !force && !read_now && !forgot_now) return r;
 
+    giveStrBase();
     const RebuildLook look = rebuilder_->look();
+    if (look.base_merge != base_merge_said_) {
+        base_merge_said_ = look.base_merge;
+        if (!look.base_merge.empty())
+            std::cout << "[sleepbridge] " << sender_ << " STR.edf from its whole copy and the "
+                      << "sectors captured: " << look.base_merge << std::endl;
+    }
     r.looked         = true;
     r.machine        = look.machine;
     r.holding        = look.holding;
@@ -440,11 +470,83 @@ StepReport RebuildWorker::step(bool force) {
         r.written_paths.push_back(f.path);
         if (!f.cut_from.empty()) replaced.insert(f.cut_from);
     }
-    // The pieces are on disk; the file they replace goes after them.
+    // The pieces are on disk; the file they replace goes after them. Never a
+    // path written in this step: a piece that keeps the file's name IS the
+    // file now.
+    const std::set<std::string> written_now(r.written_paths.begin(), r.written_paths.end());
     for (const auto& p : replaced) {
+        if (written_now.count(p)) continue;
         std::error_code rec;
         if (fs::remove(root / fs::path(p), rec)) ++r.removed;
     }
+
+    // SDD-097: the files written in pieces, kept in batches/cut.json so a
+    // person and the diagnostics file see which records are missing. A piece
+    // the rebuild no longer names (the bad run changed, or the file is whole
+    // again because a card read brought its sector) is removed: its records
+    // are in another file now.
+    if (!cut_loaded_) {
+        cut_loaded_ = true;
+        std::ifstream in(bdir / kCutFile);
+        Json::Value was;
+        Json::CharReaderBuilder rb;
+        std::string errs;
+        if (in && Json::parseFromStream(rb, in, &was, &errs) && was.isArray())
+            for (const auto& c : was) {
+                if (c["path"].isString()) cut_counts_[c["path"].asString()] = c["cut_records"].asUInt64();
+                for (const auto& p : c["pieces"])
+                    if (p.isString() && p.asString() != c["path"].asString() &&
+                        safeCardPath(p.asString()))
+                        cut_pieces_.insert(p.asString());
+            }
+    }
+    Json::Value cut(Json::arrayValue);
+    std::set<std::string> pieces_now;
+    for (const auto& c : look.cut) {
+        Json::Value v(Json::objectValue), pieces(Json::arrayValue);
+        v["path"]        = c.path;
+        v["cut_records"] = static_cast<Json::UInt64>(c.cut_records);
+        for (const auto& p : c.pieces) {
+            pieces.append(p);
+            if (p != c.path && safeCardPath(p)) pieces_now.insert(p);
+        }
+        v["pieces"] = pieces;
+        // Where in the file, and when: a record's place is its time.
+        Json::Value gaps(Json::arrayValue);
+        for (const auto& [first, count] : c.gaps) {
+            Json::Value g(Json::objectValue);
+            g["first_record"] = static_cast<Json::UInt64>(first);
+            g["records"]      = static_cast<Json::UInt64>(count);
+            g["from_second"]  = static_cast<Json::UInt64>(
+                static_cast<double>(first) * c.record_seconds);
+            g["seconds"]      = static_cast<Json::UInt64>(
+                static_cast<double>(count) * c.record_seconds);
+            gaps.append(g);
+        }
+        v["gaps"] = gaps;
+        cut.append(v);
+    }
+    r.cut_files = look.cut.size();
+    // Which of them lost a record at THIS step: what the bridge is asked
+    // about while its own log still holds that minute.
+    std::map<std::string, uint64_t> counts_now;
+    for (const auto& c : look.cut) {
+        counts_now[c.path] = c.cut_records;
+        const auto before = cut_counts_.find(c.path);
+        if (!r.catch_up && (before == cut_counts_.end() || c.cut_records > before->second))
+            r.new_gaps.push_back(c.path + ": " + std::to_string(c.cut_records) + " record(s)");
+    }
+    cut_counts_ = std::move(counts_now);
+    for (const auto& p : cut_pieces_) {
+        if (pieces_now.count(p) || written_now.count(p)) continue;
+        std::error_code rec;
+        if (fs::remove(root / fs::path(p), rec)) {
+            ++r.removed;
+            std::cout << "[sleepbridge] " << sender_ << " " << p
+                      << " removed: its records are in another file now" << std::endl;
+        }
+    }
+    cut_pieces_ = std::move(pieces_now);
 
     Json::Value held(Json::arrayValue);
     for (const auto& h : look.held) {
@@ -453,6 +555,8 @@ StepReport RebuildWorker::step(bool force) {
         v["size"]            = static_cast<Json::UInt64>(h.size);
         v["missing_sectors"] = static_cast<Json::UInt64>(h.missing_sectors);
         held.append(v);
+        r.held_list.push_back(h.path + " (" + std::to_string(h.missing_sectors) +
+                              " sector(s) missing of " + std::to_string(h.size) + " bytes)");
     }
     Json::StreamWriterBuilder wb;
     wb["indentation"] = " ";
@@ -461,6 +565,10 @@ StepReport RebuildWorker::step(bool force) {
     if (held_text != held_json_ &&
         durableWrite((bdir / "held.json").string(), held_text.data(), held_text.size(), &err))
         held_json_ = held_text;
+    const std::string cut_text = Json::writeString(wb, cut);
+    if (cut_text != cut_json_ && (!cut.empty() || !cut_json_.empty() || fs::exists(bdir / kCutFile)) &&
+        durableWrite((bdir / kCutFile).string(), cut_text.data(), cut_text.size(), &err))
+        cut_json_ = cut_text;
 
     // platform SDD-074 D6: the cards this bridge has seen, for Settings and
     // for a card read's upload, rewritten when the list changes.
