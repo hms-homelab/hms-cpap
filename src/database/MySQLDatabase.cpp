@@ -3180,8 +3180,38 @@ std::optional<std::string> MySQLDatabase::getLastSTRDate(const std::string& devi
 // ---------------------------------------------------------------------------
 
 bool MySQLDatabase::aggregateDailySummaryFromSessions(const std::string& device_id) {
+    return aggregateDailySummary(device_id, "");
+}
+
+bool MySQLDatabase::aggregateDailySummaryForNight(
+    const std::string& device_id, const std::chrono::system_clock::time_point& session_start) {
+    return aggregateDailySummary(device_id, fmtTimestamp(session_start));
+}
+
+bool MySQLDatabase::aggregateDailySummary(const std::string& device_id,
+                                          const std::string& session_start) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!conn_) return false;
+
+    // One night, as on SQLite: a session is saved after every file a burst
+    // downloads, and that save must not re-derive the whole history. The
+    // extra ? is any time in the night wanted; it is absent for every night.
+    const bool one_night = !session_start.empty();
+    const std::string the_night = "DATE(DATE_SUB(CAST(? AS DATETIME), INTERVAL 12 HOUR))";
+    const std::string of_sessions =
+        one_night ? " AND DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR)) = " + the_night + " "
+                  : " ";
+    const std::string of_summary = one_night ? " AND record_date = " + the_night + " " : " ";
+    // Every statement here repeats "device_id = ?" then the night filter, so
+    // the parameters are that pair (or the device alone), [groups] times over.
+    const auto bindGroups = [&](ParamBinder& p, int groups) {
+        int i = 0;
+        for (int g = 0; g < groups; ++g) {
+            p.bindText(i++, device_id);
+            if (one_night) p.bindText(i++, session_start);
+        }
+    };
+    const int per_group = one_night ? 2 : 1;
 
     // NULLIF(...,0) on pressure/spo2/epr: PrismaParser doesn't aggregate WMEDF
     // signal samples yet (issue #15), so those columns are always 0 in
@@ -3242,7 +3272,7 @@ bool MySQLDatabase::aggregateDailySummaryFromSessions(const std::string& device_
             NOW()
         FROM cpap_sessions s
         JOIN cpap_session_metrics m ON m.session_id = s.id
-        WHERE s.device_id = ?
+        WHERE s.device_id = ?)" + of_sessions + R"(
         GROUP BY s.device_id, DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR))
         ON DUPLICATE KEY UPDATE
             -- SDD-026: ours wins for the index family and the night's
@@ -3279,8 +3309,8 @@ bool MySQLDatabase::aggregateDailySummaryFromSessions(const std::string& device_
         return false;
     }
 
-    ParamBinder p(1);
-    p.bindText(0, device_id);
+    ParamBinder p(per_group);
+    bindGroups(p, 1);
     mysql_stmt_bind_param(g.stmt, p.data());
 
     if (mysql_stmt_execute(g.stmt) != 0) {
@@ -3292,13 +3322,13 @@ bool MySQLDatabase::aggregateDailySummaryFromSessions(const std::string& device_
     // SDD-033 D1: on a night of more than one session the percentiles are the
     // STR's. Its own statement, counting sessions in cpap_sessions, so nothing
     // reads cpap_daily_summary while writing it.
-    const char* str_wins = R"(
+    const std::string str_wins = R"(
         UPDATE cpap_daily_summary
            SET leak_50       = COALESCE(leak_50_str, leak_50),
                leak_95       = COALESCE(leak_95_str, leak_95),
                mask_press_50 = COALESCE(mask_press_50_str, mask_press_50),
                spo2_50       = COALESCE(spo2_50_str, spo2_50)
-         WHERE device_id = ?
+         WHERE device_id = ?)" + of_summary + R"(
            AND (SELECT COUNT(*) FROM cpap_sessions s
                  WHERE s.device_id = cpap_daily_summary.device_id
                    AND DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR))
@@ -3307,13 +3337,13 @@ bool MySQLDatabase::aggregateDailySummaryFromSessions(const std::string& device_
 
     MysqlStmtGuard u;
     u.stmt = mysql_stmt_init(conn_);
-    if (mysql_stmt_prepare(u.stmt, str_wins, std::strlen(str_wins)) != 0) {
+    if (mysql_stmt_prepare(u.stmt, str_wins.c_str(), str_wins.size()) != 0) {
         std::cerr << "MySQL: aggregateDailySummaryFromSessions (STR percentiles) prepare error: "
                   << mysql_stmt_error(u.stmt) << std::endl;
         return false;
     }
-    ParamBinder up(1);
-    up.bindText(0, device_id);
+    ParamBinder up(per_group);
+    bindGroups(up, 1);
     mysql_stmt_bind_param(u.stmt, up.data());
     if (mysql_stmt_execute(u.stmt) != 0) {
         std::cerr << "MySQL: aggregateDailySummaryFromSessions (STR percentiles) error: "
@@ -3331,7 +3361,7 @@ bool MySQLDatabase::aggregateDailySummaryFromSessions(const std::string& device_
     // UPDATE, which MariaDB does not take. tidal_volume is mL, the column is
     // litres like the STR's. The STR fills a night we have no calculated
     // metrics for.
-    const char* resp = R"(
+    const std::string resp = R"(
         UPDATE cpap_daily_summary d
           JOIN (SELECT night,
                        MAX(CASE WHEN k = 'rr'   THEN val END) AS rr,
@@ -3354,27 +3384,27 @@ bool MySQLDatabase::aggregateDailySummaryFromSessions(const std::string& device_
                                           FROM (SELECT DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR)) AS night,
                                                        'rr' AS k, 0.5 AS p, c.respiratory_rate AS x
                                                   FROM cpap_calculated_metrics c JOIN cpap_sessions s ON s.id = c.session_id
-                                                 WHERE s.device_id = ? AND c.respiratory_rate > 0
+                                                 WHERE s.device_id = ? AND c.respiratory_rate > 0)" + of_sessions + R"(
                                                 UNION ALL
                                                 SELECT DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR)), 'tv', 0.5, c.tidal_volume
                                                   FROM cpap_calculated_metrics c JOIN cpap_sessions s ON s.id = c.session_id
-                                                 WHERE s.device_id = ? AND c.tidal_volume > 0
+                                                 WHERE s.device_id = ? AND c.tidal_volume > 0)" + of_sessions + R"(
                                                 UNION ALL
                                                 SELECT DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR)), 'mv', 0.5, c.minute_ventilation
                                                   FROM cpap_calculated_metrics c JOIN cpap_sessions s ON s.id = c.session_id
-                                                 WHERE s.device_id = ? AND c.minute_ventilation > 0
+                                                 WHERE s.device_id = ? AND c.minute_ventilation > 0)" + of_sessions + R"(
                                                 UNION ALL
                                                 SELECT DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR)), 'mp95', 0.95, c.mask_pressure
                                                   FROM cpap_calculated_metrics c JOIN cpap_sessions s ON s.id = c.session_id
-                                                 WHERE s.device_id = ? AND c.mask_pressure > 0
+                                                 WHERE s.device_id = ? AND c.mask_pressure > 0)" + of_sessions + R"(
                                                 UNION ALL
                                                 SELECT DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR)), 'tp50', 0.5, c.therapy_pressure
                                                   FROM cpap_calculated_metrics c JOIN cpap_sessions s ON s.id = c.session_id
-                                                 WHERE s.device_id = ? AND c.therapy_pressure > 0
+                                                 WHERE s.device_id = ? AND c.therapy_pressure > 0)" + of_sessions + R"(
                                                 UNION ALL
                                                 SELECT DATE(DATE_SUB(s.session_start, INTERVAL 12 HOUR)), 'tp95', 0.95, c.therapy_pressure
                                                   FROM cpap_calculated_metrics c JOIN cpap_sessions s ON s.id = c.session_id
-                                                 WHERE s.device_id = ? AND c.therapy_pressure > 0) v) r
+                                                 WHERE s.device_id = ? AND c.therapy_pressure > 0)" + of_sessions + R"() v) r
                                  GROUP BY night, k) q) pct
                  GROUP BY night) x
             ON x.night = d.record_date
@@ -3388,18 +3418,18 @@ bool MySQLDatabase::aggregateDailySummaryFromSessions(const std::string& device_
                d.therapy_press_50  = COALESCE(ROUND(x.tp50, 2), d.therapy_press_50),
                d.therapy_press_95  = COALESCE(ROUND(x.tp95, 2), d.therapy_press_95),
                d.therapy_press_max = COALESCE(ROUND(x.tpmax, 2), d.therapy_press_max)
-         WHERE d.device_id = ?
+         WHERE d.device_id = ?)" + of_summary + R"(
     )";
 
     MysqlStmtGuard rs;
     rs.stmt = mysql_stmt_init(conn_);
-    if (mysql_stmt_prepare(rs.stmt, resp, std::strlen(resp)) != 0) {
+    if (mysql_stmt_prepare(rs.stmt, resp.c_str(), resp.size()) != 0) {
         std::cerr << "MySQL: aggregateDailySummaryFromSessions (respiratory) prepare error: "
                   << mysql_stmt_error(rs.stmt) << std::endl;
         return false;
     }
-    ParamBinder rp(7);
-    for (int i = 0; i < 7; ++i) rp.bindText(i, device_id);
+    ParamBinder rp(7 * per_group);
+    bindGroups(rp, 7);
     mysql_stmt_bind_param(rs.stmt, rp.data());
     if (mysql_stmt_execute(rs.stmt) != 0) {
         std::cerr << "MySQL: aggregateDailySummaryFromSessions (respiratory) error: "

@@ -349,6 +349,8 @@ void BackfillService::executeBackfill(const std::string& start_date,
         // SDD-013 D-701-3: the folders this pass wrote, announced once the
         // STR and the daily rows are in.
         std::vector<std::string> landed;
+        // The start of every session written, for the nights to re-derive.
+        std::vector<std::chrono::system_clock::time_point> stored;
 
         for (const auto& folder : date_folders) {
             if (!running_) break;
@@ -472,9 +474,11 @@ void BackfillService::executeBackfill(const std::string& start_date,
                 // SDD-077 D2: the card's copy replaces a Bluetooth copy of the
                 // same stretch, whatever its start. After the commit, as
                 // before: the card's row is there before the other goes.
-                for (const auto& w : night)
+                for (const auto& w : night) {
                     As11NightImport::replaceConstructedFiles(
                         *db_, config_.device_id, w.start, dataEndOf(w.session).value_or(w.start));
+                    stored.push_back(w.start);
+                }
                 if (written.saved > 0) landed.push_back(folder);
             } else {
                 spdlog::warn("BackfillService: could not write night {}, kept as it was", folder);
@@ -515,13 +519,14 @@ void BackfillService::executeBackfill(const std::string& start_date,
         // the summary from the sessions, ALWAYS, as the burst does (SDD-026):
         // the STR fills the _str columns and the nights we have no sessions
         // for, and the session writer re-asserts our numbers on every night
-        // that has them. This used to run only when the STR was missing, which
-        // left a backfilled history on the STR's numbers (the Pi, 2026-09-13:
-        // 196 of 233 imported nights) and, with no STR, a blank dashboard
-        // (issue #16).
+        // this backfill wrote. This used to run only when the STR was missing,
+        // which left a backfilled history on the STR's numbers (the Pi,
+        // 2026-09-13: 196 of 233 imported nights) and, with no STR, a blank
+        // dashboard (issue #16). Only the nights written here: a backfill of
+        // one night must not cost every night of a long history.
         std::vector<STRDailyRecord> str_records;
         processSTRFile(&str_records);
-        db_->aggregateDailySummaryFromSessions(config_.device_id);
+        db_->aggregateDailySummaryForNights(config_.device_id, stored);
 
         // SDD-013 D-701-3: each night written landed, with its STR row when
         // the card's STR has one, as the burst's close gives it.

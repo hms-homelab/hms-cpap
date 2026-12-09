@@ -153,8 +153,12 @@ Ds2NightImport::Result Ds2NightImport::run(const std::set<std::string>& removed)
                       << s.duration_seconds.value_or(0) << " s of therapy)" << std::endl;
         }
     }
-    // SDD-026: the nights' daily rows follow their sessions.
-    if (r.imported + r.updated > 0) db_->aggregateDailySummaryFromSessions(device_id_);
+    // SDD-026: the nights' daily rows follow their sessions. Only the nights
+    // of the sessions saved here.
+    std::vector<std::chrono::system_clock::time_point> stored;
+    for (const auto& s : r.saved)
+        if (s.session_start) stored.push_back(*s.session_start);
+    db_->aggregateDailySummaryForNights(device_id_, stored);
     return r;
 }
 

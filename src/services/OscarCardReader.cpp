@@ -461,7 +461,9 @@ OscarCardReader::ReadResult OscarCardReader::readOnce(const std::string& root, b
     r.stored = storeFrom(*db, s.profile, root, removed, newest, landed);
     r.landed = landed;
     if (r.stored > 0 && opt_.db) {
-        opt_.db->aggregateDailySummaryFromSessions(opt_.device_id);   // SDD-026
+        // SDD-026: the daily rows follow their sessions. [landed] is every
+        // session stored here, so only their nights.
+        opt_.db->aggregateDailySummaryForNights(opt_.device_id, landed);
         night_landed::announceStarts(landed);                         // SDD-013 D-701-3
         if (opt_.on_stored && newest) opt_.on_stored(*newest, r.stored);
     }
@@ -531,7 +533,7 @@ OscarCardReader::ReadResult OscarCardReader::readRemote(const std::string& root,
     db.reset();
     cleanup();
     if (r.stored > 0 && opt_.db) {
-        opt_.db->aggregateDailySummaryFromSessions(opt_.device_id);   // SDD-026
+        opt_.db->aggregateDailySummaryForNights(opt_.device_id, landed);   // SDD-026, their nights only
         night_landed::announceStarts(landed);                         // SDD-013 D-701-3
         if (opt_.on_stored && newest) opt_.on_stored(*newest, r.stored);
     }

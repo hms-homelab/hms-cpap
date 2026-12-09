@@ -8,6 +8,7 @@
 #include <memory>
 #include <cstdio>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -302,12 +303,33 @@ public:
 
     /// The same, for the one night (session_start - 12h) that session_start is
     /// in. A session is saved after every file a burst downloads, so that save
-    /// must not cost the whole history. An engine without its own narrower
-    /// form re-aggregates everything.
+    /// must not cost the whole history. SQLite, MySQL and PostgreSQL each
+    /// narrow it to that night; this default is only what a database that
+    /// does not override it gets.
     virtual bool aggregateDailySummaryForNight(
         const std::string& device_id, const std::chrono::system_clock::time_point& session_start) {
         (void)session_start;
         return aggregateDailySummaryFromSessions(device_id);
+    }
+
+    /// The nights the given session starts are in, each once. What a path
+    /// that stored or changed sessions calls with exactly those sessions:
+    /// nothing automatic re-derives the whole history, a person asks for that.
+    bool aggregateDailySummaryForNights(
+        const std::string& device_id,
+        const std::vector<std::chrono::system_clock::time_point>& session_starts) {
+        std::set<long long> done;
+        bool ok = true;
+        for (const auto& start : session_starts) {
+            // A start is the machine's wall clock held as a label, so its
+            // night (start - 12 h) is plain arithmetic on its seconds.
+            const long long s =
+                std::chrono::duration_cast<std::chrono::seconds>(start.time_since_epoch()).count() - 43200;
+            const long long night = s >= 0 ? s / 86400 : -((-s + 86399) / 86400);
+            if (!done.insert(night).second) continue;
+            ok = aggregateDailySummaryForNight(device_id, start) && ok;
+        }
+        return ok;
     }
 
     // -- Nightly / range metrics ----------------------------------------------

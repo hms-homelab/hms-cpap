@@ -126,6 +126,9 @@ public:
     std::optional<std::string> getLastSTRDate(const std::string& device_id) override;
 
     bool aggregateDailySummaryFromSessions(const std::string& device_id) override;
+    bool aggregateDailySummaryForNight(
+        const std::string& device_id,
+        const std::chrono::system_clock::time_point& session_start) override;
 
     // -- Nightly / range metrics ----------------------------------------------
 

@@ -197,7 +197,11 @@ int As11NightImport::replaceConstructedFiles(IDatabase& db, const std::string& d
                                              const std::chrono::system_clock::time_point& end) {
     int replaced = 0;
     for (const auto& at : constructedRowsReplacedBy(start, end, storedSpansOverlapping(db, device_id, start, end))) {
-        if (deleteSessionAt(db, device_id, at)) ++replaced;
+        if (!deleteSessionAt(db, device_id, at)) continue;
+        ++replaced;
+        // The night the row stood in lost a session: that night is re-derived
+        // here, so no caller needs a pass over every night to cover it.
+        db.aggregateDailySummaryForNight(device_id, at);
     }
     if (replaced > 0)
         std::cout << kTag << "the card's copy replaced " << replaced
@@ -298,8 +302,9 @@ As11NightImport::Result As11NightImport::run(const std::set<std::string>& remove
             }
             db_->replaceSessionFiles(device_id_, start, refs);
             closeWithDataEnd(*db_, device_id_, start, *parsed);   // SDD-037 D2
-            // SDD-026: the night's daily row follows its sessions.
-            db_->aggregateDailySummaryFromSessions(device_id_);
+            // SDD-026: the night's daily row follows its sessions. This
+            // night's alone: nothing else changed.
+            db_->aggregateDailySummaryForNight(device_id_, start);
             seen_[key] = bytes;
             if (stored) ++r.grown; else ++r.imported;
             r.saved.push_back(*parsed);

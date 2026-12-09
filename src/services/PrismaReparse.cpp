@@ -157,6 +157,7 @@ Applied apply(IDatabase& db, PrismaIngestion& ing, const std::string& device_id,
         }
     }
 
+    std::vector<std::chrono::system_clock::time_point> stored;
     for (auto& [night, parsed] : by_night) {
         std::vector<IDatabase::NightSessionWrite> writes;
         for (auto* p : parsed) {
@@ -175,8 +176,10 @@ Applied apply(IDatabase& db, PrismaIngestion& ing, const std::string& device_id,
         db.deletePrismaCursors(device_id, night);   // the next burst adopts its runs again
         ++out.nights;
         out.saved += written.saved;
+        for (const auto& w : writes) stored.push_back(w.start);
     }
-    if (out.nights > 0) db.aggregateDailySummaryFromSessions(device_id);
+    // Only the nights stored again: the others did not change.
+    db.aggregateDailySummaryForNights(device_id, stored);
     out.ok = true;
     return out;
 }

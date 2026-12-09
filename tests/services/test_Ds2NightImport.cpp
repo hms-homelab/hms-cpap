@@ -6,6 +6,7 @@
 #include "services/Ds2NightImport.h"
 #include "services/Ds2Store.h"
 #include "utils/MachineZone.h"
+#include "../NightAggregationSpy.h"
 
 #include <gtest/gtest.h>
 
@@ -39,9 +40,11 @@ protected:
         dir_ = fs::temp_directory_path() /
                ("ds2_import_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(dir_);
-        db_ = std::make_shared<SQLiteDatabase>((dir_ / "test.db").string());
+        db_ = std::make_shared<test::NightAggregationSpy>((dir_ / "test.db").string());
         ASSERT_TRUE(db_->connect());
     }
+    /// How the daily summary was asked for (NightAggregationSpy.h).
+    test::NightAggregationSpy& spy() { return static_cast<test::NightAggregationSpy&>(*db_); }
     void TearDown() override {
         db_->disconnect();
         std::error_code ec;
@@ -82,6 +85,26 @@ TEST_F(Ds2Import, RecordsBecomeSessions) {
     EXPECT_EQ(first.duration_seconds.value_or(0), 3600);
     EXPECT_TRUE(db_->sessionExists(kDevice, *first.session_start));
     EXPECT_TRUE(db_->sessionExists(kDevice, onClock(kT0 + 86400 + 1)));
+}
+
+// An import re-derives the daily rows of the nights it stored and of no
+// other: a night stored long before, with no daily row, still has none. And a
+// run that stores nothing re-derives nothing.
+TEST_F(Ds2Import, AnImportReDerivesOnlyTheNightsItStored) {
+    ASSERT_TRUE(test::seedUntouchedNight(*db_, kDevice, onClock(kT0 - 30 * 86400)));
+    store(500, kT0, 3600, 2);
+    store(501, kT0 + 86400, 1800);
+    auto imp = importer();
+    ASSERT_EQ(imp.run({}).imported, 2);
+
+    EXPECT_EQ(spy().whole, 0) << "an import asked for every night of the history";
+    EXPECT_EQ(spy().nights.size(), 2u);
+    EXPECT_EQ(test::dailyRowNights(*db_, kDevice).size(), 2u) << "the two stored nights' rows, and only them";
+
+    spy().nights.clear();
+    EXPECT_TRUE(imp.run({}).saved.empty());
+    EXPECT_EQ(spy().whole, 0);
+    EXPECT_TRUE(spy().nights.empty());
 }
 
 TEST_F(Ds2Import, ARunWithNothingNewSavesNothing) {

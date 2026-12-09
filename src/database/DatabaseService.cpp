@@ -3371,8 +3371,37 @@ std::optional<std::string> DatabaseService::getLastSTRDate(const std::string& de
 }
 
 bool DatabaseService::aggregateDailySummaryFromSessions(const std::string& device_id) {
+    return aggregateDailySummary(device_id, "");
+}
+
+bool DatabaseService::aggregateDailySummaryForNight(
+    const std::string& device_id, const std::chrono::system_clock::time_point& session_start) {
+    // The label session_start is stored under, as getNightlyMetrics writes it.
+    auto start_time_t = std::chrono::system_clock::to_time_t(session_start);
+    std::tm* start_tm = cpapWall(&start_time_t);
+    std::ostringstream start_oss;
+    start_oss << std::put_time(start_tm, "%Y-%m-%d %H:%M:%S");
+    return aggregateDailySummary(device_id, start_oss.str());
+}
+
+bool DatabaseService::aggregateDailySummary(const std::string& device_id,
+                                            const std::string& session_start) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!ensureConnection()) return false;
+
+    // One night, as on SQLite: a session is saved after every file a burst
+    // downloads, and that save must not re-derive the whole history. $2 is any
+    // time in the night wanted; no statement names it for every night, so it
+    // is only passed for one (Postgres refuses a parameter nothing uses).
+    const bool one_night = !session_start.empty();
+    const std::string the_night = "DATE($2::timestamp - INTERVAL '12 hours')";
+    const std::string of_sessions =
+        one_night ? " AND DATE(s.session_start - INTERVAL '12 hours') = " + the_night + " " : " ";
+    const std::string of_summary = one_night ? " AND d.record_date = " + the_night + " " : " ";
+    const auto run = [&](pqxx::work& txn, const std::string& statement) {
+        if (one_night) txn.exec_params(statement, device_id, session_start);
+        else txn.exec_params(statement, device_id);
+    };
 
     // NULLIF(...,0) on pressure/spo2/epr: PrismaParser doesn't aggregate WMEDF
     // signal samples yet (issue #15), so those columns are always 0 in
@@ -3382,7 +3411,7 @@ bool DatabaseService::aggregateDailySummaryFromSessions(const std::string& devic
     // hours, the one formula getNightlyMetrics uses too (sql::nightIndexColumns).
     try {
         pqxx::work txn(*conn_);
-        txn.exec_params(R"(
+        run(txn, R"(
             INSERT INTO cpap_daily_summary
                 (device_id, record_date, duration_minutes, patient_hours,
                  ahi, hi, ai, oai, cai, uai, rin, mask_events, mask_pairs,
@@ -3436,7 +3465,7 @@ bool DatabaseService::aggregateDailySummaryFromSessions(const std::string& devic
                 NOW()
             FROM cpap_sessions s
             JOIN cpap_session_metrics m ON m.session_id = s.id
-            WHERE s.device_id = $1
+            WHERE s.device_id = $1)" + of_sessions + R"(
             GROUP BY s.device_id, DATE(s.session_start - INTERVAL '12 hours')
             ON CONFLICT (device_id, record_date) DO UPDATE SET
                 -- SDD-026: ours wins for the index family and the night's
@@ -3463,21 +3492,21 @@ bool DatabaseService::aggregateDailySummaryFromSessions(const std::string& devic
                 epr_level        = CASE WHEN cpap_daily_summary.ahi_str IS NOT NULL THEN cpap_daily_summary.epr_level     ELSE EXCLUDED.epr_level     END,
                 mode             = CASE WHEN cpap_daily_summary.ahi_str IS NOT NULL THEN cpap_daily_summary.mode          ELSE EXCLUDED.mode          END,
                 updated_at       = NOW()
-        )", device_id);
+        )");
 
         // SDD-033 D1: on a night of more than one session the percentiles are
         // the STR's. Its own statement, counting sessions in cpap_sessions.
-        txn.exec_params(R"(
+        run(txn, R"(
             UPDATE cpap_daily_summary d
                SET leak_50       = COALESCE(d.leak_50_str, d.leak_50),
                    leak_95       = COALESCE(d.leak_95_str, d.leak_95),
                    mask_press_50 = COALESCE(d.mask_press_50_str, d.mask_press_50),
                    spo2_50       = COALESCE(d.spo2_50_str, d.spo2_50)
-             WHERE d.device_id = $1
+             WHERE d.device_id = $1)" + of_summary + R"(
                AND (SELECT COUNT(*) FROM cpap_sessions s
                      WHERE s.device_id = d.device_id
                        AND DATE(s.session_start - INTERVAL '12 hours') = d.record_date) > 1
-        )", device_id);
+        )");
 
         // Issue #38: respiratory rate, tidal volume and minute ventilation
         // (the night's median), and mask pressure's 95th percentile and
@@ -3486,7 +3515,7 @@ bool DatabaseService::aggregateDailySummaryFromSessions(const std::string& devic
         // than the STR charted as zero. tidal_volume is mL, the column is
         // litres like the STR's. The STR fills a night we have no
         // calculated metrics for.
-        txn.exec_params(R"(
+        run(txn, R"(
             UPDATE cpap_daily_summary d
                SET resp_rate_50   = COALESCE(ROUND(x.rr::numeric, 1), d.resp_rate_50),
                    tid_vol_50     = COALESCE(ROUND((x.tv / 1000.0)::numeric, 3), d.tid_vol_50),
@@ -3509,11 +3538,11 @@ bool DatabaseService::aggregateDailySummaryFromSessions(const std::string& devic
                            MAX(NULLIF(c.therapy_pressure, 0))                                           AS tpmax
                       FROM cpap_calculated_metrics c
                       JOIN cpap_sessions s ON s.id = c.session_id
-                     WHERE s.device_id = $1
+                     WHERE s.device_id = $1)" + of_sessions + R"(
                      GROUP BY 1) x
              WHERE d.device_id = $1
                AND d.record_date = x.night
-        )", device_id);
+        )");
 
         txn.commit();
         return true;
