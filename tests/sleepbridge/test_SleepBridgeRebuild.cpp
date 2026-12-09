@@ -159,6 +159,46 @@ TEST(SleepBridgeRebuild, CutPiecesReplaceTheFileTheyWereCutFrom) {
               sector(500, 0));
 }
 
+TEST(SleepBridgeRebuild, ANightCutAtABadMinuteGoesOnAndItsPieceGoesWhenItHeals) {
+    TempDir t;
+    BatchStore store(t.path.string());
+    const fs::path night = t.path / kSender / "DATALOG/20261030";
+    const fs::path cut_json = t.path / kSender / "batches" / kCutFile;
+    {
+        RebuildWorker w(store, kSender, fakeFactory(std::make_shared<FakeLog>()));
+        bank(store, cardStatement(kCard));
+        bank(store, batch(0, {600}));
+        auto r = w.step();
+        EXPECT_EQ(r.cut_files, 0u);
+        EXPECT_FALSE(fs::exists(cut_json)) << "nothing was ever cut: no file";
+
+        // A bad record: the file keeps its name with what came before it, the
+        // rest is a new file, and the one that keeps the name is NOT removed.
+        bank(store, batch(1, {601}));
+        r = w.step();
+        EXPECT_EQ(r.cut_files, 1u);
+        EXPECT_EQ(r.removed, 0);
+        EXPECT_EQ(slurp(night / "600.edf") + slurp(night / "600-late.edf"), sector(600, 0));
+        const std::string cut = slurp(cut_json);
+        EXPECT_NE(cut.find("\"cut_records\" : 1"), std::string::npos) << cut;
+        EXPECT_NE(cut.find("600-late.edf"), std::string::npos) << cut;
+    }
+
+    // After a restart the worker still knows which file is a piece: the bad
+    // sector arrives, the file is whole, and the piece is removed.
+    RebuildWorker w(store, kSender, fakeFactory(std::make_shared<FakeLog>()));
+    auto r = w.step();
+    EXPECT_EQ(r.cut_files, 1u);
+    EXPECT_TRUE(fs::exists(night / "600-late.edf"));
+    bank(store, batch(2, {602}));
+    r = w.step();
+    EXPECT_EQ(r.cut_files, 0u);
+    EXPECT_EQ(r.removed, 1);
+    EXPECT_FALSE(fs::exists(night / "600-late.edf"));
+    EXPECT_EQ(slurp(night / "600.edf"), sector(600, 0));
+    EXPECT_EQ(slurp(cut_json).find("600"), std::string::npos) << "no file is cut any more";
+}
+
 TEST(SleepBridgeRebuild, APathOutsideTheCardRootIsRefused) {
     TempDir t;
     BatchStore store(t.path.string());

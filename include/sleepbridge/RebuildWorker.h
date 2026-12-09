@@ -71,7 +71,8 @@ struct StepReport {
     uint64_t held_records{0};
     uint64_t held_files{0};
     uint64_t complete_files{0};
-    RebuildGeometry geometry;      // the look's: valid once a layout is trusted
+    uint64_t cut_files{0};         // session files written in pieces, bad records cut
+    RebuildGeometry geometry;     // the look's: valid once a layout is trusted
 };
 
 /// A card-relative path the rebuild may write: '/' separated, no empty, '.'
@@ -83,6 +84,9 @@ bool safeCardPath(const std::string& path);
 /// member. parseGeometryJson answers nullopt for anything that is not one
 /// (a damaged file is ignored and the bank establishes the layout again).
 constexpr const char* kGeometryFile = "geometry.json";
+/// batches/cut.json: the session files written in pieces, their bad records
+/// cut: [{"path", "cut_records", "pieces": [...]}]. Written once one exists.
+constexpr const char* kCutFile = "cut.json";
 std::string                    geometryJson(const RebuildGeometry& g);
 std::optional<RebuildGeometry> parseGeometryJson(const std::string& text);
 
@@ -122,6 +126,13 @@ private:
     RebuildGeometry             geometry_;
     std::string                 held_json_;
     std::string                 cards_json_;
+    /// batches/cut.json as last written, and the pieces it names that are not
+    /// the file they were cut from: the files this worker wrote under a name
+    /// the card never had, and removes once the rebuild no longer names them.
+    /// Read back from cut.json at the first step, so a restart remembers.
+    std::string                 cut_json_;
+    std::set<std::string>       cut_pieces_;
+    bool                        cut_loaded_{false};
     LearnedUse                  learned_;   // the newest read's use, as the status shows it
     /// Every kept card read still waiting for its place (platform SDD-074
     /// D4: one per card), in the order of those places: the highest sequence

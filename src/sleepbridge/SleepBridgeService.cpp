@@ -72,6 +72,7 @@ Json::Value stepJson(const StepReport& r) {
     v["held_records"]    = static_cast<Json::UInt64>(r.held_records);
     v["held_files"]      = static_cast<Json::UInt64>(r.held_files);
     v["complete_files"]  = static_cast<Json::UInt64>(r.complete_files);
+    v["cut_files"]       = static_cast<Json::UInt64>(r.cut_files);
     // The card's layout the rebuild trusts, and how it was confirmed: what
     // batches/geometry.json keeps across a restart.
     if (r.geometry.valid()) {
@@ -315,6 +316,8 @@ StepReport SleepBridgeService::rebuildNow(const std::string& sender) {
     if (r.written || r.removed || r.refused_paths || r.unreadable) {
         std::cout << "[sleepbridge] " << sender << " rebuilt: " << r.written << " written, "
                   << r.complete_files << " complete, " << r.held_files << " held"
+                  << (r.cut_files ? ", " + std::to_string(r.cut_files) + " with records cut"
+                                  : std::string())
                   << (r.holding ? " (holding: " + r.holding_reason + ")" : std::string())
                   << std::endl;
         diag_.note(store_.batchesDir(sender), "rebuilt", stepJson(r), std::time(nullptr));

@@ -75,6 +75,16 @@ struct RebuildHeld {
     uint64_t    missing_sectors{0};
 };
 
+/// A session file written without its bad records: each run of good records
+/// is its own file, `pieces` in order, the first being `path` itself when the
+/// file's first record is good. Listed at every look while it holds; once the
+/// file is whole again it is not, and the pieces that are not `path` go.
+struct RebuildCut {
+    std::string              path;
+    uint64_t                 cut_records{0};
+    std::vector<std::string> pieces;
+};
+
 /// A card this bridge has seen (platform SDD-074): known by its layout and
 /// the volume serial its boot sector carries. Its image is kept while the
 /// bridge is on another card and resumes when it comes back.
@@ -102,6 +112,8 @@ struct RebuildLook {
     std::vector<RebuildFile> files;
     /// Every file currently held.
     std::vector<RebuildHeld> held;
+    /// Every session file written in pieces at this look, its bad records cut.
+    std::vector<RebuildCut>  cut;
     uint64_t    complete_files{0};
     uint64_t    unseen_files{0};
     /// The layout trusted now (valid() false while none is). It changes when
