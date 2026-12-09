@@ -86,9 +86,10 @@ Narration narrate(const NightFacts& night, ILocalModel& model);
 /// (cpap_summaries.facts). A night whose fact block is the one its local
 /// summary was written from is skipped before the model runs (skipped); a
 /// night whose facts changed replaces its earlier local summary, so a night
-/// has one.
+/// has one. [force] writes it again whatever its facts: the Regenerate
+/// button, which always gives a new text.
 Narration narrateAndStore(IDatabase& db, const std::string& device_id, const std::string& sleep_day,
-                          ILocalModel& model, const STRDailyRecord* str = nullptr);
+                          ILocalModel& model, const STRDailyRecord* str = nullptr, bool force = false);
 
 /// One of a night's local summary rows: its id, and the fact block it was
 /// written from ("" for a row stored before cpap_summaries.facts existed).

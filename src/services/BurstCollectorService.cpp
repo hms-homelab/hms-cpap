@@ -1732,6 +1732,19 @@ bool BurstCollectorService::forceCompleteLastSession() {
 
 bool BurstCollectorService::generateSummaryForDate(const std::string& sleep_day) {
     if (!llm_enabled_ || !llm_client_) {
+        // No LLM configured: the model on this computer writes it, when it is
+        // on and in place. The button used to fail here on an install that
+        // summarizes its nights by itself.
+        if (summary_fallback_) {
+            const std::string why_not = summary_fallback_(sleep_day);
+            if (why_not.empty()) {
+                std::cout << "generateSummaryForDate: no LLM, the model on this computer was asked for "
+                          << sleep_day << std::endl;
+                return true;
+            }
+            std::cerr << "generateSummaryForDate: no LLM, and " << why_not << std::endl;
+            return false;
+        }
         std::cerr << "generateSummaryForDate: LLM not enabled" << std::endl;
         return false;
     }
@@ -2678,12 +2691,32 @@ void BurstCollectorService::processSessionSummary() {
     // Derive the summary from the sessions instead. It is strictly worse than
     // STR (no mask pairs, leak from our own percentiles), and a later STR upserts
     // over it on (device_id, record_date), so this only ever fills a gap.
+    const std::vector<STRDailyRecord> held_before = last_str_records_;
     str_summary_ok_ = processSTRFile();
     // SDD-026: always, not only when the STR is missing. The STR fills the
     // _str columns and the nights we have no sessions for; the session
     // writer then re-asserts our index and duration on every night that has
     // them, so ours wins whichever of the two arrived last.
-    db_service_->aggregateDailySummaryFromSessions(device_id_);
+    //
+    // Every night once per start, and whenever no STR was read. After that,
+    // only the nights whose STR day changed since the last read: the STR's
+    // save leaves a computed night's own figures alone, a night's sessions
+    // re-derive it when they are stored, and re-deriving every night of a
+    // long history on every read took a minute on a Raspberry Pi Zero 2 W.
+    // It held the collector while a Sleep Bridge's steps and its mask-off
+    // waited (2026-12-09: a close 83 s after the machine's own).
+    if (!str_summary_ok_ || !daily_rederived_once_) {
+        daily_rederived_once_ = db_service_->aggregateDailySummaryFromSessions(device_id_);
+        return;
+    }
+    std::map<long long, std::string> before;
+    for (const auto& r : held_before) before[wall::seconds(r.record_date)] = strSignature(r);
+    for (const auto& r : last_str_records_) {
+        const auto was = before.find(wall::seconds(r.record_date));
+        if (was != before.end() && was->second == strSignature(r)) continue;
+        // record_date is noon of its day: six hours on is inside its night.
+        db_service_->aggregateDailySummaryForNight(device_id_, r.record_date + std::chrono::hours(6));
+    }
 }
 
 bool BurstCollectorService::processSTRFile(const std::string& pulled) {

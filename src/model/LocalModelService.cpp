@@ -162,6 +162,16 @@ void LocalModelService::onNightClosed(const std::string& date_folder,
     if (enabled()) enqueue(Event::NightClosed, date_folder, std::move(str));
 }
 
+std::string LocalModelService::requestRegenerate(const std::string& sleep_day) {
+    if (!enabled()) return "the model on this computer is off";
+    if (const std::string state = status()["state"].asString(); state != "ready")
+        return "the model on this computer is not in place (" + state + ")";
+    if (sleep_day.size() != 10 || sleep_day[4] != '-' || sleep_day[7] != '-')
+        return "the night is named YYYY-MM-DD";
+    enqueue(Event::Regenerate, sleep_day);
+    return "";
+}
+
 std::string LocalModelService::requestEnable() {
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -279,9 +289,12 @@ void LocalModelService::handle(Event e, const std::string& arg,
             tellState();
             return;
         }
-        case Event::NightClosed: {
+        case Event::NightClosed:
+        case Event::Regenerate: {
             if (!enabled() || !deps_.db) return;
-            const auto day = sleepDayOf(arg);
+            // A closed night is named by its folder; Regenerate by its day.
+            const bool force = e == Event::Regenerate;
+            const auto day = force ? arg : sleepDayOf(arg);
             if (day.empty()) return;
             // One summary at a time on this install: the service's own, a
             // one-shot `--local-model-night`, and on a small computer the
@@ -291,7 +304,7 @@ void LocalModelService::handle(Event e, const std::string& arg,
             if (!deps_.run_lock_path.empty()) turn = RunLock::wait(deps_.run_lock_path);
             auto model = makeModel();
             const auto r = narrateAndStore(*deps_.db, deps_.device_id, day, *model,
-                                           str ? &*str : nullptr);
+                                           str ? &*str : nullptr, force);
             if (r.written)
                 std::cout << "Local model: night " << day << " summarized (" << r.how << ")" << std::endl;
             else

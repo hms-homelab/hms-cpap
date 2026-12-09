@@ -198,6 +198,12 @@ public:
     /// night (#136). False when there is no session.
     bool forceCompleteLastSession();
     bool generateSummaryForDate(const std::string& sleep_day);
+    /// Who writes a night's summary when Regenerate is pressed and no LLM is
+    /// configured: asked for the night (YYYY-MM-DD), answers "" once it has
+    /// taken it, else why not. Set once, before the collector starts.
+    void setSummaryFallback(std::function<std::string(const std::string&)> f) {
+        summary_fallback_ = std::move(f);
+    }
 
     /// Issue #74: the configured LLM's summary of a summary-only night (no
     /// session files, a myAir or STR daily record), skipped when written
@@ -947,6 +953,11 @@ private:
 
     // Cached STR records for on-demand insights regeneration
     std::vector<STRDailyRecord> last_str_records_;
+    /// Every night's daily summary was re-derived from its sessions once
+    /// since this start (processSessionSummary); after that only the nights
+    /// whose STR day changed are.
+    bool daily_rederived_once_ = false;
+    std::function<std::string(const std::string&)> summary_fallback_;
 
     /// Whether the most recent STR attempt actually populated cpap_daily_summary.
     /// False means the dashboard is being fed by the session-derived fallback, so

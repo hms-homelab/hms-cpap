@@ -582,6 +582,35 @@ TEST_F(LocalModelServiceTest, ANightAnnouncedAgainWithTheSameFactsIsNotSummarize
     EXPECT_NE(storedFactBlock(*db_, device_, "2099-07-01").find("Therapy mode: APAP"), std::string::npos);
 }
 
+// The Regenerate button on an install with no LLM: the model on this computer
+// writes the night again, whatever its facts, and says why when it cannot.
+TEST_F(LocalModelServiceTest, RegenerateWritesTheNightAgainFromTheSameFacts) {
+    NightSpec n;
+    n.hypopneas = 6;
+    saveNight(*db_, device_, localAt(2099, 7, 1, 23), n);
+    make(testPin());
+    EXPECT_EQ(svc_->requestRegenerate("2099-07-01"), "the model on this computer is off");
+
+    ASSERT_EQ(svc_->requestEnable(), "");
+    svc_->handle(LocalModelService::Event::Download);
+    svc_->handle(LocalModelService::Event::NightClosed, "20990701");
+    ASSERT_EQ(summaries().size(), 1u);
+    const auto asked = prompts_.size();
+
+    // The same facts: a closed night is skipped, Regenerate is not.
+    svc_->handle(LocalModelService::Event::NightClosed, "20990701");
+    EXPECT_EQ(prompts_.size(), asked);
+    svc_->handle(LocalModelService::Event::Regenerate, "2099-07-01");
+    EXPECT_EQ(prompts_.size(), asked + 1) << "the model ran again";
+    EXPECT_EQ(summaries().size(), 1u) << "a night still has one local summary";
+    EXPECT_EQ(svc_->status()["last"]["night"].asString(), "2099-07-01");
+    EXPECT_EQ(svc_->status()["last"]["how"].asString(), "model");
+
+    // Asked through the request: taken, or refused with the reason.
+    EXPECT_EQ(svc_->requestRegenerate("20990701"), "the night is named YYYY-MM-DD");
+    EXPECT_EQ(svc_->requestRegenerate("2099-07-01"), "");
+}
+
 TEST_F(LocalModelServiceTest, ALocalSummaryFromBeforeTheFactsColumnIsWrittenAgainAndReplaced) {
     NightSpec n;
     n.hypopneas = 6;

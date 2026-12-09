@@ -45,7 +45,7 @@ namespace hms_cpap::model {
 
 class LocalModelService {
 public:
-    enum class Event { Startup, NightClosed, Download, InstallFile };
+    enum class Event { Startup, NightClosed, Download, InstallFile, Regenerate };
 
     struct Deps {
         std::shared_ptr<IDatabase> db;     ///< its own connection on a server database
@@ -83,6 +83,13 @@ public:
     /// given the night the daily summary is.
     void onNightClosed(const std::string& date_folder,
                        std::optional<STRDailyRecord> str = std::nullopt);
+
+    /// The Regenerate button, on an install with no LLM configured: the
+    /// night [sleep_day] (YYYY-MM-DD) is summarized again by the model on this
+    /// computer, whatever its facts. "" when queued (the worker writes it,
+    /// about a minute on a small computer); otherwise why not: the model is
+    /// off, or not in place.
+    std::string requestRegenerate(const std::string& sleep_day);
 
     /// The Settings switch turned on. "" when accepted: on at once with a
     /// verified model in place, else the download is queued. Otherwise why
