@@ -3555,6 +3555,13 @@ bool BurstCollectorService::executeBurstCycle() {
         // across a transport -- fetching, mirroring into the archive, and the
         // residual walk -- are skipped when the source's files are already
         // where the archive would put them.
+        // SDD-096: a Sleep Bridge tells, so its card is not walked on the
+        // clock. What only time can say still runs: a night quiet for its
+        // hour is announced (SDD-046).
+        if (bridgeFed() && !walk_this_cycle_) {
+            announceQuietNights(std::chrono::system_clock::now());
+            return true;
+        }
         const bool local = (cpap_source_ == "local");
         if (local) {
             std::cout << "CPAP: Scanning local card root " << local_source_dir_
@@ -5032,6 +5039,41 @@ void BurstCollectorService::noteBridgeStep(const std::string& card_root,
     }
 }
 
+bool BurstCollectorService::bridgeFed() const {
+    if (cpap_source_ != "local" || local_source_dir_.empty()) return false;
+    std::error_code ec;
+    const auto dir  = std::filesystem::weakly_canonical(local_source_dir_, ec).string();
+    const auto root = (std::filesystem::weakly_canonical(AppConfig::dataDir(), ec) / "sleepbridge").string();
+    return dir.size() > root.size() && dir.compare(0, root.size(), root) == 0;
+}
+
+bool BurstCollectorService::takeBridgeEvents() {
+    storeBridgeSteps();
+    // After the steps, so the step that carried the mask-off is stored first.
+    bool ended = bridge_ended_.exchange(false);
+    if (ended) {
+        // The session is no longer held open by its steps: the walk closes it.
+        step_stored_at_.clear();
+    } else if (bridgeFed()) {
+        // No mask-off was said (a card whose STR the rebuild cannot write
+        // yet says none): a session nothing has landed for in kStepQuiet has
+        // ended, the rule the cloud applies to a bridge's night. Anything
+        // landing later reopens it.
+        const auto now = std::chrono::steady_clock::now();
+        for (auto it = step_stored_at_.begin(); it != step_stored_at_.end();) {
+            if (now - it->second >= kStepQuiet) {
+                it = step_stored_at_.erase(it);
+                ended = true;
+            } else {
+                ++it;
+            }
+        }
+    }
+    if (!ended) return false;
+    sync_now_requested_.store(true);
+    return true;
+}
+
 bool BurstCollectorService::stepStoredRecently(
     const std::chrono::system_clock::time_point& session_start) {
     const auto it = step_stored_at_.find(session_start);
@@ -5738,13 +5780,20 @@ void BurstCollectorService::runLoop() {
         // and reports AlreadyRunning, so the caller is told a sync is happening
         // rather than being promised a second one.
         // SDD-054 D6: a Sync now is also a reason to list everything recent.
-        if (sync_now_requested_.exchange(false)) sync_now_taken_ = true;
+        // SDD-096 D2: the steps that landed first, so the cycle a step woke
+        // finds their sessions stored and does not parse them a second time.
+        // D3: and a mask-off, which asks for this cycle.
+        takeBridgeEvents();
+        const bool asked = sync_now_requested_.exchange(false);
+        if (asked) sync_now_taken_ = true;
+        // SDD-096: a Sleep Bridge's card is walked when something happened,
+        // never because the clock came round. The first cycle after a start
+        // always walks (walk_this_cycle_ starts true).
+        if (cycles_run_ > 0) walk_this_cycle_ = asked;
+        ++cycles_run_;
         // Settings, "Recompute every night's summary": here, between cycles,
         // on the one thread that writes nights.
         rederiveDailySummaryIfAsked();
-        // SDD-096 D2: the steps that landed first, so the cycle a step woke
-        // finds their sessions stored and does not parse them a second time.
-        storeBridgeSteps();
         cycle_in_flight_.store(true);
 
         try {
@@ -5871,9 +5920,12 @@ void BurstCollectorService::runLoop() {
         auto next_cycle = std::chrono::system_clock::now() + std::chrono::seconds(burst_interval_seconds_);
         std::time_t next_time = std::chrono::system_clock::to_time_t(next_cycle);
 
-        std::cout << "⏰ CPAP: Next burst cycle at "
-                  << std::put_time(std::localtime(&next_time), "%Y-%m-%d %H:%M:%S")
-                  << std::endl;
+        // SDD-096: a Sleep Bridge's card has no next cycle to announce: it is
+        // read when the bridge says something.
+        if (!bridgeFed())
+            std::cout << "⏰ CPAP: Next burst cycle at "
+                      << std::put_time(std::localtime(&next_time), "%Y-%m-%d %H:%M:%S")
+                      << std::endl;
 
         // Sleep in small intervals to allow clean shutdown
         auto sleep_start = std::chrono::system_clock::now();
@@ -5889,7 +5941,8 @@ void BurstCollectorService::runLoop() {
             // SDD-096 D2: a Sleep Bridge's step, stored within this second.
             // Before the sync-now check: the step asked for a cycle as well,
             // and this is what lets that cycle find the session already there.
-            storeBridgeSteps();
+            // D3: a mask-off asks for the cycle that closes the session.
+            takeBridgeEvents();
 
             // SDD-005: the tray's "Sync Now" lands here. The existing 1s tick
             // is what makes this cheap — no condition variable needed, worst

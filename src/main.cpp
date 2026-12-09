@@ -2442,6 +2442,9 @@ int main(int argc, char** argv) {
                                                   occurred, session});
                             std::cout << "[sleepbridge] " << sender << " mask " << (on ? "on" : "off")
                                       << std::endl;
+                            // SDD-096 D3: the mask is off: the collector
+                            // closes the session now, where its data ends.
+                            if (!on && burst_service) burst_service->noteBridgeMaskOff();
                         };
                         if (live_state) live_state->sourceSeen(sender);
                         slot = std::make_unique<LiveNight>(

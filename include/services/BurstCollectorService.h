@@ -449,8 +449,24 @@ public:
     /// How long after a step stored a session a cycle leaves it open. The
     /// cloud's rule for a bridge's night: 120 s with nothing landing.
     static constexpr std::chrono::seconds kStepQuiet{120};
+    /// SDD-096 D3: a Sleep Bridge said the mask came off (the STR written at
+    /// mask-off, or its quiet rule). Callable from any thread. The worker
+    /// walks the card once for it, and the session, no longer held open by
+    /// its steps, closes where its data ends.
+    void noteBridgeMaskOff() { bridge_ended_.store(true); }
+    /// The source is a Sleep Bridge's rebuilt card (a folder under
+    /// <data>/sleepbridge). Such a card is never walked on the clock: the
+    /// bridge tells, so it is walked when something happened (a step, the
+    /// mask off, a start, a Sync now) and at no other time.
+    bool bridgeFed() const;
     /// Test-only: what the worker does with the steps noted so far.
     int storeBridgeStepsForTest() { return storeBridgeSteps(); }
+    /// Test-only: the worker's look at what a bridge said; true when it asks
+    /// for a walk of the card.
+    bool takeBridgeEventsForTest() { return takeBridgeEvents(); }
+    /// Test-only: the next cycle is one the clock started (true: something
+    /// asked for it).
+    void setWalkAskedForTest(bool asked) { walk_this_cycle_ = asked; }
     /// Test-only: the step's "recently" as if [ago] had passed since.
     void ageStepStoresForTest(std::chrono::seconds ago) {
         for (auto& [start, at] : step_stored_at_) at -= ago;
@@ -1036,6 +1052,15 @@ private:
     bool stepStoredRecently(const std::chrono::system_clock::time_point& session_start);
     /// The latest session in progress, to MQTT, with its night's metrics.
     void publishSessionInProgress(const CPAPSession& latest);
+
+    /// Worker thread: the steps stored, then whether a bridge's mask-off asks
+    /// for a walk of the card (it then also asks for the cycle).
+    bool takeBridgeEvents();
+    std::atomic<bool> bridge_ended_{false};
+    /// Worker thread only: this cycle was asked for (a step, a mask off, a
+    /// Sync now, the first one after a start), not started by the clock.
+    bool walk_this_cycle_ = true;
+    long cycles_run_ = 0;
 
     std::mutex bridge_steps_mu_;
     /// card root -> date folder -> the file names steps wrote there.

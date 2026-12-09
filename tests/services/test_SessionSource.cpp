@@ -719,6 +719,82 @@ TEST_P(SessionSourceTest, AStepFromAnotherRootOrOutsideANightIsNotStored) {
     EXPECT_TRUE(rows().empty()) << engineName(GetParam());
 }
 
+// SDD-096: a Sleep Bridge's card is never walked on the clock, and its
+// session closes when the bridge says the mask is off (D3).
+TEST_P(SessionSourceTest, ABridgesCardIsWalkedOnlyWhenItSaysSomethingAndClosesOnMaskOff) {
+    const int64_t t0 = anHourAgoMs();
+    stream(t0, 120);
+    const std::string night = fs::directory_iterator(dir_ / "as11" / kSerial / "DATALOG")
+                                  ->path().filename().string();
+    // The bridge's rebuilt card: a folder under <data>/sleepbridge.
+    const fs::path bridge = dir_ / "sleepbridge" / "TAP-TEST-1";
+    auto copyToBridge = [&] {
+        fs::create_directories(bridge / "DATALOG" / night);
+        for (const auto& e : fs::directory_iterator(as11Night(night)))
+            fs::copy_file(e.path(), bridge / "DATALOG" / night / e.path().filename(),
+                          fs::copy_options::overwrite_existing);
+    };
+    copyToBridge();
+
+    EXPECT_FALSE(collector()->bridgeFed()) << "a plain folder keeps its clock";
+    auto src = std::make_unique<LocalDataSource>(bridge.string());
+    auto discovery = std::make_unique<SessionDiscoveryService>(*src);
+    auto publisher = std::make_unique<DataPublisherService>(std::shared_ptr<hms::MqttClient>{}, db_);
+    auto svc = std::make_unique<BurstCollectorService>(60);
+    svc->injectDependenciesForTest(db_, std::move(src), std::move(publisher), std::move(discovery));
+    svc->setSourceForTest("local");
+    svc->setLocalDirForTest(bridge.string());
+    svc->markStrReadForTest();
+    ASSERT_TRUE(svc->bridgeFed());
+
+    svc->noteBridgeStep(bridge.string(), stepPaths(bridge, night));
+    EXPECT_FALSE(svc->takeBridgeEventsForTest()) << "a step asks for no walk by itself";
+    auto now = rows();
+    ASSERT_EQ(now.size(), 1u) << engineName(GetParam());
+    ASSERT_TRUE(now[0].finish.empty());
+
+    // The clock came round: the card is not walked, so nothing is closed.
+    svc->setWalkAskedForTest(false);
+    testing::internal::CaptureStdout();
+    svc->runBurstCycleForTest();
+    std::string out = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(out.find("Scanning local card root"), std::string::npos) << out;
+    now = rows();
+    ASSERT_EQ(now.size(), 1u);
+    EXPECT_TRUE(now[0].finish.empty()) << "the clock closed a bridge's session";
+
+    // The bridge says the mask is off: one walk, and the session is closed.
+    svc->noteBridgeStep(bridge.string(), stepPaths(bridge, night, "_BRP"));   // the step that carried it
+    svc->noteBridgeMaskOff();
+    EXPECT_TRUE(svc->takeBridgeEventsForTest());
+    svc->setWalkAskedForTest(true);
+    svc->runBurstCycleForTest();
+    now = rows();
+    ASSERT_EQ(now.size(), 1u);
+    EXPECT_FALSE(now[0].finish.empty()) << "the mask-off did not close the session";
+
+    // The mask goes back on: the same stretch grows, and its step reopens it.
+    fs::remove_all(dir_ / "as11");
+    stream(t0, 300);
+    copyToBridge();
+    svc->noteBridgeStep(bridge.string(), stepPaths(bridge, night, "_BRP"));
+    EXPECT_FALSE(svc->takeBridgeEventsForTest());
+    now = rows();
+    ASSERT_EQ(now.size(), 1u);
+    ASSERT_TRUE(now[0].finish.empty()) << "growth after the mask-off did not reopen it";
+
+    // No mask-off is ever said (the STR is not on the rebuilt card): nothing
+    // landing for kStepQuiet ends the session, with one walk.
+    svc->ageStepStoresForTest(BurstCollectorService::kStepQuiet + seconds(1));
+    EXPECT_TRUE(svc->takeBridgeEventsForTest());
+    EXPECT_FALSE(svc->takeBridgeEventsForTest()) << "it asks once";
+    svc->setWalkAskedForTest(true);
+    svc->runBurstCycleForTest();
+    now = rows();
+    ASSERT_EQ(now.size(), 1u);
+    EXPECT_FALSE(now[0].finish.empty()) << "a session nothing landed for stayed open";
+}
+
 INSTANTIATE_TEST_SUITE_P(Engines, SessionSourceTest,
                          ::testing::Values(Engine::SQLite, Engine::MySQL, Engine::Postgres),
                          [](const ::testing::TestParamInfo<Engine>& i) { return engineName(i.param); });
