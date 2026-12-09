@@ -648,12 +648,19 @@ TEST_P(SessionSourceTest, ABridgeStepStoresItsSessionAndTheCycleLeavesItOpen) {
     ASSERT_EQ(now.size(), 1u);
     EXPECT_TRUE(now[0].finish.empty()) << "closed between two steps";
 
-    // Nothing has landed for kStepQuiet: the cycle's own rule closes it.
-    svc->ageStepStoresForTest(BurstCollectorService::kStepQuiet + seconds(1));
+    // Time passing closes nothing: another cycle, and it is still open.
     svc->runBurstCycleForTest();
     now = rows();
     ASSERT_EQ(now.size(), 1u);
-    EXPECT_FALSE(now[0].finish.empty()) << "the net: a session whose steps stopped is closed";
+    EXPECT_TRUE(now[0].finish.empty()) << "a cycle closed a session its bridge is still storing";
+
+    // Its bridge says the mask is off: the next cycle closes it.
+    svc->noteBridgeMaskOff();
+    EXPECT_TRUE(svc->takeBridgeEventsForTest());
+    svc->runBurstCycleForTest();
+    now = rows();
+    ASSERT_EQ(now.size(), 1u);
+    EXPECT_FALSE(now[0].finish.empty()) << "the mask-off did not close the session";
 }
 
 // A step that lands while a cycle runs is taken after it: the cycle stored
@@ -783,16 +790,15 @@ TEST_P(SessionSourceTest, ABridgesCardIsWalkedOnlyWhenItSaysSomethingAndClosesOn
     ASSERT_EQ(now.size(), 1u);
     ASSERT_TRUE(now[0].finish.empty()) << "growth after the mask-off did not reopen it";
 
-    // No mask-off is ever said (the STR is not on the rebuilt card): nothing
-    // landing for kStepQuiet ends the session, with one walk.
-    svc->ageStepStoresForTest(BurstCollectorService::kStepQuiet + seconds(1));
-    EXPECT_TRUE(svc->takeBridgeEventsForTest());
-    EXPECT_FALSE(svc->takeBridgeEventsForTest()) << "it asks once";
+    // No mask-off is said: no walk is asked for and nothing closes it, however
+    // long nothing lands. Even a walk someone asked for (a Sync now) leaves a
+    // session its bridge is still storing open.
+    EXPECT_FALSE(svc->takeBridgeEventsForTest());
     svc->setWalkAskedForTest(true);
     svc->runBurstCycleForTest();
     now = rows();
     ASSERT_EQ(now.size(), 1u);
-    EXPECT_FALSE(now[0].finish.empty()) << "a session nothing landed for stayed open";
+    EXPECT_TRUE(now[0].finish.empty()) << "something other than the mask-off closed it";
 }
 
 INSTANTIATE_TEST_SUITE_P(Engines, SessionSourceTest,

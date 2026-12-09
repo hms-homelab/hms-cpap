@@ -344,7 +344,9 @@ void CpapController::sessionOximetry(const drogon::HttpRequestPtr& req,
 
 void CpapController::realtime(const drogon::HttpRequestPtr&,
                                std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-    Json::Value result;
+    // Always an object: with no live session and no ring this used to answer
+    // `null`, which the dashboard took for no answer and kept its live banner.
+    Json::Value result(Json::objectValue);
 
     // Live session from most recent session
     if (qs_) {

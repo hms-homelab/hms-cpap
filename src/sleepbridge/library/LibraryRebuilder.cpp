@@ -94,6 +94,7 @@ public:
         out.complete_files = l.complete_files;
         out.unseen_files   = l.unseen_files;
         out.geometry       = fromComponent(l.geometry);
+        out.base_merge     = std::move(l.base_merge);
         out.files.reserve(l.files.size());
         for (auto& f : l.files) {
             RebuildFile r;
@@ -114,6 +115,9 @@ public:
     bool forgetCard(uint32_t sectors_per_cluster, uint32_t data_begin_lba,
                     const std::string& volume_serial) override {
         return rebuild_.forgetCard(sectors_per_cluster, data_begin_lba, volume_serial);
+    }
+    bool baseFile(const std::string& path, const std::string& bytes) override {
+        return rebuild_.setBaseFile(path, std::vector<uint8_t>(bytes.begin(), bytes.end()));
     }
 
 private:

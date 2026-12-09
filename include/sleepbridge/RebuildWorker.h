@@ -150,6 +150,14 @@ private:
     std::vector<PendingForget> pending_forgets_;
     void loadForgotten();
     void applyForgetsThrough(int64_t seq);
+
+    /// SDD-096 D10: this machine's whole STR, handed to the rebuild once it
+    /// is found (looked for before each look until then: the card names its
+    /// machine only once its identification is rebuilt).
+    void giveStrBase();
+    bool        str_base_given_{false};
+    std::string str_base_why_;     // the last reason none was taken, said once
+    std::string base_merge_said_;  // RebuildLook::base_merge, said when it changes
 };
 
 }  // namespace hms_cpap::sleepbridge

@@ -446,9 +446,6 @@ public:
     /// step is never dropped, and steps that pile up cost one parse a session.
     void noteBridgeStep(const std::string& card_root,
                         const std::vector<std::string>& written_paths);
-    /// How long after a step stored a session a cycle leaves it open. The
-    /// cloud's rule for a bridge's night: 120 s with nothing landing.
-    static constexpr std::chrono::seconds kStepQuiet{120};
     /// SDD-096 D3: a Sleep Bridge said the mask came off (the STR written at
     /// mask-off, or its quiet rule). Callable from any thread. The worker
     /// walks the card once for it, and the session, no longer held open by
@@ -467,10 +464,6 @@ public:
     /// Test-only: the next cycle is one the clock started (true: something
     /// asked for it).
     void setWalkAskedForTest(bool asked) { walk_this_cycle_ = asked; }
-    /// Test-only: the step's "recently" as if [ago] had passed since.
-    void ageStepStoresForTest(std::chrono::seconds ago) {
-        for (auto& [start, at] : step_stored_at_) at -= ago;
-    }
 
     /// Test-only: SDD-040 D7, did a folder resolve to one group?
     static bool folderHasOneGroupForTest(const std::vector<SessionFileSet>& sessions,
@@ -1047,9 +1040,10 @@ private:
     int storeBridgeSteps();
     int storeBridgeFolder(const std::string& date_folder, const std::set<std::string>& written,
                           const std::set<std::string>& removed_nights);
-    /// The session was stored from a step less than kStepQuiet ago: its
-    /// stream is still running, so an unchanged comparison is not its end.
-    bool stepStoredRecently(const std::chrono::system_clock::time_point& session_start);
+    /// A step stored this session and its bridge has not said the mask is
+    /// off since: its stream is still running, so an unchanged comparison is
+    /// not its end. No clock in it: only the mask-off lets it go.
+    bool heldOpenByItsSteps(const std::chrono::system_clock::time_point& session_start) const;
     /// The latest session in progress, to MQTT, with its night's metrics.
     void publishSessionInProgress(const CPAPSession& latest);
 
@@ -1065,9 +1059,9 @@ private:
     std::mutex bridge_steps_mu_;
     /// card root -> date folder -> the file names steps wrote there.
     std::map<std::string, std::map<std::string, std::set<std::string>>> bridge_steps_;
-    /// Worker thread only: when a step last stored each session.
-    std::map<std::chrono::system_clock::time_point, std::chrono::steady_clock::time_point>
-        step_stored_at_;
+    /// Worker thread only: the sessions a step stored since their bridge last
+    /// said the mask was off.
+    std::set<std::chrono::system_clock::time_point> held_open_;
 
     /**
      * SDD-037 D1: how old a local night must be before storing it also closes

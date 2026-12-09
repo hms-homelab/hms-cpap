@@ -4440,10 +4440,11 @@ bool BurstCollectorService::executeBurstCycle() {
                 look(session.eve_files);
             }
             if (all_unchanged && !has_new_files && archived && !sidecar_rewritten) {
-                // SDD-096 D2: a Sleep Bridge step stored this session moments
-                // ago, which is why it compares unchanged. Its stream is still
-                // running; it ends when nothing has landed for kStepQuiet.
-                if (stepStoredRecently(session.session_start)) {
+                // SDD-096 D2: a Sleep Bridge step stored this session, which
+                // is why it compares unchanged. Its stream is still running:
+                // it ends when its bridge says the mask is off (D3), never
+                // because time passed.
+                if (heldOpenByItsSteps(session.session_start)) {
                     std::cout << "CPAP: Session " << session.session_prefix
                               << " is being stored by its Sleep Bridge's steps, left open" << std::endl;
                     continue;
@@ -5050,37 +5051,17 @@ bool BurstCollectorService::bridgeFed() const {
 bool BurstCollectorService::takeBridgeEvents() {
     storeBridgeSteps();
     // After the steps, so the step that carried the mask-off is stored first.
-    bool ended = bridge_ended_.exchange(false);
-    if (ended) {
-        // The session is no longer held open by its steps: the walk closes it.
-        step_stored_at_.clear();
-    } else if (bridgeFed()) {
-        // No mask-off was said (a card whose STR the rebuild cannot write
-        // yet says none): a session nothing has landed for in kStepQuiet has
-        // ended, the rule the cloud applies to a bridge's night. Anything
-        // landing later reopens it.
-        const auto now = std::chrono::steady_clock::now();
-        for (auto it = step_stored_at_.begin(); it != step_stored_at_.end();) {
-            if (now - it->second >= kStepQuiet) {
-                it = step_stored_at_.erase(it);
-                ended = true;
-            } else {
-                ++it;
-            }
-        }
-    }
-    if (!ended) return false;
+    if (!bridge_ended_.exchange(false)) return false;
+    // The session is no longer held open by its steps: the walk closes it.
+    // Nothing but the bridge's mask-off does this; no time passing does.
+    held_open_.clear();
     sync_now_requested_.store(true);
     return true;
 }
 
-bool BurstCollectorService::stepStoredRecently(
-    const std::chrono::system_clock::time_point& session_start) {
-    const auto it = step_stored_at_.find(session_start);
-    if (it == step_stored_at_.end()) return false;
-    if (std::chrono::steady_clock::now() - it->second < kStepQuiet) return true;
-    step_stored_at_.erase(it);
-    return false;
+bool BurstCollectorService::heldOpenByItsSteps(
+    const std::chrono::system_clock::time_point& session_start) const {
+    return held_open_.count(session_start) > 0;
 }
 
 int BurstCollectorService::storeBridgeSteps() {
@@ -5153,7 +5134,7 @@ int BurstCollectorService::storeBridgeFolder(const std::string& date_folder,
             const auto compared = compareCheckpoints(
                 db_service_->getCheckpointFileSizes(device_id_, session.session_start), session);
             if (compared.all_unchanged && !compared.has_new_files) {
-                step_stored_at_[session.session_start] = std::chrono::steady_clock::now();
+                held_open_.insert(session.session_start);
                 continue;
             }
         }
@@ -5177,7 +5158,7 @@ int BurstCollectorService::storeBridgeFolder(const std::string& date_folder,
             db_service_->reopenSession(device_id_, session.session_start);
             noteNightGrowth(*db_service_, device_id_, date_folder, session.session_start, now);
         }
-        if (therapy) step_stored_at_[session.session_start] = std::chrono::steady_clock::now();
+        if (therapy) held_open_.insert(session.session_start);
         ++stored;
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                             std::chrono::steady_clock::now() - t0).count();

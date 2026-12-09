@@ -1,6 +1,8 @@
 #include "sleepbridge/RebuildWorker.h"
 
 #include "sleepbridge/LearnedFiles.h"
+#include "sleepbridge/StrBase.h"
+#include "utils/ConfigManager.h"
 
 #include <json/json.h>
 
@@ -161,6 +163,27 @@ RebuildWorker::RebuildWorker(BatchStore& store, std::string sender, const Rebuil
         loadLearned();
         loadForgotten();
     }
+}
+
+void RebuildWorker::giveStrBase() {
+    if (str_base_given_ || !rebuilder_) return;
+    const std::string root = store_.cardRoot(sender_);
+    std::string why;
+    const auto base = findStrBase(
+        strBaseCandidates(root, store_.batchesDir(sender_), ConfigManager::get("CPAP_ARCHIVE_DIR", "")),
+        cardSerial(root), &why);
+    if (!base) {
+        if (!why.empty() && why != str_base_why_) {
+            str_base_why_ = why;
+            std::cout << "[sleepbridge] " << sender_ << " no whole STR to rebuild from: " << why
+                      << std::endl;
+        }
+        return;
+    }
+    if (!rebuilder_->baseFile("STR.edf", base->bytes)) return;
+    str_base_given_ = true;
+    std::cout << "[sleepbridge] " << sender_ << " STR.edf will be rebuilt over " << base->path << " ("
+              << base->bytes.size() << " bytes)" << std::endl;
 }
 
 void RebuildWorker::loadForgotten() {
@@ -412,7 +435,14 @@ StepReport RebuildWorker::step(bool force) {
 
     if (items.empty() && !force && !read_now && !forgot_now) return r;
 
+    giveStrBase();
     const RebuildLook look = rebuilder_->look();
+    if (look.base_merge != base_merge_said_) {
+        base_merge_said_ = look.base_merge;
+        if (!look.base_merge.empty())
+            std::cout << "[sleepbridge] " << sender_ << " STR.edf from its whole copy and the "
+                      << "sectors captured: " << look.base_merge << std::endl;
+    }
     r.looked         = true;
     r.machine        = look.machine;
     r.holding        = look.holding;
