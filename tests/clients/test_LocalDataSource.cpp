@@ -12,6 +12,7 @@
 #include "services/SessionDiscoveryService.h"
 
 #include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -188,6 +189,112 @@ TEST_F(LocalDataSourceTest, TheSameFolderGroupsTheSameWayThroughEitherPath) {
         EXPECT_EQ(a.eve_files, b.eve_files);
         EXPECT_EQ(a.session_start, b.session_start);
     }
+}
+
+// ── a Sleep Bridge's rebuilt card: its files' stamps are ours ───────────────
+
+namespace {
+
+/// An EDF with `records` records of `record_secs` seconds, two signals of 25
+/// and 1 samples a record (52 bytes a record), no real data.
+void writeEdf(const fs::path& p, int records, int record_secs = 60) {
+    const int ns = 2;
+    std::string h(256 + ns * 256, ' ');
+    auto put = [&h](std::size_t at, const std::string& v) { h.replace(at, v.size(), v); };
+    put(0, "0");
+    put(184, std::to_string(256 + ns * 256));
+    put(236, "-1");   // a file still being written does not count its records
+    put(244, std::to_string(record_secs));
+    put(252, std::to_string(ns));
+    put(256 + ns * 216, "25");
+    put(256 + ns * 216 + 8, "1");
+    fs::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << h << std::string(static_cast<std::size_t>(records) * 52, '\0');
+}
+
+}  // namespace
+
+TEST_F(LocalDataSourceTest, AnEdfsLengthIsReadFromItsRecordsAndItsSize) {
+    const fs::path p = root / "a.edf";
+    writeEdf(p, 181);
+    EXPECT_EQ(LocalDataSource::edfContentSeconds(p.string()), 181 * 60);
+    writeEdf(p, 3, 2);
+    EXPECT_EQ(LocalDataSource::edfContentSeconds(p.string()), 6);
+    writeEdf(p, 0);
+    EXPECT_EQ(LocalDataSource::edfContentSeconds(p.string()), 0);
+
+    write(root / "junk.edf", 4096);
+    EXPECT_EQ(LocalDataSource::edfContentSeconds((root / "junk.edf").string()), -1);
+    write(root / "short.edf", 100);
+    EXPECT_EQ(LocalDataSource::edfContentSeconds((root / "short.edf").string()), -1);
+    EXPECT_EQ(LocalDataSource::edfContentSeconds((root / "none.edf").string()), -1);
+}
+
+TEST_F(LocalDataSourceTest, OnlyABridgesFilesSayTheirStampIsOurs) {
+    const fs::path night = root / "DATALOG" / "20260328";
+    writeEdf(night / "20260328_230000_PLD.edf", 5);
+    std::error_code ec;
+    for (const auto& e : LocalDataSource::listFolder(night.string(), ec))
+        EXPECT_FALSE(e.stamp_is_ours) << e.name << ": a card's own folder";
+
+    fs::create_directories(root / "batches");   // what makes it a bridge's
+    bool seen = false;
+    for (const auto& e : LocalDataSource::listFolder(night.string(), ec)) {
+        EXPECT_TRUE(e.stamp_is_ours) << e.name;
+        if (e.name == "20260328_230000_PLD.edf") {
+            seen = true;
+            EXPECT_EQ(e.content_seconds, 300);
+        }
+        if (e.name == "20260328_220000_BRP.edf") EXPECT_EQ(e.content_seconds, -1) << "not an EDF";
+    }
+    EXPECT_TRUE(seen);
+}
+
+TEST_F(LocalDataSourceTest, ABridgesRewrittenEveningTestIsNotGroupedWithTheNight) {
+    // A two-minute test at 17:45 and the night from 21:51, as the machine
+    // wrote them. The rebuild wrote the test's files again hours later.
+    const fs::path night = root / "DATALOG" / "20261208";
+    writeEdf(night / "20261208_174517_BRP.edf", 2);
+    writeEdf(night / "20261208_174518_PLD.edf", 2);
+    writeEdf(night / "20261208_215143_BRP.edf", 181);
+    writeEdf(night / "20261208_215144_PLD.edf", 400);
+    // Stamps inside the day after each file's start, as a rewrite's are.
+    for (const auto& e : fs::directory_iterator(night)) {
+        std::tm tm{};
+        tm.tm_year = 2026 - 1900; tm.tm_mon = 11; tm.tm_mday = 9; tm.tm_hour = 0; tm.tm_min = 52;
+        const std::time_t t = std::mktime(&tm);
+        fs::last_write_time(e.path(), fs::file_time_type::clock::now() +
+                                          (std::chrono::system_clock::from_time_t(t) -
+                                           std::chrono::system_clock::now()));
+    }
+
+    // A card's own folder: the stamp is the machine's, and it says the test's
+    // files were written until 00:52, so the two are one stretch.
+    auto groups = SessionDiscoveryService::groupLocalFolder(night.string(), "20261208");
+    ASSERT_EQ(groups.size(), 1u);
+
+    // A bridge's: the stamp is ours, the records say two minutes.
+    fs::create_directories(root / "batches");
+    groups = SessionDiscoveryService::groupLocalFolder(night.string(), "20261208");
+    ASSERT_EQ(groups.size(), 2u);
+    EXPECT_EQ(groups[0].session_prefix, "20261208_174517");
+    EXPECT_EQ(groups[0].brp_files.size(), 1u);
+    EXPECT_EQ(groups[1].session_prefix, "20261208_215143");
+    EXPECT_EQ(groups[1].pld_files.size(), 1u);
+}
+
+TEST_F(LocalDataSourceTest, ABridgesNightWithAShortBreakStaysOneSession) {
+    // Three hours, off for ten minutes, on again: the PLD's records carry the
+    // first stretch to 01:00, so the 01:10 files are the same session.
+    const fs::path night = root / "DATALOG" / "20261208";
+    writeEdf(night / "20261208_220000_BRP.edf", 180);
+    writeEdf(night / "20261208_220001_PLD.edf", 180);
+    writeEdf(night / "20261209_011000_BRP.edf", 60);
+    writeEdf(night / "20261209_011001_PLD.edf", 60);
+    fs::create_directories(root / "batches");
+    const auto groups = SessionDiscoveryService::groupLocalFolder(night.string(), "20261208");
+    ASSERT_EQ(groups.size(), 1u);
+    EXPECT_EQ(groups[0].brp_files.size(), 2u);
 }
 
 TEST_F(LocalDataSourceTest, ARangeAppendsFromTheOffsetAndEofIsNothingNew) {

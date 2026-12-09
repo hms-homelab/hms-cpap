@@ -30,6 +30,14 @@ struct EzShareFileEntry {
     int year = 0, month = 0, day = 0;
     int hour = 0, minute = 0, second = 0;
 
+    /// True when the stamp above is this computer's write time, not the
+    /// machine's: a Sleep Bridge's rebuilt card, whose files hms-cpap wrote.
+    /// Such a stamp says nothing about when the machine stopped writing.
+    bool stamp_is_ours = false;
+    /// For such a file, how long its records run, in seconds, read from the
+    /// EDF itself (its record layout and its size); -1 when it could not be.
+    long long content_seconds = -1;
+
     /** Get file modification time as time_point (from directory listing) */
     std::chrono::system_clock::time_point getModTime() const;
 };
