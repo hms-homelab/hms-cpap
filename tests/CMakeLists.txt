@@ -33,6 +33,8 @@ list(FILTER PROJECT_SOURCES EXCLUDE REGEX ".*/web/.*")
 # query silently served every recording on two consecutive nights.
 list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/services/MyAirClient.cpp")
 list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/IngressBase.cpp")
+# The page shell and the missing-file answer (SpaShell.h).
+list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/SpaShell.cpp")
 list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/QueryService.cpp")
 # SDD-057: the AirSense 11 pairing endpoints' answers; jsoncpp only, no Drogon.
 list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/web/As11PairingApi.cpp")
@@ -287,6 +289,7 @@ set(TEST_SOURCES
     services/test_UpdateService.cpp
     controllers/test_EquipmentController.cpp
     web/test_IngressBase.cpp
+    web/test_SpaShell.cpp
     web/test_QueryService_index.cpp
     web/test_ArchiveChart.cpp
     web/test_QueryService_oximetry.cpp
