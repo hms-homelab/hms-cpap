@@ -1297,6 +1297,9 @@ void DataPublisherService::publishOximetrySummary(const std::string& sleep_date_
 
     auto oxi = db_service_->getOximetrySummary(kOximetryDeviceId, sleep_date_yyyymmdd, next_buf);
     if (!oxi.found) return;
+    // SDD-098: these entities are the oximeter's. A night that has only a
+    // watch's spot readings has no oximeter recording to publish, and no ODI.
+    if (oxi.spot_readings) return;
 
     std::string prefix = "cpap/" + device_id_ + "/oximetry/";
     mqtt_client_->publish(prefix + "avg_spo2",

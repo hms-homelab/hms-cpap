@@ -7,7 +7,12 @@
 #include "mule/MuleFirmware.h"
 #include "mule/MuleService.h"
 #include "services/BurstCollectorService.h"
+#include "services/AppleHealthIntake.h"
 #include "services/GarminService.h"
+#include "services/OscarHelperDiscovery.h"
+#include "services/WatchStore.h"
+#include "services/WatchView.h"
+#include "utils/MachineClock.h"
 #include "services/OscarCardReader.h"
 #include "services/OscarHelperHost.h"
 #include "services/SetupService.h"
@@ -25,6 +30,8 @@
 
 #include <cctype>
 #include <ctime>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <mutex>
 #include <thread>
@@ -38,6 +45,11 @@ std::mutex  g_probe_mu;
 Json::Value g_probe{Json::nullValue};
 // SDD-080: the last check on save, shown again on the next GET.
 std::mutex  g_oscar_mu;
+// SDD-098: the Apple Watch token in the settings, and the last upload's
+// answer (counts and dates) for the card.
+std::mutex  g_health_mu;
+Json::Value g_health_last{Json::nullValue};
+Json::Value g_health_refused{Json::nullValue};
 Json::Value g_oscar_check{Json::nullValue};
 
 using Callback = std::function<void(const drogon::HttpResponsePtr&)>;
@@ -536,6 +548,204 @@ void installRoutes(const RouteDeps& deps) {
             if (!g.oscar_helper || !g.oscar_helper->forget()) return cb(error(404, "no OSCAR helper is remembered"));
             Json::Value v = oscarView();
             v["ok"] = true;
+            cb(json(v));
+        },
+        {drogon::Delete});
+
+    // SDD-098: an Apple Watch's night, pushed from the iPhone. The upload is
+    // the one route that asks for a token; the rest is the card's.
+    drogon::app().registerHandler(
+        "/api/health/apple",
+        [](const drogon::HttpRequestPtr& req, Callback&& cb) {
+            if (!g.config || !g.db) return cb(error(404, "Not found"));
+            std::string token;
+            {
+                std::lock_guard<std::mutex> lk(g_health_mu);
+                token = g.config->apple_health.token;
+            }
+            const std::string auth = req->getHeader("authorization");
+            // Refused before the body is looked at, and off the I/O thread
+            // only for an upload that will be stored.
+            if (token.empty()) return cb(error(404, "Not found"));
+            // A refusal is kept (when, the status, the words) so the card can
+            // say an upload came and why it was turned away. Never the token
+            // sent, never a byte of the body.
+            const auto refused = [](int status, const std::string& why) {
+                std::lock_guard<std::mutex> lk(g_health_mu);
+                g_health_refused = Json::Value(Json::objectValue);
+                g_health_refused["at"]     = static_cast<Json::Int64>(std::time(nullptr));
+                g_health_refused["status"] = status;
+                g_health_refused["error"]  = why;
+            };
+            if (!apple_health::bearerMatches(auth, token)) {
+                const std::string why = auth.empty()
+                    ? "The upload carried no Authorization header"
+                    : "The token is not this install's (the header carried " + std::to_string(auth.size()) +
+                          " characters; the token is " + std::to_string(token.size()) + ")";
+                refused(401, why);
+                return cb(error(401, "The token is missing or is not this install's"));
+            }
+            std::thread([token, auth, refused, body = std::string(req->body()), cb = std::move(cb)] {
+                const MachineClock clock = loadMachineClock(*g.db, g.config->device_id);
+                const auto offset = [clock](long long utc) { return machineOffset(clock, utc); };
+                const auto a = apple_health::takeUpload(*g.db, token, auth, body, offset);
+                if (a.status == 200) {
+                    std::lock_guard<std::mutex> lk(g_health_mu);
+                    g_health_last = a.body;
+                    g_health_last["at"] = static_cast<Json::Int64>(std::time(nullptr));
+                } else {
+                    refused(a.status, a.body.get("error", "").asString() + " (" +
+                                          std::to_string(body.size()) + " bytes)");
+                }
+                cb(json(a.body, a.status));
+            }).detach();
+        },
+        {drogon::Post});
+
+    // The card: whether it is set up, what is stored, the last upload.
+    drogon::app().registerHandler(
+        "/api/health/apple/setup",
+        [](const drogon::HttpRequestPtr&, Callback&& cb) {
+            if (!g.config || !g.db) return cb(error(503, "not configured"));
+            Json::Value v(Json::objectValue);
+            {
+                std::lock_guard<std::mutex> lk(g_health_mu);
+                v["set_up"]      = !g.config->apple_health.token.empty();
+                v["last_upload"] = g_health_last;
+                v["last_refused"] = g_health_refused;
+            }
+            v["path"] = "/api/health/apple";
+            // The QR code must carry an address the phone can reach: when the
+            // card is opened on this machine as localhost, it uses one of these.
+            Json::Value lan(Json::arrayValue);
+            for (const auto& a : oscar::helper::localAddresses()) lan.append(a);
+            v["lan_addresses"] = lan;
+            const auto c = watch_store::counts(*g.db);
+            v["readings"] = static_cast<Json::Int64>(c.readings);
+            v["stages"]   = static_cast<Json::Int64>(c.stages);
+            v["nights"]   = static_cast<Json::Int64>(c.nights);
+            v["ok"] = true;
+            cb(json(v));
+        },
+        {drogon::Get});
+
+    // The token: GET shows it (the card's "show"), POST makes a new one (the
+    // old one stops working at once).
+    drogon::app().registerHandler(
+        "/api/health/apple/token",
+        [](const drogon::HttpRequestPtr& req, Callback&& cb) {
+            if (!g.config) return cb(error(503, "not configured"));
+            Json::Value v(Json::objectValue);
+            std::lock_guard<std::mutex> lk(g_health_mu);
+            if (req->method() == drogon::Post) {
+                const std::string fresh = apple_health::makeToken();
+                if (fresh.empty()) return cb(error(500, "no token could be made"));
+                g.config->apple_health.token = fresh;
+                if (!g.config_path.empty()) g.config->save(g.config_path);
+            }
+            if (g.config->apple_health.token.empty()) return cb(error(404, "no token has been made"));
+            v["ok"]    = true;
+            v["token"] = g.config->apple_health.token;
+            cb(json(v));
+        },
+        {drogon::Get, drogon::Post});
+
+    // SDD-098 4.4: the Shortcut, one signed file for every install (it holds
+    // no address and no token), served under the name iOS gives it on import.
+    // The Connect link finds the Shortcut by that name.
+    drogon::app().registerHandler(
+        "/api/health/apple/shortcut",
+        [](const drogon::HttpRequestPtr&, Callback&& cb) {
+            if (!g.config) return cb(error(503, "not configured"));
+            const std::string path = SetupService::resolveStaticDir(g.config->static_dir) + "/apple-watch/" +
+                                     apple_health::kShortcutName + ".shortcut";
+            std::ifstream in(path, std::ios::binary);
+            if (!in) return cb(error(404, "This build does not carry the Shortcut"));
+            std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            auto resp = drogon::HttpResponse::newHttpResponse();
+            resp->setBody(std::move(bytes));
+            resp->setContentTypeString("application/octet-stream");
+            resp->addHeader("Content-Disposition",
+                            std::string("attachment; filename=\"") + apple_health::kShortcutName + ".shortcut\"");
+            cb(resp);
+        },
+        {drogon::Get});
+
+    // SDD-098 4.4: the page the card's QR code opens on the phone. Two
+    // buttons: add the Shortcut, then connect it to this install. The page
+    // takes this install's address as the phone reached it, so it is right
+    // whatever name or address the QR carried. It shows nothing that GET
+    // /api/health/apple/token does not already give anyone on this network.
+    drogon::app().registerHandler(
+        "/api/health/apple/phone",
+        [](const drogon::HttpRequestPtr&, Callback&& cb) {
+            if (!g.config) return cb(error(503, "not configured"));
+            std::string token;
+            {
+                std::lock_guard<std::mutex> lk(g_health_mu);
+                token = g.config->apple_health.token;
+            }
+            auto resp = drogon::HttpResponse::newHttpResponse();
+            resp->setContentTypeString("text/html; charset=utf-8");
+            resp->addHeader("Cache-Control", "no-store");
+            resp->setBody(apple_health::phonePage(token));
+            cb(resp);
+        },
+        {drogon::Get});
+
+    // SDD-098 7.3: what the pages show of the watch's night. Read-only, on
+    // the machine's wall clock like the night's charts.
+    const auto watchOffset = [] {
+        const MachineClock clock = loadMachineClock(*g.db, g.config->device_id);
+        return watch_night::WallOffset([clock](long long utc) { return machineOffset(clock, utc); });
+    };
+    drogon::app().registerHandler(
+        "/api/watch/night/{1}",
+        [watchOffset](const drogon::HttpRequestPtr&, Callback&& cb, const std::string& date) {
+            if (!g.config || !g.db) return cb(error(503, "not configured"));
+            if (date.size() != 10 || date[4] != '-' || date[7] != '-')
+                return cb(error(400, "the night is YYYY-MM-DD"));
+            cb(json(watch_view::nightView(*g.db, date, watchOffset())));
+        },
+        {drogon::Get});
+    drogon::app().registerHandler(
+        "/api/watch/latest",
+        [watchOffset](const drogon::HttpRequestPtr&, Callback&& cb) {
+            if (!g.config || !g.db) return cb(error(503, "not configured"));
+            Json::Value v(Json::objectValue);
+            v["night"] = watch_view::latestView(*g.db, watchOffset());
+            cb(json(v));
+        },
+        {drogon::Get});
+    drogon::app().registerHandler(
+        "/api/watch/trend",
+        [watchOffset](const drogon::HttpRequestPtr& req, Callback&& cb) {
+            if (!g.config || !g.db) return cb(error(503, "not configured"));
+            int days = 30;
+            try {
+                if (!req->getParameter("days").empty()) days = std::stoi(req->getParameter("days"));
+            } catch (...) {
+                return cb(error(400, "days is a number"));
+            }
+            cb(json(watch_view::trendView(*g.db, days, watchOffset())));
+        },
+        {drogon::Get});
+
+    // Remove: the token goes, so the route is not there any more; with
+    // ?data=1 what the watch brought goes too.
+    drogon::app().registerHandler(
+        "/api/health/apple",
+        [](const drogon::HttpRequestPtr& req, Callback&& cb) {
+            if (!g.config || !g.db) return cb(error(503, "not configured"));
+            {
+                std::lock_guard<std::mutex> lk(g_health_mu);
+                g.config->apple_health.token.clear();
+                if (!g.config_path.empty()) g.config->save(g.config_path);
+                g_health_last = Json::Value(Json::nullValue);
+            }
+            Json::Value v(Json::objectValue);
+            v["ok"] = true;
+            if (req->getParameter("data") == "1") v["data_removed"] = watch_store::removeAll(*g.db);
             cb(json(v));
         },
         {drogon::Delete});

@@ -1279,7 +1279,13 @@ Json::Value QueryService::getSessionOximetry(const std::string& date, int interv
             motion_available = recordsMovement(src.isString() ? src.asString() : "", level);
         }
         timestamps.append(r.get("ts", Json::nullValue));
-        spo2.append(r.get("spo2", Json::nullValue));
+        // SDD-098: a watch sample kept for its pulse has no SpO2 (0), which
+        // is a gap in the line, never a 0 % reading.
+        {
+            const Json::Value& s = r["spo2"];
+            const int pct = s.isNumeric() ? s.asInt() : s.isString() ? std::atoi(s.asCString()) : 0;
+            spo2.append(pct > 0 && pct < 255 ? r["spo2"] : Json::Value(Json::nullValue));
+        }
         // Validity is per field (decided 2026-11-19, SDD-078): a sample kept
         // for its SpO2 may have no pulse (0, or the ring's 0xFF), which is a
         // gap in the line, never a 0 bpm reading.

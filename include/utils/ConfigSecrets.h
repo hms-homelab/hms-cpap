@@ -29,6 +29,7 @@ inline std::vector<std::string> configuredSecrets(const AppConfig& c) {
     add(c.garmin.password);
     add(c.garmin.access_token);
     add(c.garmin.refresh_token);
+    add(c.apple_health.token);
     return out;
 }
 

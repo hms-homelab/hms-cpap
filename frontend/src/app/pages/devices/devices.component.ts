@@ -28,6 +28,7 @@ import {
 import { sourceImage } from '../../utils/source-image';
 import { BridgeSourceComponent } from '../../components/bridge-source/bridge-source.component';
 import { HaOwnerNoticeComponent } from '../../components/ha-owner/ha-owner-notice.component';
+import { AppleWatchCardComponent } from '../../components/watch/apple-watch-card.component';
 import { bridgeInUse } from '../../components/bridge-source/bridge-source-model';
 
 /** A line under a card: what the last action did. */
@@ -53,7 +54,7 @@ interface UpdateWarning {
   selector: 'app-devices',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, OtaProgressComponent, BridgeSourceComponent,
-            HaOwnerNoticeComponent],
+            HaOwnerNoticeComponent, AppleWatchCardComponent],
   templateUrl: './devices.component.html',
   styleUrls: ['./devices.component.css', './devices-clock.css', './devices-actions.css'],
 })

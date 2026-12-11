@@ -13,7 +13,10 @@ import { SessionDetail, SessionEvent, SignalData, VitalsData, OximetryData, Brea
 import { formatTimestamps, eventAnnotations, eventLegend, isDesaturation, breathAnnotations, makeDataset, makeFillBand, EVENT_COLORS } from '../../utils/chart-helpers';
 import { detectDesaturations, desatAnnotations, odiPerHour, inferSampleSec } from '../../utils/signal-analysis';
 import { formatIndex, shiftedClock } from '../../utils/format';
-import { oximetryDevices, originsOf } from '../../utils/oximetry-label';
+import { isWatchOnly, oximetryDevices, originsOf } from '../../utils/oximetry-label';
+import { WatchNight } from '../../utils/watch-night';
+import { SleepStagesStripComponent } from '../../components/watch/sleep-stages-strip.component';
+import { WatchReadingsComponent } from '../../components/watch/watch-readings.component';
 import { isGradable, indexLabelKey, isSummaryOnlyNight } from '../../utils/index-kind';
 import { GaugeComponent, GaugeZone, TONE, lowerIsBetter } from '../../components/gauges/gauge.component';
 import { NightEventCount, NightEventsCardComponent, nightEventCounts } from '../../components/night/night-events-card.component';
@@ -100,7 +103,8 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
 @Component({
   selector: 'app-session-detail',
   standalone: true,
-  imports: [CommonModule, MetricCardComponent, FormsModule, TranslatePipe, GaugeComponent, NightEventsCardComponent],
+  imports: [CommonModule, MetricCardComponent, FormsModule, TranslatePipe, GaugeComponent, NightEventsCardComponent,
+            SleepStagesStripComponent, WatchReadingsComponent],
   template: `
     <div class="detail-page" *ngIf="session">
       <div class="top-bar">
@@ -173,13 +177,15 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
           icon="fa-solid fa-lungs" iconColor="#60a5fa" />
         <app-metric-card *ngIf="summaryOnly" label="Duration" [value]="isLive ? liveDuration : fmtDuration(session.duration_hours)" unit=""
           icon="fa-solid fa-clock-rotate-left" iconColor="#60a5fa" />
-        <app-metric-card *ngIf="hasSpo2"
+        <!-- SDD-098: a watch's spot readings are shown in their own muted
+             block below, never as the night's oximetry cards. -->
+        <app-metric-card *ngIf="hasSpo2 && !watchOnlyOximetry"
           label="SpO2" [value]="displaySpo2.toFixed(1)" unit="%"
           icon="fa-solid fa-droplet" [iconColor]="spo2Color"
           [sub]="nightOdi !== null ? 'ODI ' + nightOdi.toFixed(1) + '/h' : ''"
           [subColor]="odiColorFor(nightOdi)"
           [subTitle]="'sessionDetail.odiTitle' | translate: { pct: desatPct }" />
-        <app-metric-card *ngIf="hasHr"
+        <app-metric-card *ngIf="hasHr && !watchOnlyOximetry"
           label="Heart Rate" [value]="'' + displayHr" unit="bpm"
           icon="fa-solid fa-heart-pulse" iconColor="#f06292" />
       </div>
@@ -300,6 +306,12 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
           </div>
         </div>
       </div>
+
+      <!-- SDD-098: what the watch recorded that night, beside the machine's
+           own charts: its readings (when the night has no oximeter recording)
+           and its sleep stages. Each shows nothing when the watch has none. -->
+      <app-watch-readings [readings]="watch?.readings ?? null" />
+      <app-sleep-stages-strip [stages]="watch?.stages ?? null" />
 
       <!-- Event Distribution.
            SDD-024: a doughnut of four zeros draws no ring at all, leaving a
@@ -672,6 +684,16 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
   }
 
   get hasSpo2(): boolean { return this.displaySpo2 > 0; }
+
+  /** SDD-098: the watch's night (GET /api/watch/night/{date}); null while none. */
+  watch: WatchNight | null = null;
+
+  /**
+   * SDD-098: the night's only oximetry is a watch's spot readings. No ODI is
+   * worked out of them, no desaturation is drawn on them, and they are not
+   * the night's SpO2 and heart rate cards.
+   */
+  get watchOnlyOximetry(): boolean { return isWatchOnly(originsOf(this.oximetryData)); }
   get hasHr(): boolean { return this.displayHr > 0; }
   /** A Philips DreamStation card: flow only until a session ends. */
   get isPhilips(): boolean {
@@ -692,6 +714,11 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
     this.isLive = false;
     this.oximetryOnly = false;
     this.summaryOnly = false;
+
+    // SDD-098: the watch's night, beside the rest. An install with no watch
+    // answers with nothing to show.
+    this.watch = null;
+    this.api.getWatchNight(this.date).subscribe({ next: w => this.watch = w, error: () => {} });
 
     forkJoin({
       detail: this.api.getSessionDetail(this.date).pipe(catchError(() => of([]))),
@@ -1024,6 +1051,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
     }
     const spo2 = (this.oximetryData?.spo2 || []) as (number | null)[];
     if (!spo2.length) return;
+    if (this.watchOnlyOximetry) return;   // SDD-098: spot readings have no ODI
     const sampleSec = inferSampleSec(this.oximetryData?.timestamps || [], 4);
     const spans = detectDesaturations(spo2, { sampleSec, dropPct: this.desatPct });
     this.nightDesats = spans.length;
@@ -1111,8 +1139,12 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
 
     // Build datasets
     const sigTitle = this.t.instant(sig.titleKey);
+    // SDD-098: a watch's readings are a handful of points a night with nothing
+    // between them: each is drawn as a dot, joined across the gaps.
+    const spot = sig.source === 'oximetry' && this.watchOnlyOximetry;
     const datasets: ChartDataset<'line'>[] = [makeDataset(sigTitle, mainData, sig.color,
-      { fill: sig.fill, spanGaps: !!sig.pressurePlan?.spanGaps })];
+      { fill: sig.fill, spanGaps: spot || !!sig.pressurePlan?.spanGaps,
+        ...(spot ? { pointRadius: 3, tension: 0 } : {}) })];
 
     // Issue #56: the pressure chart's other lines (the mask's, dashed), each
     // with its own legend label. The first line is the main dataset above.
@@ -1154,7 +1186,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
     this.detailOdi = null;
     if (sig.desat && sig.source === 'vitals') {
       this.detailOdi = this.nightOdi;
-    } else if (sig.desat) {
+    } else if (sig.desat && !this.watchOnlyOximetry) {   // SDD-098: not on a watch's spot readings
       const fullData = this.getData(sig.key);
       const sampleSec = inferSampleSec(this.getTimestamps(), 4);
       const opts = { sampleSec, dropPct: this.desatPct };
@@ -1295,10 +1327,11 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
             borderColor: sig.color,
             backgroundColor: sig.color + '22',
             borderWidth: 1,
-            pointRadius: 0,
+            // SDD-098: a watch's spot readings, as dots joined across the gaps.
+            pointRadius: sig.source === 'oximetry' && this.watchOnlyOximetry ? 1.5 : 0,
             tension: 0.3,
             fill: true,
-            spanGaps: !!sig.pressurePlan?.spanGaps,
+            spanGaps: (sig.source === 'oximetry' && this.watchOnlyOximetry) || !!sig.pressurePlan?.spanGaps,
           }],
         },
         options: {

@@ -874,5 +874,9 @@
         <div class="hint">{{ 'devices.oscarHelper.forgetHint' | translate:{ name: h.name } }}</div>
       </div>
     </article>
+
+    <!-- SDD-098: an Apple Watch's night, pushed from the iPhone. Its own
+         card, set up or not, since nothing is fetched and so nothing is found. -->
+    <app-apple-watch-card *ngIf="!loading"></app-apple-watch-card>
   </div>
 </div>

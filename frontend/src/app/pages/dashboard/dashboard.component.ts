@@ -6,7 +6,10 @@ import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { CpapApiService } from '../../services/cpap-api.service';
 import { formatIndex, formatNightDate, nightAgeInDays } from '../../utils/format';
-import { oximetryDevices, originsOf } from '../../utils/oximetry-label';
+import { isWatchOnly, oximetryDevices, originsOf } from '../../utils/oximetry-label';
+import { WatchNight } from '../../utils/watch-night';
+import { WatchLastNightComponent } from '../../components/watch/watch-last-night.component';
+import { WatchTrendsComponent } from '../../components/watch/watch-trends.component';
 import { LanguageService } from '../../services/language.service';
 import { KeyMetricsComponent, KeyMetricsData } from '../../components/dashboard/key-metrics.component';
 import { OximetryRowComponent, OximetryRowData } from '../../components/dashboard/oximetry-row.component';
@@ -47,6 +50,7 @@ const MODE_LABELS: Record<string, string> = {
             TherapyInsightsComponent, StrMetricsComponent, EventsBreakdownComponent, ApneaTimeGaugeComponent,
             PressureSectionComponent, RespiratoryMetricsComponent, RealtimeStatusComponent,
             As11LiveComponent, PrismaLiveComponent, MlIntelligenceComponent, MyAirCompareComponent, UpdateBannerComponent, TranslatePipe,
+            WatchLastNightComponent, WatchTrendsComponent,
             RouterLink, GaugeComponent],
   template: `
     <div class="dashboard">
@@ -135,6 +139,9 @@ const MODE_LABELS: Record<string, string> = {
       <app-key-metrics [data]="keyMetrics" *ngIf="keyMetrics" />
       <app-apnea-time-gauge [byType]="apneaByType" [hours]="keyMetrics?.usageHours" [stored]="apneaStored"
                             *ngIf="apneaByType.length || apneaStored" />
+
+      <!-- SDD-098: last night from the watch, when it has one. -->
+      <app-watch-last-night [night]="watchNight" />
 
       <!-- 2. O2 Ring Oximetry -->
       <app-oximetry-row [data]="oximetryData" *ngIf="hasCardData(oximetryData)" />
@@ -238,6 +245,9 @@ const MODE_LABELS: Record<string, string> = {
           <canvas #eprChart></canvas>
         </div>
       </div>
+
+      <!-- SDD-098: the watch's nights, night by night. -->
+      <app-watch-trends [nights]="watchTrend" />
     </div>
   `,
   styles: [`
@@ -354,6 +364,9 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   // Section data
   keyMetrics: KeyMetricsData | null = null;
   oximetryData: OximetryRowData | null = null;
+  // SDD-098: the watch's newest night and its nights for the trend charts.
+  watchNight: WatchNight | null = null;
+  watchTrend: WatchNight[] = [];
   aiSummaryText = '';
   insights: any[] = [];
   strMetrics: StrMetricsData | null = null;
@@ -453,6 +466,11 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnInit() {
+    // SDD-098: the watch's row and trend. An install with no watch gets a
+    // null night and no nights, and shows neither.
+    this.api.getWatchLatest().subscribe({ next: r => this.watchNight = r?.night ?? null, error: () => {} });
+    this.api.getWatchTrend(30).subscribe({ next: r => this.watchTrend = r?.nights ?? [], error: () => {} });
+
     // SDD-020: only ask for the myAir comparison if this install has myAir at
     // all. Someone with no ResMed account never sees the panel and never makes
     // the request.
@@ -699,7 +717,10 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
                   ? validHr.reduce((a, b) => a + b, 0) / validHr.length : 0;
                 // SDD-078 D3: say where it came from.
                 const origins = originsOf(oxi);
-                this.oximetryData = {
+                // SDD-098: a watch's spot readings are not an oximeter
+                // recording: no ODI is worked out of them, and they show in
+                // the watch's own row, not here.
+                this.oximetryData = isWatchOnly(origins) ? null : {
                   spo2: avg, heartRate: Math.round(avgHr), odi,
                   active: false,
                   device: oximetryDevices(origins, this.t.instant('sessionDetail.oximetryUpload')),

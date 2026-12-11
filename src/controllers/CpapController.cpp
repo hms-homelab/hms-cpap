@@ -2036,13 +2036,20 @@ void CpapController::sessionSleepStages(
 
         // Query sleep stage epochs joined with sessions for this date.
         // The cpap_sleep_stages table uses session_id FK to cpap_sessions.
-        std::string sql =
-            "SELECT ss.epoch_start_ts, ss.epoch_duration_sec, ss.stage, "
-            "ss.confidence, ss.provisional, ss.model_version "
-            "FROM cpap_sleep_stages ss "
-            "JOIN cpap_sessions s ON ss.session_id = s.id "
-            "WHERE s.session_start::date = '" + date + "' "
-            "ORDER BY ss.epoch_start_ts";
+        // SDD-098 5.3: the day of session_start in each engine's own words
+        // (this was "::date", which only PostgreSQL takes), and the date as a
+        // parameter.
+        const auto sleepStagesSql = [](DbType dt) {
+            const std::string day = dt == DbType::POSTGRESQL ? "s.session_start::date"
+                                  : dt == DbType::MYSQL      ? "DATE(s.session_start)"
+                                                             : "date(s.session_start)";
+            return "SELECT ss.epoch_start_ts, ss.epoch_duration_sec, ss.stage, "
+                   "ss.confidence, ss.provisional, ss.model_version "
+                   "FROM cpap_sleep_stages ss "
+                   "JOIN cpap_sessions s ON ss.session_id = s.id "
+                   "WHERE " + day + " = " + sql::castDate(1, dt) + " "
+                   "ORDER BY ss.epoch_start_ts";
+        };
 
         // Use the raw DB connection via QueryService's db handle
         // Fall back to qs_ method if available, otherwise use static db_
@@ -2052,7 +2059,7 @@ void CpapController::sessionSleepStages(
             return;
         }
 
-        auto rows = db->executeQuery(sql);
+        auto rows = db->executeQuery(sleepStagesSql(db->dbType()), {date});
 
         // Build epochs array
         Json::Value epochs(Json::arrayValue);

@@ -30,6 +30,7 @@ o2ring-http       | O2RingHttp.*:O2RingFileWatch.*:O2RingCsvParser*:O2RingCsvWri
 o2ring-ble        | O2RingBleLink.*:O2RingBleMatch.*:O2RingSHandshake.* | A Wellue O2Ring over Bluetooth
 oximetry-import   | OximetryImport*:IsOximetryFile.*:*OximetryBackendTest.*:OximetryOrigin*:OximetryRetain.*:OximetryFigures.*:OximetryParseAggregation.* | An oximetry file imported
 garmin            | Garmin* | Garmin Connect
+apple-health      | AppleHealth*:WatchNight*:*WatchStore* | An Apple Watch's night, pushed from the iPhone
 myair             | MyAir* | ResMed myAir
 backfill          | BackfillServiceTest.*:BeginDeviceIdBackfill.* | A backfill of older nights
 reparse           | KbRepairStore.*:BurstOrchestrationTest.Issue164*:CardMirror.Reimporting* | A night read again: a repair or a re-import

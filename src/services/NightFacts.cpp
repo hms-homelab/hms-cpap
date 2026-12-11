@@ -244,13 +244,19 @@ std::string renderNight(const NightFacts& n) {
 
     if (n.oximetry) {
         const auto& o = *n.oximetry;
-        oss << "\nO2 Ring Oximetry (overnight):\n";
+        // SDD-098: a watch reads SpO2 a handful of times a night. It is said
+        // as that, and nothing is worked out of it.
+        oss << (o.spot_readings
+                    ? "\nApple Watch spot readings (not an overnight oximeter recording):\n"
+                    : "\nO2 Ring Oximetry (overnight):\n");
         oss << "  Avg SpO2: " << o.avg_spo2 << "%\n";
         oss << "  Min SpO2: " << o.min_spo2 << "%\n";
-        oss << "  SpO2 baseline (P95): " << o.spo2_baseline << "%\n";
-        oss << "  ODI (3%): " << o.odi_3pct << " events/hour\n";
-        oss << "  Time below 90%: " << o.time_below_90 << "%\n";
-        oss << "  Time below 88%: " << o.time_below_88 << "%\n";
+        if (!o.spot_readings) {
+            oss << "  SpO2 baseline (P95): " << o.spo2_baseline << "%\n";
+            oss << "  ODI (3%): " << o.odi_3pct << " events/hour\n";
+            oss << "  Time below 90%: " << o.time_below_90 << "%\n";
+            oss << "  Time below 88%: " << o.time_below_88 << "%\n";
+        }
         oss << "  Avg HR: " << o.avg_hr << " bpm\n";
         oss << "  HR range: " << o.min_hr << "-" << o.max_hr << " bpm\n";
     }
@@ -431,6 +437,12 @@ nlohmann::json toJson(const NightFacts& n) {
                          {"avg_hr_bpm", round2(o.avg_hr)},
                          {"min_hr_bpm", o.min_hr},
                          {"max_hr_bpm", o.max_hr}};
+        if (o.spot_readings) {   // SDD-098: figures a watch does not have
+            for (const char* k : {"spo2_baseline_p95_pct", "odi_3pct_per_hour", "time_below_90_pct",
+                                  "time_below_88_pct"})
+                j["oximetry"].erase(k);
+            j["oximetry"]["kind"] = "apple_watch_spot_readings";
+        }
     }
     if (n.str) {
         const auto& s = *n.str;
@@ -468,6 +480,7 @@ std::optional<NightOximetryFacts> oximetryForNight(IDatabase& db, const std::str
     o.avg_hr = oxi.avg_hr;
     o.min_hr = oxi.min_hr;
     o.max_hr = oxi.max_hr;
+    o.spot_readings = oxi.spot_readings;
     return o;
 }
 

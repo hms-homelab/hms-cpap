@@ -13,6 +13,15 @@
 //   DELETE /api/devices/{kind}/{id}        forget an away Mule & Miner or Sleep Bridge
 //   POST   /api/garmin/fetch               "Fetch from Garmin now" (an event, D2)
 //   POST   /api/garmin/mfa                 {"code"}: the code Garmin asked for
+//   POST   /api/health/apple               SDD-098: an Apple Watch's night pushed from the
+//                                          iPhone; "Authorization: Bearer <token>"
+//   DELETE /api/health/apple               the token removed; ?data=1 what it brought too
+//   GET    /api/health/apple/setup         the Apple Watch card: set up or not, counts
+//   GET    /api/health/apple/token         the token, for the card's "show"
+//   POST   /api/health/apple/token         a new token; the old one stops working
+//   GET    /api/watch/night/{date}         the watch's night as shown: stages and readings
+//   GET    /api/watch/latest               the same for the newest night it has
+//   GET    /api/watch/trend?days=          its figures per night, oldest first
 //   POST   /api/airsense11/ble/pull        the machine's summary pulled now
 //   DELETE /api/airsense11/ble/pairing     the saved AirSense 11 pairing removed
 //   GET    /api/oscar                      SDD-080: the three Settings fields, the

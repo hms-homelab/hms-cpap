@@ -68,6 +68,7 @@ set(TEST_SOURCES
     database/test_OximetryBackends.cpp
     # SDD-078 D3: oximetry knows its source, on every engine.
     database/test_OximetryOriginBackends.cpp
+    database/test_WatchStoreBackends.cpp
     database/test_LiveOximetryBackends.cpp
     database/test_RemoveNightBackends.cpp
     # A re-imported night is one transaction; a night saves in batches.
@@ -267,6 +268,10 @@ set(TEST_SOURCES
     clients/test_GarminConnectClient.cpp
     services/test_GarminSleep.cpp
     services/test_GarminService.cpp
+    # SDD-098: an Apple Watch's night through Health Auto Export.
+    services/test_AppleHealthReader.cpp
+    services/test_AppleHealthIntake.cpp
+    services/test_WatchNight.cpp
     services/test_MyAirService.cpp
     services/test_SleepHqExportService.cpp
     services/test_CpapDashSyncService.cpp
