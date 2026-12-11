@@ -30,7 +30,7 @@ Automatically extracts sleep therapy data from ResMed and Lowenstein Prisma CPAP
 
 ## Screenshots
 
-**Dashboard** -- Key metrics, AI session summary, therapy insights, STR daily indices, sleep events, pressure gauges, respiratory metrics, ML intelligence, and 30-day trend charts.
+**Dashboard** -- Laid out like the CpapDash app: the CpapDash Index ring (7-night average, last night beside it), AHI, usage and mask leak gauges with the night's event indices, AI session summary, therapy insights, STR daily indices, sleep events as one dot per event, pressure gauges, respiratory metrics, and 30-day trend charts with tooltips.
 
 ![Dashboard](screenshots/dashboard.png)
 
@@ -42,7 +42,7 @@ Automatically extracts sleep therapy data from ResMed and Lowenstein Prisma CPAP
 
 ![Events](screenshots/events.png)
 
-**Session Detail** -- Per-session metrics with O2Ring SpO2/HR overlay, 13 zoomable signal charts, event markers, and doughnut event distribution.
+**Session Detail** -- AHI, duration and events gauges (events split by type, with the night's time in apnea), O2Ring SpO2/HR overlay, 13 zoomable signal charts, event markers, and doughnut event distribution.
 
 ![Session Detail](screenshots/session-detail.png)
 
@@ -87,7 +87,9 @@ and its nights arrive once the bridge has written `therapy.pdat` whole; a
 
 ## Features
 
-- **HA-Style Web Dashboard** - 10 section components with pressure gauges, AI summary, therapy insights, ML predictions
+- **App-Style Web Dashboard** - Laid out like the CpapDash app: index ring, AHI / usage / leak gauges, per-type event arcs with their share, an interactive events chart (point at or tap a dot for its type, time and length), time in apnea, pressure gauges, AI summary, therapy insights, ML predictions, and trend charts with tooltips
+- **Apple Watch** - Sleep stages, blood oxygen, heart rate and breathing rate beside the CPAP night, pushed from the iPhone by Health Auto Export and set up from the Devices page. Off until set up; what the watch sends stays in the install
+- **Bluetooth Nights End on the Machine's Word** - A stream that drops and comes back leaves the night in progress; the machine's own summary after therapy finishes it, with no timer. A night cut short is pulled again from the machine's stored pages, and the Sessions page offers "Recover from the machine" for it
 - **Home Assistant Add-on** - Install CpapDash from the Apps store and run it through Ingress: no port to open, no second password, and the MQTT broker's credentials are discovered rather than typed. Add `https://github.com/hms-homelab/hms-cpap-ha-addon` under Settings -> Apps -> Repositories
 - **CpapDash Index** - One number per night from usage, AHI and leak, with a 7-night average on the dashboard. Defined once in the shared parser so this project, the app and the cloud cannot drift apart, and computed on read so it is never a stale stored value
 - **ResMed myAir Comparison** - Optional and read only. Pulls ResMed's own nightly summaries and shows their score, and the four sub-scores behind it, next to CpapDash's, per night and per component. Your myAir password is used once and erased; a revocable token replaces it. Useful for exactly one thing: spotting a night where the two disagree about something they should have read the same

@@ -62,8 +62,8 @@ yet shown on a real machine. What each machine gives you, and why:
 
 ## Features
 
-- **Dashboard** with the key numbers per night, 30-day trends, pressure gauges, and a per-night CpapDash Index (usage + AHI + leak in one number)
-- **Session detail** with 13 zoomable signal charts, event markers, and live view while you sleep (ResMed, Luna, and a DreamStation card whose files are not encrypted); a minute the machine did not measure is left empty, never drawn as 0
+- **Dashboard** laid out like the CpapDash app: the CpapDash Index as a ring (the 7-night average, last night beside it), AHI, usage and mask leak as gauges, the night's OAI, CAI, HI and RERA with their share of all events, a dot per event you can point at or tap to see its type, time and length, time in apnea, 30-day trends with tooltips, and the AI summary
+- **Session detail** with AHI, duration and events gauges (the events split by type, with the night's time in apnea), 13 zoomable signal charts, event markers, and live view while you sleep (ResMed, Luna, and a DreamStation card whose files are not encrypted); a minute the machine did not measure is left empty, never drawn as 0
 - **Luna flow and pressure charts**, per minute, growing live while the night is written through a Sleep Bridge Lite
 - **DreamStation live flow** from a card whose files are not encrypted: flow, breathing rate and I:E while the session is open, the pressure chart saying "Pressure arrives when the session ends", and the delivered pressure after mask-off
 - **Events explorer**: every respiratory event across all nights, filterable by date, type, and duration
@@ -71,10 +71,12 @@ yet shown on a real machine. What each machine gives you, and why:
 - **Pulse oximetry**: Wellue O2Ring SpO2/HR overlay with ODI, imported by CSV upload
 - **Sleep Bridge Lite receiver**: a bridge on the SD card's wires sends every write to hms-cpap as the machine makes it, and the card's files are rebuilt here, live
 - **AirSense 11 over Bluetooth** (off by default): this computer pairs with the machine itself and reads its daily summary and its live night, no card involved, on macOS, Windows and Linux; a Mule & Miner in the same mode can send the night here instead
+- **Bluetooth nights that end when the machine says so**: a stream that drops and comes back leaves the night in progress; it is finished by the machine's own summary after therapy ends, never by a timer. A night cut short is pulled again from the machine's stored pages, and its menu on the Sessions page offers "Recover from the machine"
+- **Apple Watch** (off by default): sleep stages, blood oxygen, heart rate and breathing rate beside the CPAP night, sent from the iPhone by Health Auto Export; set up from the Devices page. The watch's blood oxygen is shown as spot readings, never turned into an ODI
 - **Philips DreamStation 2 over Bluetooth** (off by default): read after the night from this computer's Bluetooth or through a Mule & Miner, once a day at your time or when you ask
 - **Manual upload page**: drag in a CPAP `.zip` or O2Ring `.csv` from any browser, no shared network needed
 - **Home Assistant**: 47+ sensors via MQTT auto-discovery, or through the [CpapDash integration](https://github.com/hms-homelab/cpapdash-homeassistant) (no MQTT broker needed); install it as an add-on and run it inside HA
-- **Equipment & supply reminders**: track mask, filters, tubing per profile; days-left sensors and due/overdue events for automations
+- **Equipment & supply reminders**: track mask, filters, tubing per profile, each with its picture or icon; days-left sensors and due/overdue events for automations
 - **SleepHQ export** (off by default): forward each finished night to SleepHQ
 - **ResMed myAir comparison** (off by default, read-only): put ResMed's own nightly score next to CpapDash's
 - **LLM night summaries** (off by default): plain-language write-ups via Ollama or any OpenAI-compatible endpoint
