@@ -3,6 +3,7 @@
 
 #include "services/MLTrainingService.h"
 #include "database/IDatabase.h"
+#include "database/SqlDialect.h"
 #include "ml/FeatureEngine.h"
 #include "ml/RandomForest.h"
 #include "ml/StandardScaler.h"
@@ -250,6 +251,32 @@ static MLTrainingService::Config baseConfig(const std::string& model_dir) {
     cfg.max_training_days = 0;
     cfg.device_id = "cpap_test";
     return cfg;
+}
+
+// ===========================================================================
+// Issue #215: when the schedule asks for a run
+// ===========================================================================
+
+TEST(MLTrainingDue, TooFewDaysWaitsForMoreAndNotForTheClock) {
+    using namespace std::chrono;
+    const auto week = hours(168);
+    // The last run saw 27 of 30 days: no run, however long ago it was...
+    EXPECT_FALSE(MLTrainingService::trainingDue(27, 27, 30, true, false, minutes(1), week));
+    EXPECT_FALSE(MLTrainingService::trainingDue(27, 29, 30, true, false, hours(10000), week));
+    // ...until there are enough, then at once.
+    EXPECT_TRUE(MLTrainingService::trainingDue(27, 30, 30, true, false, minutes(1), week));
+}
+
+TEST(MLTrainingDue, AFailedRunWaitsForTheScheduleLikeASuccessfulOne) {
+    using namespace std::chrono;
+    const auto week = hours(168);
+    EXPECT_TRUE(MLTrainingService::trainingDue(-1, 0, 30, false, false, hours(0), week))
+        << "never tried and no models: run";
+    EXPECT_FALSE(MLTrainingService::trainingDue(-1, 0, 30, true, false, minutes(1), week))
+        << "tried a minute ago and failed: not again every minute";
+    EXPECT_TRUE(MLTrainingService::trainingDue(-1, 0, 30, true, false, hours(169), week));
+    EXPECT_FALSE(MLTrainingService::trainingDue(-1, 0, 30, false, true, hours(1), week))
+        << "models on disk and never tried in this run: the schedule decides";
 }
 
 // ===========================================================================
@@ -653,7 +680,9 @@ TEST(MLTrainingServiceExtTest, MaxTrainingDaysAddsDateWindowToSql) {
     svc.start();   // load + predictLatest() -> loadTrainingData() issues the query
     svc.stop();
 
-    EXPECT_NE(db->last_sql_.find("INTERVAL '45 days'"), std::string::npos)
+    // The window in the engine's own words (the fake is PostgreSQL): it was
+    // "INTERVAL '45 days'", which SQLite and MySQL refuse.
+    EXPECT_NE(db->last_sql_.find("record_date >= " + sql::currentDateMinus(45, db->dbType())), std::string::npos)
         << "SQL was: " << db->last_sql_;
     EXPECT_NE(db->last_sql_.find("cpap_daily_summary"), std::string::npos);
     EXPECT_NE(db->last_sql_.find("ORDER BY record_date"), std::string::npos);

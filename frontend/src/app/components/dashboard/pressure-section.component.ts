@@ -2,6 +2,7 @@ import { Component, Input, ViewChild, ElementRef, AfterViewInit, OnChanges } fro
 import { CommonModule } from '@angular/common';
 import { TranslatePipe } from '@ngx-translate/core';
 import Chart from 'chart.js/auto';
+import '../../utils/chart-defaults';   // the app's chart hover and tooltips
 import { PressureSource } from './pressure-source';
 
 export interface PressureSectionData {

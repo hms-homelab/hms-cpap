@@ -26,6 +26,7 @@
       "live": "EN DIRECT",
       "partial": "Partielle",
       "partialTitle": "Le transfert s'est terminé sans l'enregistrement récapitulatif de cette nuit. Affichée pour information, mais exclue des moyennes d'observance et de tendance.",
+      "partialBleTitle": "Non terminée : l'appareil n'a pas encore confirmé la fin de cette nuit, ou une partie n'a pas pu être lue depuis l'appareil en Bluetooth.",
       "done": "Terminée"
     },
     "actions": {
@@ -37,6 +38,9 @@
       "generating": "Génération...",
       "uploadSleepHq": "Envoyer vers SleepHQ",
       "removeNight": "Supprimer la nuit",
+      "recover": "Récupérer depuis l'appareil",
+      "recoverTitle": "Relire cette nuit depuis l'appareil en Bluetooth : maintenant s'il répond, sinon la prochaine fois qu'il répondra.",
+      "recoverAsked": "Demandé : récupérée quand l'appareil répondra",
       "removeConfirm": "Supprimer la nuit du {{date}} de la base de données ? Ses sessions, son résumé quotidien et les données de la bague O2 sont effacés, et la nuit n'est plus importée. Restaurez-la depuis Nuits supprimées, sous la liste, ou en important une carte qui la contient."
     },
     "loadMore": "Charger plus",

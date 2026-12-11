@@ -370,7 +370,8 @@ TEST(StrLayouts, EveryBuiltInLayoutIsAWholeAnonymousStrHeader) {
         EXPECT_NE(std::find(h.labels.begin(), h.labels.end(), "Crc16"), h.labels.end());
         codes.push_back(all[i].product_code);
     }
-    for (int code : {39420, 39485, 39488, 39494, 39517, 39520, 39523, 39532})
+    // 39478: AirCurve 11 ASV (issue #217).
+    for (int code : {39420, 39478, 39485, 39488, 39494, 39517, 39520, 39523, 39532})
         EXPECT_NE(std::find(codes.begin(), codes.end(), code), codes.end()) << code;
     // An owner's own file wins over the built-in one; a code nobody has is empty.
     EXPECT_EQ(strLayoutFor(39420, "/nonexistent/dir").size(), all[0].size);

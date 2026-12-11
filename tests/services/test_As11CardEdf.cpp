@@ -286,6 +286,62 @@ TEST(As11CardEdf, AGapIsZeroAndAChannelWithNoSamplesIsLeftOut) {
     EXPECT_EQ(sigs[0].samples[3], 0);
 }
 
+// Issue #213: a slot no channel filled became a record of physiological zeros.
+StreamedPLD withEmptySlots(size_t n, std::initializer_list<size_t> empty) {
+    auto p = pld(n);
+    for (size_t r : empty)
+        for (auto* v : {&p.mask_press_cmh2o, &p.press_cmh2o, &p.epr_press_cmh2o, &p.leak_lps, &p.resp_rate,
+                        &p.tidal_volume_l, &p.minute_vent_lpm, &p.snore, &p.flow_limitation})
+            (*v)[r] = NAN;
+    return p;
+}
+
+TEST(As11CardEdf, TrailingSlotsWithNoValueAreNotWritten) {
+    const auto file = writeCardPLD(withEmptySlots(10, {8, 9}));
+    EXPECT_EQ(std::atoi(field(file, 236, 8).c_str()), 8) << "two empty slots at the end are not records";
+    expectCardChecksums(file);
+    EDFFile edf;
+    ASSERT_TRUE(edf.open(file.data(), file.size()));
+    std::vector<double> v;
+    ASSERT_EQ(edf.readSignal(edf.findSignal("MaskPress"), v), 8);
+    for (double x : v) EXPECT_NEAR(x, 10.0, 0.05) << "no zero at the end";
+}
+
+TEST(As11CardEdf, APldWithNoValueAtAllIsNoFile) {
+    auto p = pld(6);
+    for (auto* v : {&p.mask_press_cmh2o, &p.press_cmh2o, &p.epr_press_cmh2o, &p.leak_lps, &p.resp_rate,
+                    &p.tidal_volume_l, &p.minute_vent_lpm, &p.snore, &p.flow_limitation})
+        v->assign(6, NAN);
+    EXPECT_TRUE(writeCardPLD(p).empty());
+}
+
+TEST(As11CardEdf, AnEmptySlotInsideIsTheNoDataRecordAndSplitsTheFile) {
+    const auto file = writeCardPLD(withEmptySlots(10, {4}));
+    EXPECT_EQ(std::atoi(field(file, 236, 8).c_str()), 10) << "it keeps its place in time";
+    const int ns = std::atoi(field(file, 252, 4).c_str());
+    const size_t rec = static_cast<size_t>(ns) * 2, at = 256 + 256 * static_cast<size_t>(ns) + 4 * rec;
+    for (size_t w = 0; w < rec; w += 2) {
+        EXPECT_EQ(file[at + w], 0x00);
+        EXPECT_EQ(file[at + w + 1], 0x80);
+    }
+    EDFFile edf;
+    ASSERT_TRUE(edf.open(file.data(), file.size()));
+    const auto runs = edf.dataRuns();
+    ASSERT_EQ(runs.size(), 2u);
+    EXPECT_EQ(runs[0], std::make_pair(0, 4));
+    EXPECT_EQ(runs[1], std::make_pair(5, 5));
+}
+
+TEST(As11CardEdf, ASlotWithSomeChannelsKeepsItsRecord) {
+    auto p = pld(5);
+    p.mask_press_cmh2o[4] = NAN;   // one channel missing, the rest measured
+    const auto file = writeCardPLD(p);
+    EXPECT_EQ(std::atoi(field(file, 236, 8).c_str()), 5);
+    EDFFile edf;
+    ASSERT_TRUE(edf.open(file.data(), file.size()));
+    EXPECT_EQ(edf.dataRuns().size(), 1u);
+}
+
 TEST(As11CardEdf, OximetryIsTheElevenSeriesOwnFileInTheCardsOrderAndScale) {
     StreamedSAD sad;
     sad.start = {2026, 11, 1, 3, 0, 0};

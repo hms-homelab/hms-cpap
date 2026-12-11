@@ -441,6 +441,16 @@ CREATE TABLE IF NOT EXISTS cpap_night_quiet (
     PRIMARY KEY (device_id, date_folder)
 );
 
+-- Issue #214: AirSense 11 Bluetooth nights in progress, until the machine's
+-- Summary says each is over (utils/As11OpenNights.h).
+CREATE TABLE IF NOT EXISTS cpap_as11_open_nights (
+    device_id    VARCHAR(128) NOT NULL,
+    date_folder  VARCHAR(8)   NOT NULL,
+    newest_start BIGINT NOT NULL DEFAULT 0,
+    grew_at      BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (device_id, date_folder)
+);
+
 -- SDD-054: the machine's clock, learned from its card (drift and zone, in
 -- seconds). Created at runtime by utils/MachineClock.h; listed here for reference.
 CREATE TABLE IF NOT EXISTS cpap_machine_clock (

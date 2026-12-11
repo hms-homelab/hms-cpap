@@ -91,6 +91,7 @@ set(TEST_SOURCES
     database/test_SessionKeyReport.cpp
     database/test_DeviceIdMoveBackends.cpp
     database/test_ReportBackends.cpp
+    database/test_As11OpenNightsBackends.cpp
     database/test_KbRepairBackends.cpp
     services/test_BurstCollectorService.cpp
     services/test_LiveHub.cpp
@@ -113,6 +114,7 @@ set(TEST_SOURCES
     utils/test_DeviceIdMigration.cpp
     utils/test_NightQuiet.cpp
     services/test_SessionEndOnMqtt.cpp
+    services/test_As11NightEnd.cpp
     utils/test_TherapyPressure.cpp
     utils/test_MachineClock.cpp
     # SDD-074: each machine is read on its own clock.

@@ -46,7 +46,24 @@ public:
         std::string timestamp;
         std::string error;
         std::vector<ModelMetrics> models;
+        /// Issue #215: not a failure but a wait: fewer therapy days than
+        /// min_days. days_available is how many there were.
+        bool insufficient_data = false;
+        int  days_available = 0;
     };
+
+    /// Issue #215: whether the schedule asks for a training run now. Pure, so
+    /// it is tested without a worker thread.
+    ///   - waiting_days >= 0: the last run lacked data (it saw that many days);
+    ///     run again only once days_now reaches min_days, not every minute.
+    ///   - never attempted and no models on disk: run.
+    ///   - otherwise: run once the schedule's interval has passed since the
+    ///     last attempt, successful or not, so a failure is not retried every
+    ///     minute either.
+    /// A manual "train" is not decided here: it always runs.
+    static bool trainingDue(int waiting_days, int days_now, int min_days, bool ever_attempted,
+                            bool models_loaded, std::chrono::system_clock::duration since_last_attempt,
+                            std::chrono::hours interval);
 
     struct Predictions {
         double predicted_ahi = 0;
@@ -96,10 +113,18 @@ private:
     Predictions last_predictions_;
     mutable std::mutex result_mutex_;
     std::chrono::system_clock::time_point last_train_time_;
+    /// Issue #215: when the last run was tried, whatever came of it.
+    std::chrono::system_clock::time_point last_attempt_time_;
+    /// Issue #215: -1, or the therapy days the last run saw when it lacked data.
+    std::atomic<int> waiting_days_{-1};
 
     void runLoop();
     bool shouldTrainNow() const;
     std::vector<ml::DailyRecord> loadTrainingData();
+    /// The rows loadTrainingData would read, counted (one cheap query).
+    int countTrainingDays() const;
+    /// The WHERE clause loadTrainingData and countTrainingDays share.
+    std::string trainingDaysWhere() const;
     TrainingResult runTrainingPipeline();
     void saveModels();
     bool loadModels();

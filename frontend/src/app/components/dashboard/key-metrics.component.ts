@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { formatIndex } from '../../utils/format';
 import { usageColorFor, usageTargetHoursOf } from '../../pages/dashboard/card-data';
+import { EVENT_COLOR, GaugeComponent, GaugeZone, TONE, lowerIsBetter } from '../gauges/gauge.component';
+import { SubIndex, withShares } from './event-shares';
 
 export interface KeyMetricsData {
   ahi: number;
@@ -18,87 +20,57 @@ export interface KeyMetricsData {
   usageTargetHours?: number;
   /** SDD-085: the night is a prisma's Bluetooth summary: no AHI, no events. */
   summaryOnly?: boolean;
+  /** The night's per-type indices (events/h), for the small arcs; absent on
+   *  a machine that does not type its events. UAI only when it has some. */
+  oai?: number; cai?: number; hi?: number; rin?: number; uai?: number;
 }
+
 
 @Component({
   selector: 'app-key-metrics',
   standalone: true,
-  imports: [CommonModule, TranslatePipe],
+  imports: [CommonModule, TranslatePipe, GaugeComponent],
   template: `
     <div class="section">
       <div class="section-header">
         <div class="section-title">{{ 'dashboard.keyMetrics.title' | translate }}</div>
         <div class="section-subtitle">{{ 'dashboard.keyMetrics.subtitle' | translate }}</div>
       </div>
-      <div class="metrics-row">
-        <div class="mu-card" *ngIf="data">
-          <div class="mu-icon" [style.background]="ahiColor + '22'" [style.color]="ahiColor">
-            <i class="fa-solid fa-heart-pulse"></i>
-          </div>
-          <div class="mu-content">
-            <div class="mu-primary">{{ indexTitleKey | translate }}</div>
-            <div class="mu-secondary" *ngIf="!data.summaryOnly">
-              <span class="mu-value">{{ fmtIndex(data.ahi) }}</span>
-              <span class="mu-assess">{{ ahiLabel }}</span>
-            </div>
-            <div class="mu-secondary" *ngIf="data.summaryOnly">
-              <span class="mu-value">-</span>
-              <span class="mu-assess">{{ 'dashboard.keyMetrics.summaryOnly' | translate }}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="mu-card" *ngIf="data">
-          <div class="mu-icon" [style.background]="usageColor + '22'" [style.color]="usageColor">
-            <i class="fa-solid fa-clock-rotate-left"></i>
-          </div>
-          <div class="mu-content">
-            <div class="mu-primary">{{ 'dashboard.keyMetrics.usage' | translate }}</div>
-            <div class="mu-secondary">
-              <span class="mu-value">{{ fmtDuration(data.usageHours) }}</span>
-              <span class="mu-assess" *ngIf="data.usageHours >= usageTarget">{{ 'dashboard.keyMetrics.targetMet' | translate:{ h: usageTarget } }}</span>
+      <!-- As the CpapDash app's night gauges: AHI on its bands with a tick,
+           usage filling toward the target, leak on its bands with a tick, and
+           the per-type indices as small arcs in their event colours, never
+           graded. Events and the session stay plain figures. -->
+      <div class="km-card" *ngIf="data">
+        <div class="km-row km-main">
+          <app-gauge [value]="data.summaryOnly ? null : data.ahi" [max]="30" [arc]="true" mode="marker"
+                     [zones]="gradable ? ahiZones : []" [color]="gradable ? null : neutral"
+                     [text]="data.summaryOnly ? '-' : fmtIndex(data.ahi)" [unit]="data.summaryOnly ? '' : '/hr'"
+                     [label]="indexTitleKey | translate" />
+          <app-gauge [value]="data.usageHours" [max]="usageTarget" mode="fill" [zones]="usageZones"
+                     [text]="fmtDuration(data.usageHours)" [label]="'dashboard.keyMetrics.usage' | translate" />
+          <!-- SDD-085: a prisma's Bluetooth leak figure has no confirmed unit, so no bands. -->
+          <app-gauge [value]="data.leakP95" [max]="48" [arc]="true" mode="marker"
+                     [zones]="data.summaryOnly ? [] : leakZones" [color]="data.summaryOnly ? neutral : null"
+                     [text]="data.leakP95.toFixed(1)" [unit]="data.summaryOnly ? '' : 'L/min'"
+                     [label]="'dashboard.keyMetrics.maskLeak' | translate" />
+          <div class="km-side">
+            <!-- Total events are in Sleep Events Breakdown, under its rows. -->
+            <div class="km-stat">
+              <div class="km-k">{{ 'dashboard.keyMetrics.session' | translate }}</div>
+              <div class="km-v" [style.color]="data.sessionActive ? '#4ade80' : null">
+                {{ (data.sessionActive ? 'dashboard.keyMetrics.running' : 'dashboard.keyMetrics.completed') | translate }}
+              </div>
             </div>
           </div>
         </div>
-
-        <div class="mu-card" *ngIf="data">
-          <div class="mu-icon" [style.background]="leakColor + '22'" [style.color]="leakColor">
-            <i class="fa-solid fa-wind"></i>
-          </div>
-          <div class="mu-content">
-            <div class="mu-primary">{{ 'dashboard.keyMetrics.maskLeak' | translate }}</div>
-            <div class="mu-secondary">
-              <!-- SDD-085: a prisma's Bluetooth leak figure has no confirmed unit. -->
-              <span class="mu-value">{{ data.leakP95.toFixed(1) }}{{ data.summaryOnly ? '' : ' L/min' }}</span>
-              <span class="mu-assess">{{ leakLabel }}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="mu-card" *ngIf="data && !data.summaryOnly">
-          <div class="mu-icon" [style.background]="eventsColor + '22'" [style.color]="eventsColor">
-            <i class="fa-solid fa-triangle-exclamation"></i>
-          </div>
-          <div class="mu-content">
-            <div class="mu-primary">{{ 'dashboard.keyMetrics.totalEvents' | translate }}</div>
-            <div class="mu-secondary">
-              <span class="mu-value">{{ data.totalEvents }}</span>
-              <!-- "events/hr" is copy, not a unit, so it comes from the
-                   dictionary with the value interpolated. The sibling frontend
-                   keys this identically. -->
-              <span class="mu-assess">{{ 'dashboard.keyMetrics.eventsPerHr' | translate:{ v: fmtIndex(data.ahi) } }}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="mu-card" *ngIf="data">
-          <div class="mu-icon" [style.background]="sessionColor + '22'" [style.color]="sessionColor">
-            <i class="fa-solid fa-moon"></i>
-          </div>
-          <div class="mu-content">
-            <div class="mu-primary">{{ 'dashboard.keyMetrics.session' | translate }}</div>
-            <div class="mu-secondary">
-              <span class="mu-value">{{ (data.sessionActive ? 'dashboard.keyMetrics.running' : 'dashboard.keyMetrics.completed') | translate }}</span>
+        <!-- Each type's rate in its arc, and below it its share of the night's events. -->
+        <div class="km-subs" *ngIf="subIndices.length">
+          <div class="km-subs-title">{{ 'dashboard.keyMetrics.events' | translate }}</div>
+          <div class="km-row km-spread">
+            <div class="km-sub" *ngFor="let s of subIndices">
+              <app-gauge [value]="s.value" [max]="5" [arc]="true" mode="fill"
+                         [color]="s.color" [text]="s.value.toFixed(1)" [label]="s.label" [size]="70" [stroke]="7" />
+              <div class="km-pct" [style.color]="s.pct ? s.color : '#8792ab'">{{ s.pct }}%</div>
             </div>
           </div>
         </div>
@@ -110,25 +82,25 @@ export interface KeyMetricsData {
     .section-header { margin-bottom: 0.75rem; }
     .section-title { color: #e0e0e0; font-size: 1rem; font-weight: 600; }
     .section-subtitle { color: #888; font-size: 0.8rem; }
-    .metrics-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
-    .mu-card {
-      display: flex; align-items: center; gap: 0.75rem;
-      background: #1e1e2f; border: 1px solid #333; border-radius: 12px;
-      padding: 0.85rem 1rem; min-width: 170px; flex: 1;
+    .km-card { background: #1e1e2f; border: 1px solid #333; border-radius: 12px; padding: 1rem 1.25rem; }
+    .km-row { display: flex; flex-wrap: wrap; gap: 1.6rem; align-items: flex-start; }
+    .km-subs { margin-top: 1.1rem; padding-top: 0.8rem; border-top: 1px solid #2a2a3c; }
+    .km-sub { display: flex; flex-direction: column; align-items: center; }
+    .km-pct { font-size: 0.85rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .km-subs-title { color: #888; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+    .km-side { margin-left: auto; display: flex; gap: 1.4rem; align-self: center; }
+    /* Desktop: the gauges and the status share the card's width evenly,
+       instead of sitting together on its left half. */
+    @media (min-width: 769px) {
+      .km-main { display: grid; grid-template-columns: repeat(4, 1fr); justify-items: center; align-items: center; }
+      .km-main .km-side { margin-left: 0; }
+      .km-spread { justify-content: space-evenly; }
     }
-    .mu-icon {
-      width: 42px; height: 42px; border-radius: 50%;
-      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-      font-size: 1.1rem;
-    }
-    .mu-content { min-width: 0; }
-    .mu-primary { color: #e0e0e0; font-size: 0.85rem; font-weight: 500; }
-    .mu-secondary { display: flex; flex-direction: column; }
-    .mu-value { color: #e0e0e0; font-size: 1.3rem; font-weight: 700; }
-    .mu-assess { color: #888; font-size: 0.7rem; }
+    .km-k { color: #888; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .km-v { color: #e0e0e0; font-size: 1.15rem; font-weight: 700; margin-top: 2px; }
     @media (max-width: 768px) {
-      .metrics-row { flex-direction: column; }
-      .mu-card { min-width: unset; }
+      .km-row { gap: 1rem; justify-content: center; }
+      .km-side { margin-left: 0; width: 100%; justify-content: center; }
     }
   `]
 })
@@ -198,6 +170,54 @@ export class KeyMetricsComponent {
     if (!this.data) return '#888';
     return this.data.sessionActive ? '#4ade80' : '#888';
   }
+  readonly neutral = TONE.neutral;
+  /** The app's AHI bands (5, 15, 30) and leak bands (10, 24, then to 48). */
+  readonly ahiZones: GaugeZone[] = lowerIsBetter(5, 15, 30);
+  readonly leakZones: GaugeZone[] = lowerIsBetter(10, 24, 48);
+  /** Usage toward the target: red under half, amber to it, green at or past it. */
+  // Kept between change checks (a new array each time would redraw every gauge).
+  private zonesFor = -1;
+  private zonesCache: GaugeZone[] = [];
+  private subsKey = '';
+  private subsCache: SubIndex[] = [];
+
+  get usageZones(): GaugeZone[] {
+    const t = this.usageTarget;
+    if (t !== this.zonesFor) {
+      this.zonesFor = t;
+      this.zonesCache = [
+        { from: 0, to: t / 2, color: TONE.high },
+        { from: t / 2, to: t, color: TONE.watch },
+        { from: t, to: Number.POSITIVE_INFINITY, color: TONE.good },
+      ];
+    }
+    return this.zonesCache;
+  }
+  /** The small arcs, 0 to 5, in event colours; only on a machine that types its events. */
+  get subIndices(): SubIndex[] {
+    const d = this.data;
+    const key = d ? JSON.stringify([d.summaryOnly, this.gradable, d.oai, d.cai, d.hi, d.rin, d.uai]) : '';
+    if (key === this.subsKey) return this.subsCache;
+    this.subsKey = key;
+    this.subsCache = this.buildSubIndices();
+    return this.subsCache;
+  }
+
+  private buildSubIndices(): SubIndex[] {
+    const d = this.data;
+    if (!d || d.summaryOnly || !this.gradable || d.oai === undefined) return [];
+    const out: SubIndex[] = [
+      { label: 'OAI', value: d.oai ?? 0, color: EVENT_COLOR.obstructive, pct: 0 },
+      { label: 'CAI', value: d.cai ?? 0, color: EVENT_COLOR.central, pct: 0 },
+      { label: 'HI', value: d.hi ?? 0, color: EVENT_COLOR.hypopnea, pct: 0 },
+    ];
+    if ((d.uai ?? 0) > 0) out.push({ label: 'UAI', value: d.uai!, color: EVENT_COLOR.unclassified, pct: 0 });
+    out.push({ label: 'RERA', value: d.rin ?? 0, color: EVENT_COLOR.rera, pct: 0 });
+    // The share of all events: the indices are over the same hours, so their
+    // shares are the counts' shares. Rounded so the row adds up to 100.
+    return withShares(out);
+  }
+
   fmtDuration(hours: number): string {
     if (hours <= 0) return '0m';
     const totalMins = Math.round(hours * 60);

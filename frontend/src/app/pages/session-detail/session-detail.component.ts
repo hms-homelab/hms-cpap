@@ -15,11 +15,16 @@ import { detectDesaturations, desatAnnotations, odiPerHour, inferSampleSec } fro
 import { formatIndex, shiftedClock } from '../../utils/format';
 import { oximetryDevices, originsOf } from '../../utils/oximetry-label';
 import { isGradable, indexLabelKey, isSummaryOnlyNight } from '../../utils/index-kind';
+import { GaugeComponent, GaugeZone, TONE, lowerIsBetter } from '../../components/gauges/gauge.component';
+import { NightEventCount, NightEventsCardComponent, nightEventCounts } from '../../components/night/night-events-card.component';
+import { ApneaTypeTime, apneaTimeByType } from '../../components/dashboard/apnea-time';
+import { DEFAULT_USAGE_TARGET_HOURS } from '../dashboard/card-data';
 import { nightAhi, sessionSeconds } from './night-ahi';
 import { nightDesaturations } from './night-odi';
 import { hasAnyValue, hasReading, sessionPressurePlan, SessionPressurePlan } from './session-pressure';
 import { signalStats, validFor, statsDigits, SignalStats } from './signal-stats';
 import { Chart, ChartDataset, registerables } from 'chart.js';
+import '../../utils/chart-defaults';   // the app's chart hover and tooltips
 import annotationPlugin from 'chartjs-plugin-annotation';
 import zoomPlugin from 'chartjs-plugin-zoom';
 
@@ -95,7 +100,7 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
 @Component({
   selector: 'app-session-detail',
   standalone: true,
-  imports: [CommonModule, MetricCardComponent, FormsModule, TranslatePipe],
+  imports: [CommonModule, MetricCardComponent, FormsModule, TranslatePipe, GaugeComponent, NightEventsCardComponent],
   template: `
     <div class="detail-page" *ngIf="session">
       <div class="top-bar">
@@ -133,7 +138,30 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
         {{ 'sessionDetail.summaryOnly' | translate }}
       </div>
 
+      <!-- The night's AHI, duration and events as gauges, as the dashboard and
+           the CpapDash app draw them. -->
+      <div class="night-gauges" *ngIf="!oximetryOnly && !summaryOnly">
+        <div class="ng-card">
+          <!-- SDD-024: an apnea-only index is named for what it is and gets no bands. -->
+          <app-gauge [value]="num(session.ahi)" [max]="30" [arc]="true" mode="marker" [size]="130" [stroke]="12"
+                     [zones]="isGradable(session) ? ahiZones : []" [color]="isGradable(session) ? null : '#94A3B8'"
+                     [text]="fmtIndex(session.ahi, '0.00')" unit="events/h" [label]="indexLabelKey(session) | translate" />
+        </div>
+        <div class="ng-card">
+          <app-gauge [value]="hoursOf(session.duration_hours)" [max]="usageTarget" mode="fill" [zones]="usageZones"
+                     [size]="130" [stroke]="12" [textScale]="0.19"
+                     [text]="isLive ? liveDuration : fmtDuration(session.duration_hours)"
+                     [label]="'sessionDetail.gauges.duration' | translate" />
+        </div>
+        <app-night-events-card class="ng-events" [counts]="eventCounts" [classified]="isGradable(session)"
+                               [untypedTotal]="+(session.total_events || 0)" [apnea]="apneaTime"
+                               [hours]="hoursOf(session.duration_hours)" />
+      </div>
+
       <div class="cards">
+        <app-metric-card *ngIf="oximetryOnly && !summaryOnly" label="Duration"
+          [value]="isLive ? liveDuration : fmtDuration(session.duration_hours)" unit=""
+          icon="fa-solid fa-clock-rotate-left" iconColor="#60a5fa" />
         <app-metric-card *ngIf="summaryOnly && summaryValue('mask_press_50') as v"
           [label]="'sessionDetail.summaryPressure' | translate" [value]="v" unit="cmH2O"
           icon="fa-solid fa-gauge" iconColor="#60a5fa" />
@@ -143,15 +171,8 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
         <app-metric-card *ngIf="summaryOnly && summaryValue('resp_rate_50', 0) as v"
           [label]="'sessionDetail.summaryBreath' | translate" [value]="v" unit="/min"
           icon="fa-solid fa-lungs" iconColor="#60a5fa" />
-        <!-- SDD-024: the card is named by the index it is showing, and an
-             apnea-only index gets no severity colour -- see ahiColor. -->
-        <app-metric-card *ngIf="!oximetryOnly && !summaryOnly" [label]="indexLabelKey(session) | translate"
-          [value]="fmtIndex(session.ahi, '0.00')" unit="events/h"
-          icon="fa-solid fa-heart-pulse" [iconColor]="ahiColor" />
-        <app-metric-card label="Duration" [value]="isLive ? liveDuration : fmtDuration(session.duration_hours)" unit=""
+        <app-metric-card *ngIf="summaryOnly" label="Duration" [value]="isLive ? liveDuration : fmtDuration(session.duration_hours)" unit=""
           icon="fa-solid fa-clock-rotate-left" iconColor="#60a5fa" />
-        <app-metric-card *ngIf="!oximetryOnly && !summaryOnly" label="Events" [value]="session.archive_only ? '—' : (session.total_events || '0')" unit=""
-          icon="fa-solid fa-triangle-exclamation" [iconColor]="eventsColor" />
         <app-metric-card *ngIf="hasSpo2"
           label="SpO2" [value]="displaySpo2.toFixed(1)" unit="%"
           icon="fa-solid fa-droplet" [iconColor]="spo2Color"
@@ -168,22 +189,13 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
            it reads as a clean night rather than as an unanswered question. The
            night's own count is already on the Events card above, so there is
            nothing to replace them with; the sentence says why they are gone. -->
-      <div class="event-summary" *ngIf="(session.total_events && +session.total_events > 0 && isGradable(session)) || nightDesats > 0">
-        <ng-container *ngIf="session.total_events && +session.total_events > 0 && isGradable(session)">
-          <span class="event-badge" style="background: #f87171">OA: {{ session.obstructive_apneas || 0 }}</span>
-          <span class="event-badge" style="background: #fb923c">CA: {{ session.central_apneas || 0 }}</span>
-          <span class="event-badge" style="background: #fbbf24; color: #000">H: {{ session.hypopneas || 0 }}</span>
-          <span class="event-badge" style="background: #4ade80; color: #000">RERA: {{ session.reras || 0 }}</span>
-        </ng-container>
+      <!-- The OA/CA/H/RERA counts are on the Events gauge above. -->
+      <div class="event-summary" *ngIf="nightDesats > 0">
         <!-- SDD-001 F2: the SpO2 side of the breakdown. -->
         <span class="event-badge desat" *ngIf="nightDesats > 0"
           [title]="'sessionDetail.odiTitle' | translate: { pct: desatPct }">
           {{ 'sessionDetail.desatBadge' | translate }}: {{ nightDesats }}<ng-container *ngIf="nightOdi !== null"> (ODI {{ nightOdi.toFixed(1) }}/h)</ng-container>
         </span>
-      </div>
-      <div class="event-unclassified"
-           *ngIf="session.total_events && +session.total_events > 0 && !isGradable(session)">
-        {{ 'sessionDetail.notClassified' | translate }}
       </div>
 
       <!-- DETAIL VIEW -->
@@ -320,6 +332,13 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
     .nav-btn:hover { background: #3a3a4a; }
     .date-input { background: #1e1e2f; border: 1px solid #444; color: #e0e0e0; padding: 0.3rem 0.5rem; border-radius: 4px; font-size: 0.8rem; }
     .cards { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+    .night-gauges { display: grid; grid-template-columns: 200px 200px 1fr; gap: 0.75rem; margin-bottom: 0.75rem; }
+    .ng-card { background: #1e1e2f; border: 1px solid #333; border-radius: 10px; padding: 0.9rem 1rem;
+               display: flex; justify-content: center; align-items: center; }
+    @media (max-width: 760px) {
+      .night-gauges { grid-template-columns: 1fr 1fr; }
+      .ng-events { grid-column: 1 / -1; }
+    }
     .o2-only-note { display: flex; align-items: center; gap: 0.5rem; background: #1e2430;
       border: 1px solid #3a4a63; border-radius: 8px; padding: 0.5rem 0.75rem;
       margin-bottom: 0.75rem; color: #93b4e0; font-size: 0.8rem; }
@@ -594,6 +613,32 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
   isGradable = isGradable;
   indexLabelKey = indexLabelKey;
 
+  // The night's gauges, kept between change checks: a new array each time
+  // would redraw them on every check.
+  readonly ahiZones: GaugeZone[] = lowerIsBetter(5, 15, 30);
+  readonly usageTarget = DEFAULT_USAGE_TARGET_HOURS;
+  readonly usageZones: GaugeZone[] = [
+    { from: 0, to: DEFAULT_USAGE_TARGET_HOURS / 2, color: TONE.high },
+    { from: DEFAULT_USAGE_TARGET_HOURS / 2, to: DEFAULT_USAGE_TARGET_HOURS, color: TONE.watch },
+    { from: DEFAULT_USAGE_TARGET_HOURS, to: Number.POSITIVE_INFINITY, color: TONE.good },
+  ];
+  private countsKey = '';
+  private countsCache: NightEventCount[] = [];
+  get eventCounts(): NightEventCount[] {
+    const s = this.session;
+    const key = JSON.stringify([s?.obstructive_apneas, s?.central_apneas, s?.hypopneas, (s as any)?.unclassified_apneas, s?.reras]);
+    if (key !== this.countsKey) { this.countsKey = key; this.countsCache = nightEventCounts(s as any); }
+    return this.countsCache;
+  }
+  /** The night's time in apnea by type, from its events (ticket 191). */
+  apneaTime: ApneaTypeTime[] = [];
+
+  num(v: string | number | null | undefined): number | null {
+    const n = parseFloat(String(v ?? ''));
+    return Number.isFinite(n) ? n : null;
+  }
+  hoursOf(v: string | number | null | undefined): number { return +(v || 0); }
+
   get ahiColor(): string {
     if (!isGradable(this.session)) return '#60a5fa';
     const ahi = +(this.session?.ahi || 0);
@@ -701,6 +746,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
       this.vitalsData = vitals;
       this.oximetryData = oximetry;
       this.events = events as SessionEvent[];
+      this.apneaTime = apneaTimeByType(this.events as any[]);
 
       if (signals?.timestamps?.length) {
         this.signalTimestamps = signals.timestamps;
@@ -841,6 +887,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
       this.vitalsData = vitals;
       this.oximetryData = oximetry;
       this.events = events as SessionEvent[];
+      this.apneaTime = apneaTimeByType(this.events as any[]);
       this.setBreaths(breaths);
       this.setNightDesaturations(detail,
         ((vitals as any)?.spo2 || []).some((v: any) => Number(v) > 0 && Number(v) <= 100));

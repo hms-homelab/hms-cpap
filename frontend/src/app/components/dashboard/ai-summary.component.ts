@@ -9,8 +9,12 @@ import { TranslatePipe } from '@ngx-translate/core';
   template: `
     <div class="section-card">
       <div class="section-header">
-        <div class="section-title"><i class="fa-solid fa-wand-magic-sparkles"></i> {{ 'dashboard.title.aiSummary' | translate }}</div>
+        <div class="section-head-row">
+          <div class="section-title"><i class="fa-solid fa-wand-magic-sparkles"></i> {{ 'dashboard.title.aiSummary' | translate }}</div>
+          <ng-content select="[header-action]"></ng-content>
+        </div>
         <div class="section-subtitle">{{ 'dashboard.aiSummary.subtitle' | translate }}</div>
+        <ng-content select="[header-note]"></ng-content>
       </div>
       <div class="summary-body" [innerHTML]="renderedHtml"></div>
     </div>
@@ -21,6 +25,7 @@ import { TranslatePipe } from '@ngx-translate/core';
       padding: 1.25rem; height: 100%; box-sizing: border-box;
     }
     .section-header { margin-bottom: 0.75rem; }
+    .section-head-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
     .section-title { color: #e0e0e0; font-size: 1rem; font-weight: 600; }
     .section-subtitle { color: #888; font-size: 0.8rem; }
     .summary-body {

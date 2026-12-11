@@ -26,6 +26,12 @@
 #include "database/IDatabase.h"
 #include "database/SQLiteDatabase.h"
 #include "database/SqlDialect.h"
+#include "services/reports/figures/OximetrySources.h"
+#include "utils/OximetryDevice.h"
+#include "utils/TimeCompat.h"
+
+#include <chrono>
+#include <ctime>
 #ifdef WITH_MYSQL
 #include "database/MySQLDatabase.h"
 #endif
@@ -310,6 +316,59 @@ TEST_P(ReportBackend, ListingIsScopedToTheDevice) {
 
     db().executeQuery("DELETE FROM cpap_reports WHERE device_id=" + sql::param(1, dt()),
                       {device_ + "-other"});
+}
+
+// Issue #216: the report named every oximetry "O2 Ring" and left the per-night
+// SpO2 n/a for a machine with no SpO2 of its own, though a Garmin recorded it.
+TEST_P(ReportBackend, TheReportsOximetryIsNamedAfterItsSourceAndFillsTheNight) {
+    const std::string tag = "rep216_" + std::to_string(::getpid());
+    const auto at = [](int day, int hour) {
+        std::tm tm{};
+        tm.tm_year = 2097 - 1900;
+        tm.tm_mon = 3;
+        tm.tm_mday = day;
+        tm.tm_hour = hour;
+        return std::chrono::system_clock::from_time_t(timegm_utc(&tm));
+    };
+    const auto save = [&](const std::string& name, std::chrono::system_clock::time_point start,
+                          int spo2, int secs, const std::string& source, const std::string& device) {
+        cpapdash::parser::OximetrySession s;
+        s.filename = name;
+        s.start_time = start;
+        for (int i = 0; i * 60 <= secs; ++i) {
+            cpapdash::parser::OximetrySample smp{};
+            smp.timestamp = start + std::chrono::seconds(i * 60);
+            smp.spo2 = static_cast<uint8_t>(spo2);
+            smp.heart_rate = 60;
+            s.samples.push_back(smp);
+        }
+        s.end_time = s.samples.back().timestamp;
+        s.duration_seconds = secs;
+        s.sample_interval = 60;
+        s.metrics.avg_spo2 = spo2;
+        ASSERT_TRUE(db().saveOximetrySessionFrom(kOximetryDeviceId, s, {source, device}));
+    };
+    // Night of 04-01: a Garmin, one hour at 94 and three at 96 (after midnight
+    // still the 1st). Night of 04-02: a ring with no name of its own.
+    save(tag + "_a", at(1, 23), 94, 3600, "garmin", "Garmin Fenix 7X");
+    save(tag + "_b", at(2, 1), 96, 3 * 3600, "garmin", "Garmin Fenix 7X");
+    save(tag + "_c.vld", at(2, 23), 97, 3600, "o2ring", "");
+
+    EXPECT_EQ(report_oximetry::namesIn(db(), "2097-04-01", "2097-04-02"),
+              "Garmin Fenix 7X + O2 Ring");
+    EXPECT_EQ(report_oximetry::namesIn(db(), "2097-04-01", "2097-04-01"), "Garmin Fenix 7X");
+    EXPECT_EQ(report_oximetry::namesIn(db(), "2097-05-01", "2097-05-02"), "");
+
+    const auto nightly = report_oximetry::nightlyIn(db(), "2097-04-01", "2097-04-02");
+    ASSERT_EQ(nightly.count("2097-04-01"), 1u);
+    EXPECT_NEAR(nightly.at("2097-04-01"), 95.5, 1e-6);   // weighted by length: (94 + 3 x 96) / 4
+    ASSERT_EQ(nightly.count("2097-04-02"), 1u);
+    EXPECT_NEAR(nightly.at("2097-04-02"), 97.0, 1e-6);
+
+    const std::string mine = "filename LIKE " + sql::param(1, dt());
+    db().executeQuery("DELETE FROM oximetry_samples WHERE oximetry_session_id IN"
+                      " (SELECT id FROM oximetry_sessions WHERE " + mine + ")", {tag + "%"});
+    db().executeQuery("DELETE FROM oximetry_sessions WHERE " + mine, {tag + "%"});
 }
 
 INSTANTIATE_TEST_SUITE_P(

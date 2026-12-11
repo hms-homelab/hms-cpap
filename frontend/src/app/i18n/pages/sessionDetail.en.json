@@ -1,6 +1,7 @@
 {
   "sessionDetail": {
     "overview": "Overview",
+    "gauges": { "duration": "Duration", "events": "events" },
     "stats": {
       "night": "Night",
       "view": "In view",

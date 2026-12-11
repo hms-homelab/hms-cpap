@@ -419,6 +419,23 @@ void installRoutes(const RouteDeps& deps) {
         },
         {drogon::Post});
 
+    // Issue #212: a partial Bluetooth night recovered again from the machine's
+    // stored pages, now or the next time the machine answers.
+    drogon::app().registerHandler(
+        "/api/airsense11/ble/nights/{night}/recover",
+        [](const drogon::HttpRequestPtr&, Callback&& cb, const std::string& night) {
+            const int st = g.burst ? g.burst->requestAs11Recover(night) : 409;
+            if (st == 400) return cb(error(400, "a night is YYYYMMDD"));
+            if (st == 404) return cb(error(404, "only a Bluetooth night still partial is recovered"));
+            if (st == 409) return cb(error(409, "recovery is for an AirSense 11 read over this computer's Bluetooth"));
+            Json::Value v(Json::objectValue);
+            v["ok"]       = true;
+            v["accepted"] = true;
+            v["night"]    = night;
+            cb(json(v, 202));
+        },
+        {drogon::Post});
+
     drogon::app().registerHandler(
         "/api/airsense11/ble/pairing",
         [](const drogon::HttpRequestPtr&, Callback&& cb) {

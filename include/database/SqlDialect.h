@@ -101,16 +101,6 @@ inline std::string now(DbType type) {
     return "";
 }
 
-// STDDEV(expr) -- SQLite has no built-in stddev, return NULL
-inline std::string stddev(const std::string& expr, DbType type) {
-    switch (type) {
-        case DbType::POSTGRESQL: return "STDDEV(" + expr + ")";
-        case DbType::MYSQL:      return "STDDEV(" + expr + ")";
-        case DbType::SQLITE:     return "NULL";
-    }
-    return "NULL";
-}
-
 // Render a timestamp column as text, e.g. "2026-08-12 07:24:26".
 //
 // PostgreSQL took `col::text`, which is why the report queries were readable on

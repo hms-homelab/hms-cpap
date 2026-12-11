@@ -27,7 +27,32 @@ export function apneaTimeByType(
     .map(t => ({ ...t, seconds: sec.get(t.type)! }));
 }
 
-/** "45 s" under a minute, else whole minutes: "23 min". */
+/** As the CpapDash app says it: "45 s" under a minute, "23 min" under an
+ *  hour, else "1 h 4 min". */
 export function apneaShort(sec: number): string {
-  return sec < 60 ? `${Math.round(sec)} s` : `${Math.round(sec / 60)} min`;
+  const s = Math.round(sec);
+  if (s < 60) return `${s} s`;
+  const m = Math.round(sec / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+/**
+ * The night's time in apnea from its sessions' stored percent, for a night
+ * whose events carry no lengths (as the CpapDash app falls back to it): the
+ * percent weighted by each session's hours, and the seconds it makes. Null
+ * when no session has one.
+ */
+export function storedApneaTime(
+  sessions: { time_in_apnea_percent?: string | number | null; duration_hours?: string | number | null }[] | null | undefined,
+): { seconds: number; percent: number } | null {
+  let hours = 0, apneaHours = 0;
+  for (const s of sessions ?? []) {
+    const p = parseFloat(String(s.time_in_apnea_percent ?? ''));
+    const h = parseFloat(String(s.duration_hours ?? ''));
+    if (!(p >= 0) || !(h > 0)) continue;
+    hours += h;
+    apneaHours += (p / 100) * h;
+  }
+  if (hours <= 0 || apneaHours <= 0) return null;
+  return { seconds: apneaHours * 3600, percent: (apneaHours / hours) * 100 };
 }

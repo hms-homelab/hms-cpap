@@ -256,6 +256,11 @@ export class CpapApiService {
     return this.http.post('/api/airsense11/ble/pull', {});
   }
 
+  /** Issue #212: a partial Bluetooth night recovered from the machine again. */
+  as11RecoverNight(night: string): Observable<any> {
+    return this.http.post(`/api/airsense11/ble/nights/${encodeURIComponent(night.replace(/-/g, ''))}/recover`, {});
+  }
+
   /** The saved AirSense 11 pairing removed. */
   as11ForgetPairing(): Observable<any> {
     return this.http.delete('/api/airsense11/ble/pairing');

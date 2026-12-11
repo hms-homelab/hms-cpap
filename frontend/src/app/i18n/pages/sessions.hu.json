@@ -26,6 +26,7 @@
       "live": "ÉLŐ",
       "partial": "Részleges",
       "partialTitle": "A fájlátvitel az éjszaka összefoglaló rekordja nélkül zárult. A teljesség kedvéért látszik, de kimarad a terápiahűségi és trendátlagokból.",
+      "partialBleTitle": "Nincs lezárva: a készülék még nem erősítette meg az éjszaka végét, vagy egy részét nem sikerült Bluetoothon kiolvasni a készülékből.",
       "done": "Kész"
     },
     "actions": {
@@ -37,6 +38,9 @@
       "generating": "Készítés...",
       "uploadSleepHq": "Feltöltés a SleepHQ-ba",
       "removeNight": "Éjszaka törlése",
+      "recover": "Visszaolvasás a készülékből",
+      "recoverTitle": "Az éjszaka újraolvasása a készülékből Bluetoothon: most, ha válaszol, különben a következő alkalommal, amikor válaszol.",
+      "recoverAsked": "Kérve: akkor olvassuk vissza, amikor a készülék válaszol",
       "removeConfirm": "Törli a(z) {{date}} éjszakát az adatbázisból? A munkamenetei, a napi összesítője és az O2-gyűrű adatai törlődnek, és az éjszaka nem kerül újra importálásra. Visszaállítható a lista alatti Törölt éjszakák részből, vagy egy azt tartalmazó kártya feltöltésével."
     },
     "loadMore": "Továbbiak betöltése",

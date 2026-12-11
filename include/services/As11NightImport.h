@@ -55,9 +55,10 @@ public:
         int grown = 0;        ///< stored stretches read again because they grew
         int card_wins = 0;    ///< stretches left to the card (D5)
         int failed = 0;       ///< stretches the parser refused
-        /// Every session saved this run, oldest first; the last is the night
-        /// to publish.
+        /// Every session saved this run, oldest first.
         std::vector<CPAPSession> saved;
+        /// The night (DATALOG folder, YYYYMMDD) of each of [saved], in step.
+        std::vector<std::string> saved_nights;
     };
 
     /// One pass over <data dir>/as11/. [removed] is SDD-029's set: a removed

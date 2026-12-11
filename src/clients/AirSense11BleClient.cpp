@@ -657,6 +657,8 @@ std::vector<uint8_t> AirSense11BleClient::fetchSummary(const std::string& from) 
     if (r == as11::Result::Connect || r == as11::Result::RadioOff) return {};   // connectLink said why
     if (pairing_lost_) return {};   // #108: openSession said "pair it again"; that stays the last word
     after_night_ = false;
+    // Issue #214: a Summary read during therapy ends no night.
+    summary_in_therapy_ = recording;
     if (r == as11::Result::Ok && writer_ && session_.getIdentification(&ident) == as11::Result::Ok)
         writeIdentification(writer_->rootFor(serial), ident);
     // The settings, for the STR.edf the Summary is laid into: not needed for
@@ -840,16 +842,27 @@ void AirSense11BleClient::pullStoredNights(const std::string& serial, const std:
     using cpapdash::parser::AirSense11SummaryParser;
     if (!writer_ || summary.empty()) return;
     const std::string root = writer_->rootFor(serial);
+    // Issue #212: once a night cannot be read, the nights after it in this
+    // Summary are not read either; each is noted as not recovered, so none of
+    // them is taken as over.
+    bool stopped = false;
     for (const auto& day : AirSense11SummaryParser::parse(summary.data(), summary.size())) {
         if (!day.used()) continue;
         const auto on = maskOnSpans(day);
         if (on.empty()) continue;
         const std::string night = writer_->nightFor(serial, on.front().start_ms);
-        if (storedNightDone(root, night)) continue;
+        // Issue #212: done as far as the night reached; a night that went on
+        // after its last pull is pulled again.
+        int64_t last_off = 0;
+        for (const auto& s : on) last_off = std::max(last_off, s.end_ms);
+        if (storedNightDone(root, night, last_off)) { noteRecovered(night, true); continue; }
+        if (stopped) { noteRecovered(night, false); continue; }
         // Left for the next Summary pull, which asks again for every night not done.
         if (const std::string held = storedPullHeldBy(recording); !held.empty()) {
             std::cout << kTag << "stored pages of " << night << " not read now: " << held << std::endl;
-            return;
+            noteRecovered(night, false);
+            stopped = true;
+            continue;
         }
         const auto res = pullStoredNight(root, night, on,
             [this](const std::string& spool, const std::string& from, std::vector<uint8_t>* page,
@@ -862,10 +875,13 @@ void AirSense11BleClient::pullStoredNights(const std::string& serial, const std:
             });
         if (!res.complete) {
             note("stored pages of " + night + " not read to the end: " + res.why);
-            return;   // the link is likely gone: the next pull asks again
+            noteRecovered(night, false);   // issue #212: the night stays partial
+            stopped = true;   // the link is likely gone: the next pull asks again
+            continue;
         }
+        noteRecovered(night, true);
         const int written = writer_->writeStoredGaps(serial, night, on);
-        if (!markStoredNightDone(root, night))
+        if (!markStoredNightDone(root, night, last_off))
             note("stored pages of " + night + " read, but the night could not be marked done");
         std::cout << kTag << "stored pages of " << night << ": " << res.pages << " page(s) kept, " << written
                   << " file(s) written for the minutes the stream missed" << std::endl;

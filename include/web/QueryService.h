@@ -3,6 +3,7 @@
 #include "database/SqlDialect.h"
 #include <json/json.h>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -95,5 +96,10 @@ private:
     std::string device_id_;
     DbType dt_;  // cached db type for dialect helpers
 };
+
+/// Issue #218: the sample standard deviation of [values]; nullopt with fewer
+/// than two (no spread to state). The one definition the report and the
+/// assistant's get_statistics both use, on every engine.
+std::optional<double> sampleStddev(const std::vector<double>& values);
 
 } // namespace hms_cpap

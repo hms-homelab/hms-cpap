@@ -49,6 +49,10 @@
       "title": "Nothing is being imported.",
       "action": "Open Settings"
     },
+    "banner": {
+      "collapse": "Show on one line",
+      "expand": "Show in full"
+    },
     "dataDirFallback": {
       "title": "The data directory could not be written.",
       "body": "CpapDash could not write to {{wanted}}, so this run keeps its data in {{in_use}}. Make that folder writable, then restart CpapDash in Home Assistant."

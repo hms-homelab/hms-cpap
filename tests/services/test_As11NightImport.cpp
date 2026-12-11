@@ -163,6 +163,9 @@ TEST_F(ImportTest, ANightOnDiskBecomesASessionWithItsFilesAndMetrics) {
     EXPECT_EQ(r.imported, 1);
     EXPECT_EQ(r.failed, 0);
     ASSERT_EQ(r.saved.size(), 1u);
+    // Issue #214: each saved session's night, which the quiet hour is kept by.
+    ASSERT_EQ(r.saved_nights.size(), 1u);
+    EXPECT_EQ(r.saved_nights[0], "20261016");
     const auto& s = r.saved[0];
     ASSERT_TRUE(s.session_start.has_value());
     ASSERT_TRUE(s.brp_file_path.has_value());

@@ -1208,7 +1208,7 @@ import { showLocalModelSection } from './local-model';
                   <span class="status-label">{{ 'settings.status.label' | translate }}</span>
                   <!-- Server's own state word, same as the backfill status above. -->
                   <span class="status-value" [class.status-active]="mlStatus.status === 'training'">
-                    {{ mlStatus.status }}
+                    {{ mlStatus.status }}<!-- Issue #215: the days it has of the days it needs. --><ng-container *ngIf="mlStatus.waiting"> ({{ mlStatus.days_available }} / {{ mlStatus.min_days }})</ng-container>
                   </span>
                 </div>
                 <div class="status-row">

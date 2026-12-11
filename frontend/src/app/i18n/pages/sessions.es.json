@@ -26,6 +26,7 @@
       "live": "EN VIVO",
       "partial": "Parcial",
       "partialTitle": "La transferencia terminó sin el registro resumen de esta noche. Se muestra para que conste, pero queda fuera de los promedios de cumplimiento y tendencias.",
+      "partialBleTitle": "Sin terminar: el equipo aún no ha confirmado el final de esta noche, o parte de ella no se pudo leer del equipo por Bluetooth.",
       "done": "Completa"
     },
     "actions": {
@@ -37,6 +38,9 @@
       "generating": "Generando...",
       "uploadSleepHq": "Subir a SleepHQ",
       "removeNight": "Eliminar noche",
+      "recover": "Recuperar del equipo",
+      "recoverTitle": "Volver a leer esta noche del equipo por Bluetooth: ahora si responde, si no la próxima vez que lo haga.",
+      "recoverAsked": "Solicitado: se recupera cuando el equipo responda",
       "removeConfirm": "¿Eliminar la noche del {{date}} de la base de datos? Se borran sus sesiones, su resumen diario y los datos del anillo de O2, y la noche no se vuelve a importar. Recupérala desde Noches eliminadas, debajo de la lista, o subiendo una tarjeta que la contenga."
     },
     "loadMore": "Cargar más",

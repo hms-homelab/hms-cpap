@@ -1,6 +1,7 @@
 {
   "sessionDetail": {
     "overview": "Visão geral",
+    "gauges": { "duration": "Duração", "events": "eventos" },
     "stats": {
       "night": "Noite",
       "view": "Visível",

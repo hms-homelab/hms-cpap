@@ -52,9 +52,24 @@ bool keepStoredPage(const std::string& root, const std::string& night, const std
 std::vector<std::vector<uint8_t>> keptStoredPages(const std::string& root, const std::string& night,
                                                   const std::string& spool);
 
-/// <root>/stored/<night>/done: every spool of the night was pulled to its end.
-bool storedNightDone(const std::string& root, const std::string& night);
-bool markStoredNightDone(const std::string& root, const std::string& night);
+/// <root>/stored/<night>/done: every spool of the night was pulled to its end,
+/// as far as the night reached when it was pulled.
+///
+/// Issue #212: the night may not have ended then. A pull taken while the
+/// stream had dropped saw the night up to that moment, and was marked done
+/// though therapy went on for hours. So the marker keeps the night's last
+/// mask-off it was pulled to (UTC ms), and the night is done only while the
+/// Summary's last mask-off is no later: a night that grew is pulled again on
+/// the next Summary pull (an event; nothing here runs on a clock). A marker
+/// from before this (an empty file) is taken as done, so an upgrade does not
+/// pull every old night again.
+bool storedNightDone(const std::string& root, const std::string& night, int64_t last_mask_off_ms);
+bool markStoredNightDone(const std::string& root, const std::string& night, int64_t last_mask_off_ms);
+
+/// Issue #212: the person asked for [night] to be recovered again: its marker
+/// goes, so the next Summary read that reaches the machine pulls its stored
+/// pages. The pages already kept stay. True when no marker is left.
+bool clearStoredNightDone(const std::string& root, const std::string& night);
 
 /// A Summary day's mask-on spans.
 std::vector<StoredSpan> maskOnSpans(const cpapdash::parser::AirSense11Day& day);

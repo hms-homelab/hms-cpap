@@ -5,6 +5,7 @@
 #include "services/GnuplotService.h"
 #include "mqtt_client.h"
 #include <json/json.h>
+#include <map>
 #include <string>
 #include <memory>
 
@@ -101,6 +102,16 @@ protected:
      * right without a tooltip to fall back on.
      */
     static std::string indexLabel(const Json::Value& row);
+
+    /// Issue #216: the names of what took the range's oximetry. Set by
+    /// generate() before any section is drawn.
+    std::string oxi_names_;
+
+    /// Issue #216: each sleep day's oximetry SpO2 (report_oximetry::nightlyIn).
+    std::map<std::string, double> oximetryNightly(const std::string& start, const std::string& end) const;
+
+    /// [what] with the names after it when there are any.
+    std::string oximetryTitle(const std::string& what) const;
 
     // Shared PDF section builders
     void addSummarySection (PdfRenderer& pdf, const Json::Value& st,

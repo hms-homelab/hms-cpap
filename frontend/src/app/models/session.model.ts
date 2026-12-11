@@ -88,6 +88,9 @@ export interface SessionListItem {
   avg_heart_rate: string | null;
   /** SDD-008 transfer-ledger state: 'live' | 'partial' | 'complete'. */
   night_state?: string;
+  /** Issue #212: a partial AirSense 11 Bluetooth night that can be recovered
+   *  from the machine (absent otherwise). */
+  as11_recover?: boolean;
   /** '1' when the night exists only as an O2 ring recording (no CPAP session). */
   oximetry_only?: string;
   /** SDD-085: 'prisma_ble' for a summary-only night read over a prisma's Bluetooth. */

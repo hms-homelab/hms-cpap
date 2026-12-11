@@ -5,6 +5,7 @@
 #include "web/ArchiveChart.h"
 #include "services/reports/figures/ClinicianFigures.h"
 #include "utils/NightQuiet.h"
+#include "utils/As11OpenNights.h"
 #include "utils/OximetryDevice.h"
 #include "utils/TherapyPressure.h"
 #include "cpapdash/parser/SleepIndex.h"
@@ -15,6 +16,7 @@
 #include <cmath>
 #include <map>
 #include <optional>
+#include <set>
 #include "services/InsightsEngine.h"
 #include "services/OximetryMotion.h"
 #include <sstream>
@@ -500,6 +502,8 @@ Json::Value QueryService::getSessions(int limit, int offset) {
     // differs.
     std::map<std::string, NightState> by_day;
     const auto hours = nightHourStates(*db_, device_id_);
+    std::set<std::string> as11_open;
+    for (const auto& n : as11OpenNights(*db_, device_id_)) as11_open.insert(n.date_folder);
     for (const auto& f : db_->listSyncFolders()) {
         if (!f.str_day.empty())
             by_day[f.str_day] = nightState(f, nightHourPassed(hours, f.date_folder));
@@ -520,8 +524,13 @@ Json::Value QueryService::getSessions(int limit, int offset) {
             const bool live = row.isMember("has_live") &&
                               !row["has_live"].isNull() &&
                               row["has_live"].asString() != "0";
-            row["night_state"] = live ? "live" : "complete";
-            row["partial"] = false;
+            // Issues #212, #214: an AirSense 11 Bluetooth night the machine's
+            // Summary has not ended (in progress, or its stored pages not read
+            // to the end) is partial, and can be recovered from the machine.
+            const bool ble_open = !live && as11_open.count(key) > 0;
+            row["night_state"] = live ? "live" : ble_open ? "partial" : "complete";
+            row["partial"] = ble_open;
+            if (ble_open) row["as11_recover"] = true;
             continue;
         }
         row["night_state"] = nightStateString(it->second);
@@ -668,7 +677,11 @@ Json::Value QueryService::getSessionDetail(const std::string& date) {
                 break;
             }
         }
-        state = open ? "live" : "complete";
+        // Issues #212, #214: a Bluetooth night not ended by the machine's Summary.
+        bool ble_open = false;
+        if (!open)
+            for (const auto& n : as11OpenNights(*db_, device_id_)) ble_open = ble_open || n.date_folder == key;
+        state = open ? "live" : ble_open ? "partial" : "complete";
     }
     for (auto& row : result) row["night_state"] = state;
 
@@ -842,7 +855,6 @@ Json::Value QueryService::getStatistics(const std::string& start, const std::str
         " " + sql::round("AVG(ahi)", 2, dt_) + " as avg_ahi,"
         " " + sql::round("MIN(ahi)", 2, dt_) + " as min_ahi,"
         " " + sql::round("MAX(ahi)", 2, dt_) + " as max_ahi,"
-        " " + sql::round(sql::stddev("ahi", dt_), 2, dt_) + " as stddev_ahi,"
         // SDD-024. One kind for the whole reporting period, by the same
         // MAX-over-text rule the night and session aggregates use: 'ungraded'
         // sorts after 'ahi', so a range containing ANY ungraded night reports
@@ -864,7 +876,45 @@ Json::Value QueryService::getStatistics(const std::string& start, const std::str
         " AND record_date >= " + sql::castDate(2, dt_) +
         " AND record_date <= " + sql::castDate(3, dt_);
 
-    return query(q, {device_id_, start, end});
+    Json::Value rows = query(q, {device_id_, start, end});
+
+    // Issue #218: the spread of the nightly AHI, worked out here and not in
+    // SQL. The engines disagree (PostgreSQL's STDDEV is the sample's, MySQL's
+    // the population's, SQLite has none, which the report printed as 0.0).
+    // The sample standard deviation, as the assistant's get_statistics gives
+    // it, so the two never show different numbers for the same nights. Null
+    // with fewer than two nights that have an AHI: there is no spread to state.
+    std::vector<double> ahi;
+    for (const auto& r : query(
+             "SELECT ahi FROM cpap_daily_summary WHERE device_id = " + sql::param(1, dt_) +
+                 " AND record_date >= " + sql::castDate(2, dt_) +
+                 " AND record_date <= " + sql::castDate(3, dt_) + " AND ahi IS NOT NULL",
+             {device_id_, start, end})) {
+        const Json::Value& v = r["ahi"];
+        if (v.isNumeric()) ahi.push_back(v.asDouble());
+        else if (v.isString() && !v.asString().empty()) {
+            try { ahi.push_back(std::stod(v.asString())); } catch (...) {}
+        }
+    }
+    if (rows.isArray() && rows.size() > 0) {
+        const auto sd = sampleStddev(ahi);
+        rows[0]["stddev_ahi"] = sd ? Json::Value(std::round(*sd * 100.0) / 100.0) : Json::Value(Json::nullValue);
+    }
+    return rows;
+}
+
+std::optional<double> sampleStddev(const std::vector<double>& values) {
+    if (values.size() < 2) return std::nullopt;
+    // Welford: one pass, steady for values of any size.
+    double mean = 0, m2 = 0;
+    std::size_t n = 0;
+    for (const double v : values) {
+        ++n;
+        const double d = v - mean;
+        mean += d / static_cast<double>(n);
+        m2 += d * (v - mean);
+    }
+    return std::sqrt(m2 / static_cast<double>(n - 1));
 }
 
 Json::Value QueryService::getSummaries(const std::string& period, int limit) {

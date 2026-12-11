@@ -26,6 +26,7 @@
       "live": "LIVE",
       "partial": "Partial",
       "partialTitle": "The file transfer settled without this night's summary record. Shown for completeness, but left out of compliance and trend averages.",
+      "partialBleTitle": "Not finished: the machine has not yet confirmed the end of this night, or part of it could not be read from the machine over Bluetooth.",
       "done": "Done"
     },
     "actions": {
@@ -37,6 +38,9 @@
       "generating": "Generating...",
       "uploadSleepHq": "Upload to SleepHQ",
       "removeNight": "Remove night",
+      "recover": "Recover from the machine",
+      "recoverTitle": "Read this night again from the machine over Bluetooth: now if it answers, otherwise the next time it does.",
+      "recoverAsked": "Asked: recovered when the machine answers",
       "removeConfirm": "Remove the night of {{date}} from the database? Its sessions, daily summary and O2 ring data are deleted, and the night is not imported again. Restore it from Removed nights below the list, or upload a card that holds it."
     },
     "loadMore": "Load more",

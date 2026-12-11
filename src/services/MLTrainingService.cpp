@@ -1,5 +1,6 @@
 #include "utils/TimeCompat.h"
 #include "services/MLTrainingService.h"
+#include "database/SqlDialect.h"
 #include "mqtt_client.h"
 
 #include <spdlog/spdlog.h>
@@ -136,7 +137,8 @@ Json::Value MLTrainingService::getStatus() const {
             status["status"] = "idle";
             status["last_trained"] = Json::nullValue;
         } else {
-            status["status"] = last_result_.success ? "idle" : "error";
+            status["status"] = last_result_.success ? "idle"
+                             : last_result_.insufficient_data ? "waiting" : "error";
             status["last_trained"] = last_result_.timestamp;
             if (!last_result_.error.empty()) {
                 status["last_error"] = last_result_.error;
@@ -157,6 +159,11 @@ Json::Value MLTrainingService::getStatus() const {
 
     status["schedule"] = config_.schedule;
     status["min_days"] = config_.min_days;
+    // Issue #215: "27 of 30 days", until there are enough.
+    if (const int waiting = waiting_days_.load(); waiting >= 0) {
+        status["waiting"] = true;
+        status["days_available"] = waiting;
+    }
 
     // Include last predictions
     {
@@ -199,6 +206,7 @@ void MLTrainingService::runLoop() {
         spdlog::info("MLTrainingService: starting training pipeline");
         publishTrainingStatus("training");
 
+        last_attempt_time_ = std::chrono::system_clock::now();
         try {
             auto result = runTrainingPipeline();
 
@@ -206,6 +214,18 @@ void MLTrainingService::runLoop() {
                 std::lock_guard<std::mutex> lock(result_mutex_);
                 last_result_ = result;
             }
+
+            if (result.insufficient_data) {
+                // Issue #215: a wait, not a failure. Not tried again until there
+                // are enough days (shouldTrainNow counts them), so this is said
+                // once and not every minute.
+                waiting_days_ = result.days_available;
+                spdlog::info("MLTrainingService: waiting for therapy days: {} of {} needed",
+                             result.days_available, config_.min_days);
+                publishTrainingStatus("waiting");
+                continue;
+            }
+            waiting_days_ = -1;
 
             if (result.success) {
                 saveModels();
@@ -246,13 +266,6 @@ void MLTrainingService::runLoop() {
 }
 
 bool MLTrainingService::shouldTrainNow() const {
-    auto now = std::chrono::system_clock::now();
-
-    // Never trained and no models on disk
-    if (last_train_time_.time_since_epoch().count() == 0 && !models_loaded_) {
-        return true;
-    }
-
     // Determine interval from schedule
     std::chrono::hours interval(168);  // default: weekly
     if (config_.schedule == "daily") {
@@ -263,7 +276,12 @@ bool MLTrainingService::shouldTrainNow() const {
         interval = std::chrono::hours(720);
     }
 
-    return (now - last_train_time_) >= interval;
+    // Issue #215: waiting for data costs one COUNT, not a training run.
+    const int waiting = waiting_days_.load();
+    const int days_now = waiting >= 0 ? countTrainingDays() : 0;
+    return trainingDue(waiting, days_now, config_.min_days,
+                       last_attempt_time_.time_since_epoch().count() != 0, models_loaded_,
+                       std::chrono::system_clock::now() - last_attempt_time_, interval);
 }
 
 // ---------------------------------------------------------------------------
@@ -282,6 +300,32 @@ static double jsonToDouble(const Json::Value& row, const char* key) {
     return 0.0;
 }
 
+std::string MLTrainingService::trainingDaysWhere() const {
+    std::string where = "WHERE duration_minutes > 60 ";
+    if (config_.max_training_days > 0 && db_) {
+        // The window in each engine's own words (it was PostgreSQL's
+        // "CURRENT_DATE - INTERVAL 'N days'", which SQLite and MySQL refuse).
+        where += "AND record_date >= " + sql::currentDateMinus(config_.max_training_days, db_->dbType()) + " ";
+    }
+    return where;
+}
+
+int MLTrainingService::countTrainingDays() const {
+    if (!db_ || !db_->isConnected()) return 0;
+    const auto rows = db_->executeQuery("SELECT COUNT(*) AS n FROM cpap_daily_summary " + trainingDaysWhere());
+    if (rows.empty()) return 0;
+    const Json::Value& n = rows[0]["n"];
+    return n.isString() ? std::atoi(n.asCString()) : n.asInt();
+}
+
+bool MLTrainingService::trainingDue(int waiting_days, int days_now, int min_days, bool ever_attempted,
+                                    bool models_loaded, std::chrono::system_clock::duration since_last_attempt,
+                                    std::chrono::hours interval) {
+    if (waiting_days >= 0) return days_now >= min_days;
+    if (!ever_attempted && !models_loaded) return true;
+    return since_last_attempt >= interval;
+}
+
 std::vector<ml::DailyRecord> MLTrainingService::loadTrainingData() {
     std::vector<ml::DailyRecord> records;
 
@@ -295,14 +339,7 @@ std::vector<ml::DailyRecord> MLTrainingService::loadTrainingData() {
         "mask_press_50, mask_press_95, mask_press_max, "
         "leak_50, leak_95, leak_max, "
         "resp_rate_50, tid_vol_50, min_vent_50 "
-        "FROM cpap_daily_summary "
-        "WHERE duration_minutes > 60 ";
-
-    if (config_.max_training_days > 0) {
-        sql += "AND record_date >= CURRENT_DATE - INTERVAL '" +
-               std::to_string(config_.max_training_days) + " days' ";
-    }
-    sql += "ORDER BY record_date";
+        "FROM cpap_daily_summary " + trainingDaysWhere() + "ORDER BY record_date";
 
     auto rows = db_->executeQuery(sql);
 
@@ -356,6 +393,8 @@ MLTrainingService::TrainingResult MLTrainingService::runTrainingPipeline() {
     if (static_cast<int>(data.size()) < config_.min_days) {
         result.error = "Insufficient data: " + std::to_string(data.size()) +
                        " days (need " + std::to_string(config_.min_days) + ")";
+        result.insufficient_data = true;
+        result.days_available = static_cast<int>(data.size());
         return result;
     }
 

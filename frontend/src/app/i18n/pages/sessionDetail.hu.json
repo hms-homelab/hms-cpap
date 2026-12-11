@@ -1,6 +1,7 @@
 {
   "sessionDetail": {
     "overview": "Áttekintés",
+    "gauges": { "duration": "Időtartam", "events": "esemény" },
     "stats": {
       "night": "Éjszaka",
       "view": "Látható",

@@ -20,7 +20,7 @@
   <!-- Twelve columns cannot fit a phone, and squeezing them would make the
        numbers unreadable, so the table scrolls inside its own strip rather than
        dragging the whole page sideways. -->
-  <div class="table-scroll" *ngIf="sessions.length > 0">
+  <div class="table-scroll" *ngIf="sessions.length > 0" (scroll)="placeMenu()">
   <table class="session-table">
     <thead>
       <!-- OA / CA / H / RERA are the parser's own event abbreviations and stay
@@ -57,7 +57,7 @@
                 [title]="'sessions.badge.summaryOnlyTitle' | translate">{{ 'sessions.badge.summaryOnly' | translate }}</span>
           <span *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s) && isLive(s)" class="live-badge">{{ 'sessions.badge.live' | translate }}</span>
           <span *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s) && !isLive(s) && isPartial(s)" class="partial-badge"
-                [title]="'sessions.badge.partialTitle' | translate">{{ 'sessions.badge.partial' | translate }}</span>
+                [title]="(s.as11_recover ? 'sessions.badge.partialBleTitle' : 'sessions.badge.partialTitle') | translate">{{ 'sessions.badge.partial' | translate }}</span>
           <span *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s) && !isLive(s) && !isPartial(s)" class="done-badge">{{ 'sessions.badge.done' | translate }}</span>
         </td>
         <td>{{ fmtDuration(s.duration_hours) }}</td>
@@ -99,12 +99,21 @@
           <div class="actions-inner">
             <div class="menu-wrap" *ngIf="!s.archive_only">
             <button class="menu-btn" (click)="toggleMenu($event, s.sleep_day || sleepDay(s.session_start))">⋮</button>
-            <div class="dropdown" *ngIf="openMenu === (s.sleep_day || sleepDay(s.session_start))">
+            <div class="dropdown" *ngIf="openMenu === (s.sleep_day || sleepDay(s.session_start))"
+                 [style.top.px]="menuPos.top" [style.bottom.px]="menuPos.bottom" [style.right.px]="menuPos.right">
               <button *ngIf="isLive(s)" class="danger"
                 [disabled]="actionInProgress[s.sleep_day || sleepDay(s.session_start)]"
                 (click)="forceComplete($event, s)">
                 <i class="fa-solid fa-flag-checkered"></i>
                 {{ actionInProgress[s.sleep_day || sleepDay(s.session_start)] ? '...' : ('sessions.actions.forceDone' | translate) }}
+              </button>
+              <!-- Issue #212: Bluetooth mode only, a partial Bluetooth night. -->
+              <button *ngIf="canRecoverAs11(s)"
+                [disabled]="actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_rec']"
+                [title]="'sessions.actions.recoverTitle' | translate"
+                (click)="recoverAs11($event, s)">
+                <i class="fa-brands fa-bluetooth-b"></i>
+                {{ actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_rec'] ? '...' : ('sessions.actions.recover' | translate) }}
               </button>
               <button *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s)"
                 [disabled]="actionInProgress[(s.sleep_day || sleepDay(s.session_start)) + '_sum']"

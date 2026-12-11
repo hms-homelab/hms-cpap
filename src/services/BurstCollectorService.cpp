@@ -31,6 +31,8 @@
 #include "utils/FileUtils.h"
 #include "utils/CheckpointSizes.h"
 #include "utils/NightQuiet.h"
+#include "utils/As11OpenNights.h"
+#include "services/As11StoredNight.h"
 #include "utils/SessionEnd.h"
 #include "utils/SessionFileRefs.h"
 #include "utils/MisfiledSessionPaths.h"
@@ -654,8 +656,25 @@ As11NightImport::Result BurstCollectorService::importAs11Nights() {
     db_service_->updateDeviceLastSeen(device_id_);
     announceSaved(r.saved);   // SDD-013 D-701-3
 
-    // The newest night it saved, published as a card night is when it is
-    // over: the session, its metrics and summary, the range summaries if due.
+    // Issue #214: a stream ending is not the night ending. The machine drops
+    // the link and takes it back within seconds while therapy goes on, and
+    // each drop lands here. So the night is in progress, published partial,
+    // until the machine's Summary says it is over (endAs11Nights). A night
+    // already over that grows again (the mask back on) is in progress again.
+    const auto now = std::chrono::system_clock::now();
+    std::set<std::string> opened;
+    for (std::size_t i = 0; i < r.saved.size() && i < r.saved_nights.size(); ++i) {
+        if (!r.saved[i].session_start) continue;
+        noteAs11NightOpen(*db_service_, device_id_, r.saved_nights[i], *r.saved[i].session_start, now);
+        opened.insert(r.saved_nights[i]);
+    }
+    for (const auto& night : opened) {
+        if (data_publisher_) data_publisher_->publishNightPartial(night, true);
+        std::cout << "AirSense11: night " << night
+                  << " in progress until the machine's Summary says it is over" << std::endl;
+    }
+
+    // What is stored is still shown at once: the session itself.
     const auto& latest = r.saved.back();
     if (!latest.session_start || !data_publisher_) return r;
     // The night's machine may have named itself since start-up (its
@@ -663,11 +682,6 @@ As11NightImport::Result BurstCollectorService::importAs11Nights() {
     // that goes with this session carries the model.
     refreshCardIdentity();
     data_publisher_->publishSession(latest);
-    const bool full = publishNightOutcome(*latest.session_start);
-    data_publisher_->publishSessionCompleted();
-    if (full) runRangeSummariesIfDue();
-    if (app_config_ && app_config_->sleephq.auto_on_session)
-        SleepHqExportService::getInstance().markDirty(strDayForSessionStart(*latest.session_start));
     return r;
 }
 
@@ -2531,6 +2545,53 @@ void BurstCollectorService::noteAs11Pull(const AirSense11Pull::Result& r) {
     }
 }
 
+int BurstCollectorService::requestAs11Recover(const std::string& night) {
+    // Bluetooth mode only: the machine read over this host's own Bluetooth.
+    if (!app_config_ || !app_config_->airsense11_ble.enabled || !airSense11BleCompiled() || !db_service_)
+        return 409;
+    if (night.size() != 8 || !std::all_of(night.begin(), night.end(), ::isdigit)) return 400;
+    bool open = false;
+    for (const auto& n : as11OpenNights(*db_service_, device_id_)) open = open || n.date_folder == night;
+    if (!open) return 404;   // only a night still partial is recovered
+    // The marker goes for every machine kept here (normally the one): the
+    // next Summary read that reaches the machine pulls the night again.
+    std::error_code ec;
+    const std::filesystem::path as11_root = std::filesystem::path(AppConfig::dataDir()) / "as11";
+    for (const auto& d : std::filesystem::directory_iterator(as11_root, ec))
+        if (d.is_directory(ec)) clearStoredNightDone(d.path().string(), night);
+    {
+        std::lock_guard<std::mutex> lk(as11_recover_mtx_);
+        const std::string day = night.substr(0, 4) + "-" + night.substr(4, 2) + "-" + night.substr(6, 2);
+        if (as11_reach_back_.empty() || day < as11_reach_back_) as11_reach_back_ = day;
+    }
+    std::cout << "AirSense11: night " << night
+              << " is to be recovered from the machine the next time it answers" << std::endl;
+    as11_summary_due_ = true;
+    return 202;
+}
+
+void BurstCollectorService::applyAs11ReachBack() {
+    if (!airsense11_pull_) return;
+    std::lock_guard<std::mutex> lk(as11_recover_mtx_);
+    if (as11_reach_back_.empty()) return;
+    airsense11_pull_->reachBackTo(as11_reach_back_);
+    as11_reach_back_.clear();
+}
+
+void BurstCollectorService::afterAs11Pull(const AirSense11Pull::Result& r) {
+    noteAs11Pull(r);
+    if (!r.asked) return;
+    // Issue #212: the read recovered minutes the stream missed from the
+    // machine's stored pages and wrote them into the night, which asks for an
+    // import. They are imported now, before the Summary may say the night is
+    // over: imported after, they would be growth that reopens a night the
+    // same read has just finished. They come from that same read, so the
+    // Summary still speaks for them.
+    if (as11_import_due_.exchange(false)) importAs11Nights();
+    // Issue #214: the Summary is the machine's word on the nights in progress.
+    endAs11Nights(r, std::chrono::system_clock::now());
+}
+
 bool BurstCollectorService::fileDoneOnRecord(const std::string& folder,
                                              const std::string& name) const {
     const auto it = stored_listings_.find(folder);
@@ -3337,7 +3398,8 @@ bool BurstCollectorService::executeBurstCycle() {
     // unchanged, and on a machine whose card cannot be read it finds nothing.
     if (airsense11_pull_) {
         try {
-            noteAs11Pull(airsense11_pull_->run(std::chrono::steady_clock::now()));
+            applyAs11ReachBack();   // issue #212
+            afterAs11Pull(airsense11_pull_->run(std::chrono::steady_clock::now()));
         } catch (const std::exception& e) {
             std::cerr << "AirSense11: Failed (non-fatal): " << e.what() << std::endl;
         }
@@ -5286,39 +5348,98 @@ int BurstCollectorService::announceQuietNights(std::chrono::system_clock::time_p
     for (std::size_t i = 0; i < nights.size(); ++i) {
         const auto& n = nights[i];
         const std::chrono::system_clock::time_point start{std::chrono::seconds(n.newest_start)};
-        // A night removed since its growth was recorded (SDD-029) has nothing
-        // to announce; it is still marked, so it is not asked about again.
-        const bool exists = db_service_->sessionExists(device_id_, start);
-        const STRDailyRecord* rec = exists ? strRecordForNight(start) : nullptr;
-        markNightAnnounced(*db_service_, device_id_, n.date_folder, now,
-                           rec ? strSignature(*rec) : "");
-        if (!exists) continue;
+        if (!announceNight(n.date_folder, start, now, i == 0)) continue;
         ++announced;
         std::cout << "CPAP: night " << n.date_folder << " had no growth for "
                   << kNightQuiet.count() << " min, it is over"
-                  << (rec ? "" : " (the STR has no record for it yet)") << std::endl;
+                  << (strRecordForNight(start) ? "" : " (the STR has no record for it yet)") << std::endl;
+    }
+    return announced;
+}
 
-        // SDD-078 D2: the night's close is when its Garmin SpO2 is asked for.
-        {
-            std::lock_guard<std::mutex> lk(night_closed_mu_);
-            for (const auto& f : night_closed_) f(n.date_folder);
+bool BurstCollectorService::announceNight(const std::string& date_folder,
+                                          std::chrono::system_clock::time_point start,
+                                          std::chrono::system_clock::time_point now, bool with_outcome) {
+    // A night removed since its growth was recorded (SDD-029) has nothing
+    // to announce; it is still marked, so it is not asked about again.
+    const bool exists = db_service_->sessionExists(device_id_, start);
+    const STRDailyRecord* rec = exists ? strRecordForNight(start) : nullptr;
+    markNightAnnounced(*db_service_, device_id_, date_folder, now, rec ? strSignature(*rec) : "");
+    if (!exists) return false;
+
+    // SDD-078 D2: the night's close is when its Garmin SpO2 is asked for.
+    {
+        std::lock_guard<std::mutex> lk(night_closed_mu_);
+        for (const auto& f : night_closed_) f(date_folder);
+    }
+    // SDD-013 D-701-3: and it landed, with its STR row, which the local
+    // sleep model writes its summary from.
+    night_landed::announce(date_folder, strRecordForDay(date_folder));
+
+    // D5: SleepHQ gets it now, with no second quiet window. Not a night
+    // whose transfer never finished (D3): its files are still arriving,
+    // and the landing that completes them is growth, which announces the
+    // night again an hour later, whole.
+    if (app_config_ && app_config_->sleephq.auto_on_session && !isNightPartial(start))
+        SleepHqExportService::getInstance().markSettled(date_folder);
+
+    if (with_outcome && data_publisher_) {
+        const bool full = publishNightOutcome(start);
+        data_publisher_->publishSessionCompleted();
+        if (full) runRangeSummariesIfDue();
+    }
+    return true;
+}
+
+int BurstCollectorService::endAs11Nights(const AirSense11Pull::Result& r,
+                                         std::chrono::system_clock::time_point now) {
+    // Issue #214: only a Summary that came is a word on any night.
+    if (!db_service_ || !r.asked || !r.error.empty()) return 0;
+    const auto open = as11OpenNights(*db_service_, device_id_);
+    if (open.empty()) return 0;
+
+    As11SummaryWord word;
+    word.pulled_at  = as11_open::epochOf(now);
+    word.in_therapy = r.in_therapy;
+    word.days.insert(r.used_days.begin(), r.used_days.end());
+
+    const std::set<std::string> not_recovered(r.not_recovered.begin(), r.not_recovered.end());
+    std::vector<As11OpenNight> ended;
+    for (const auto& n : open) {
+        const std::chrono::system_clock::time_point start{std::chrono::seconds(n.newest_start)};
+        // Issue #212: a night whose stored pages were not read to the end is
+        // not over: it stays partial, and the person can ask to recover it.
+        if (not_recovered.count(n.date_folder)) {
+            std::cout << "AirSense11: night " << n.date_folder
+                      << " stays partial: its stored pages were not read to the end" << std::endl;
+            continue;
         }
-        // SDD-013 D-701-3: and it landed, with its STR row, which the local
-        // sleep model writes its summary from.
-        night_landed::announce(n.date_folder, strRecordForDay(n.date_folder));
+        if (as11NightEnded(n, strDayForSessionStart(start), word)) { ended.push_back(n); continue; }
+        std::cout << "AirSense11: night " << n.date_folder << " still in progress ("
+                  << (word.in_therapy ? "the machine is in therapy"
+                                      : "the machine's Summary does not carry it yet")
+                  << ")" << std::endl;
+    }
+    if (ended.empty()) return 0;
 
-        // D5: SleepHQ gets it now, with no second quiet window. Not a night
-        // whose transfer never finished (D3): its files are still arriving,
-        // and the landing that completes them is growth, which announces the
-        // night again an hour later, whole.
-        if (app_config_ && app_config_->sleephq.auto_on_session && !isNightPartial(start))
-            SleepHqExportService::getInstance().markSettled(n.date_folder);
+    // The STR once, before anything is published, as announceQuietNights does.
+    announcing_ = true;
+    processSessionSummary();
+    announcing_ = false;
 
-        if (i == 0 && data_publisher_) {
-            const bool full = publishNightOutcome(start);
-            data_publisher_->publishSessionCompleted();
-            if (full) runRangeSummariesIfDue();
-        }
+    int announced = 0;
+    for (std::size_t i = 0; i < ended.size(); ++i) {
+        const auto& n = ended[i];
+        const std::chrono::system_clock::time_point start{std::chrono::seconds(n.newest_start)};
+        closeAs11Night(*db_service_, device_id_, n.date_folder);
+        // The night's row in the quiet ledger, announced at once: a later STR
+        // that revises the night republishes it (SDD-046 D4), as for any night.
+        noteNightGrowth(*db_service_, device_id_, n.date_folder, start, now);
+        // The outcome once, for the newest night ended (ended is oldest first).
+        if (!announceNight(n.date_folder, start, now, i + 1 == ended.size())) continue;
+        ++announced;
+        std::cout << "AirSense11: night " << n.date_folder
+                  << " is over: the machine's Summary carries it, out of therapy" << std::endl;
     }
     return announced;
 }
@@ -6024,22 +6145,24 @@ void BurstCollectorService::runLoop() {
             // reloadConfig() the loop top runs; it does nothing when clean.
             reloadConfig();
 
+            // SDD-057 D9: the night's files are complete: it is a session now,
+            // in progress until a Summary says it is over (issue #214). Before
+            // the Summary below, so that Summary is one taken after the night
+            // last grew, which is the only kind that can end it.
+            if (as11_import_due_.exchange(false)) importAs11Nights();
             // SDD-057: a night's Bluetooth stream ended; its Summary day now.
             // The same flag is a person's "Pull the summary now" (SDD-062).
             if (as11_summary_due_.exchange(false) && airsense11_pull_) {
                 try {
+                    applyAs11ReachBack();   // issue #212
                     const auto r = airsense11_pull_->pullNow();
-                    noteAs11Pull(r);
+                    afterAs11Pull(r);
                     std::cout << "AirSense11: a pull out of turn, " << r.written << " day(s) written"
                               << (r.error.empty() ? "" : " (" + r.error + ")") << std::endl;
                 } catch (const std::exception& e) {
                     std::cerr << "AirSense11: after-night pull failed (non-fatal): " << e.what() << std::endl;
                 }
             }
-            // SDD-057 D9: the night's files are complete: it is a session now.
-            // After the Summary above, so its STR day is there for the
-            // summary the night publishes with.
-            if (as11_import_due_.exchange(false)) importAs11Nights();
             // #108: "Pair a different machine", then the machine the pairing
             // belongs to, into the config. In that order: a pairing made
             // right after the forget is saved, not forgotten.

@@ -57,15 +57,48 @@
         </ng-container>
       </div>
 
-      <!-- Machine -->
-      <h4 class="group-title">{{ 'equipment.group.machine' | translate }}</h4>
-      <div class="empty" *ngIf="!machine">{{ 'equipment.empty.machine' | translate }}</div>
+      <!-- Each section adds its own kind of item, from a button in its heading. -->
+      <ng-template #addPicker let-kind="kind">
+        <div class="add-row" *ngIf="addingFor === kind">
+          <select [(ngModel)]="addTypeKey">
+            <option value="">{{ 'equipment.add.placeholder' | translate }}</option>
+            <!-- t.label is the server's equipment-type catalog label. -->
+            <option *ngFor="let t of typesFor(kind)" [value]="t.type_key">{{ t.label }}</option>
+          </select>
+          <button class="mini-btn" (click)="addItem()" [disabled]="busy || !addTypeKey">
+            <i class="fa-solid fa-plus"></i> {{ 'equipment.add.button' | translate }}
+          </button>
+          <button class="mini-btn ghost" (click)="cancelAdd()">{{ 'common.cancel' | translate }}</button>
+        </div>
+      </ng-template>
+
+      <!-- Machine: one per setup, so its Add (on the right, as in every
+           section) goes away once the setup has one, as an accessory's does. -->
+      <div class="group-head">
+        <h4 class="group-title">{{ 'equipment.group.machine' | translate }}</h4>
+        <button class="mini-btn" *ngIf="!machine && addingFor !== 'machine'" (click)="startAdd('machine')">
+          <i class="fa-solid fa-plus"></i> {{ 'equipment.add.button' | translate }}
+        </button>
+      </div>
+      <ng-container [ngTemplateOutlet]="addPicker" [ngTemplateOutletContext]="{ kind: 'machine' }"></ng-container>
+      <div class="empty" *ngIf="!machine && addingFor !== 'machine'">{{ 'equipment.empty.machine' | translate }}</div>
       <div class="item-card machine-card" *ngIf="machine as m">
         <ng-container [ngTemplateOutlet]="itemBody" [ngTemplateOutletContext]="{ item: m }"></ng-container>
       </div>
 
       <!-- Accessories -->
-      <h4 class="group-title">{{ 'equipment.group.accessories' | translate }}</h4>
+      <!-- One button per accessory not in the setup yet: it adds that one at
+           once, and goes away while it is added and once it is there. -->
+      <div class="group-head">
+        <h4 class="group-title">{{ 'equipment.group.accessories' | translate }}</h4>
+        <div class="add-chips" *ngIf="accessoryTypesToAdd.length">
+          <button class="mini-btn" *ngFor="let t of accessoryTypesToAdd" (click)="addItem(t.type_key)"
+                  [disabled]="busy">
+            <!-- t.label is the server's equipment-type catalog label. -->
+            <app-equipment-art [typeKey]="t.type_key" [size]="18" /> {{ t.label }}
+          </button>
+        </div>
+      </div>
       <div class="empty" *ngIf="accessories.length === 0">{{ 'equipment.empty.accessories' | translate }}</div>
       <div class="item-card" *ngFor="let it of accessories">
         <ng-container [ngTemplateOutlet]="itemBody" [ngTemplateOutletContext]="{ item: it }"></ng-container>
@@ -77,14 +110,17 @@
         is the same mental object, the upkeep of this setup, so it does not earn
         a nav entry of its own.
       -->
-      <h4 class="group-title">{{ 'equipment.group.cleaning' | translate }}</h4>
-
-      <div class="empty" *ngIf="cleaning.length === 0">
-        {{ 'equipment.empty.cleaning' | translate }}
+      <div class="group-head">
+        <h4 class="group-title">{{ 'equipment.group.cleaning' | translate }}</h4>
+        <!-- The suggested cleaning tasks are the cleaning the app can add. -->
         <button class="mini-btn" (click)="addSuggested()" [disabled]="suggesting">
           <i class="fa-solid fa-wand-magic-sparkles"></i>
           {{ (suggesting ? 'equipment.cleaning.adding' : 'equipment.cleaning.addSuggested') | translate }}
         </button>
+      </div>
+
+      <div class="empty" *ngIf="cleaning.length === 0">
+        {{ 'equipment.empty.cleaning' | translate }}
         <div class="hint">
           {{ 'equipment.cleaning.suggestHint' | translate }}
         </div>
@@ -138,24 +174,6 @@
         </div>
       </div>
 
-      <div class="add-row" *ngIf="cleaning.length > 0">
-        <button class="mini-btn ghost" (click)="addSuggested()" [disabled]="suggesting">
-          <i class="fa-solid fa-wand-magic-sparkles"></i>
-          {{ (suggesting ? 'equipment.cleaning.adding' : 'equipment.cleaning.addSuggested') | translate }}
-        </button>
-      </div>
-
-      <!-- Add from the catalog -->
-      <div class="add-row">
-        <select [(ngModel)]="addTypeKey">
-          <option value="">{{ 'equipment.add.placeholder' | translate }}</option>
-          <!-- t.label is the server's equipment-type catalog label. -->
-          <option *ngFor="let t of addableTypes" [value]="t.type_key">{{ t.label }}</option>
-        </select>
-        <button class="mini-btn" (click)="addItem()" [disabled]="busy || !addTypeKey">
-          <i class="fa-solid fa-plus"></i> {{ 'equipment.add.button' | translate }}
-        </button>
-      </div>
     </div>
   </ng-container>
 </div>
@@ -163,6 +181,7 @@
 <!-- One card body, used for the machine and every accessory -->
 <ng-template #itemBody let-item="item">
   <div class="item-head">
+    <app-equipment-art [typeKey]="item.type_key" [variant]="item.variant" [brand]="item.brand" [model]="item.model" />
     <span class="item-type">{{ typeLabel(item.type_key) }}</span>
     <span class="item-name" *ngIf="!isEditing(item)">
       {{ item.brand || item.model ? (item.brand + ' ' + item.model).trim() : ('equipment.item.unnamed' | translate) }}
