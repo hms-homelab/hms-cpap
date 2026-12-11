@@ -39,6 +39,9 @@ public:
         std::unique_ptr<CPAPSession> parsed;
         uint32_t number = 0;
         bool closed = false;   ///< its summary (.B01) is on the card
+        /// Every file the session was read from, so the card row records its
+        /// files with source "card" (SDD-077 D1).
+        std::vector<std::string> files;
     };
 
     struct Read {

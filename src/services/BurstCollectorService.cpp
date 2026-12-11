@@ -5427,7 +5427,21 @@ bool BurstCollectorService::executePhilipsBurst() {
     }
     philips_encrypted_logged_ = false;
     std::vector<CardSession> sessions;
-    for (auto& s : read.sessions) sessions.push_back({std::move(s.parsed), s.closed ? 1 : 0});
+    // Each card session records its files with source "card", relative to the
+    // card folder's parent (e.g. "card-ds2/P2/00000001.001").
+    std::filesystem::path card_base = std::filesystem::path(read.card_dir).lexically_normal();
+    if (card_base.filename().empty()) card_base = card_base.parent_path();
+    for (auto& s : read.sessions) {
+        CardSession cs{std::move(s.parsed), s.closed ? 1 : 0};
+        for (const auto& f : s.files) {
+            const std::filesystem::path p = std::filesystem::path(f).lexically_normal();
+            const std::string ext = p.extension().string();   // ".001", ".002", ".005"
+            const std::string kind = ext.size() == 4 ? "b" + ext.substr(2) : "ds2";
+            cs.file_refs.push_back({kind, p.lexically_relative(card_base.parent_path()).generic_string(),
+                                    kSourceCard});
+        }
+        sessions.push_back(std::move(cs));
+    }
     storeCardSessions(std::move(sessions), "Philips", cycle_start);
     return true;
 }
@@ -5477,6 +5491,17 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
         CardSeen seen_value{s.duration_seconds.value_or(0) * 2 + (closed == 1 ? 1 : 0),
                             s.events.size()};
         const bool is_newest = i + 1 == sessions.size();
+        // SDD-077 D2/D5 on this path too: the card wins the stretch it carries.
+        // Every stored Bluetooth copy (constructed files, e.g. "ble-ds2")
+        // overlapping this card session is deleted BEFORE the card is saved, so
+        // the save is a clean insert and never merges into the Bluetooth row
+        // (INSERT OR IGNORE would keep both sets of events). A card row
+        // (source "card", or no files recorded) is never touched.
+        {
+            const auto card_end = std::max(start, dataEndOf(s).value_or(start));
+            if (As11NightImport::replaceConstructedFiles(*db_service_, device_id_, start, card_end) > 0)
+                card_seen_.erase(key);
+        }
         const bool stored = db_service_->sessionExists(device_id_, start);
         // SDD-058 D4, gate open: the set the index would be counted from if
         // the session is not being written now; still live inside the quiet
@@ -5517,6 +5542,9 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
             std::cerr << "CPAP: " << what << " session could not be saved" << std::endl;
             continue;
         }
+        // Record the session's card files with source "card" (SDD-077 D1).
+        if (!sessions[i].file_refs.empty())
+            db_service_->replaceSessionFiles(device_id_, start, sessions[i].file_refs);
         if (sessions[i].computed &&
             !storeComputedEvents(*db_service_, device_id_, start, s.computed_events, index_from))
             std::cerr << "CPAP: " << what << " session's computed events could not be saved"
