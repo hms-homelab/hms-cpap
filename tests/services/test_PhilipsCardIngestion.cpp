@@ -228,6 +228,53 @@ TEST_F(PhilipsCardTest, AnEncryptedCardInTheFolderStoresNothing) {
     EXPECT_EQ(v.isString() ? std::stoi(v.asString()) : v.asInt(), 0);
 }
 
+// A DreamStation 2's Bluetooth night stays the night (Ds2BluetoothNight.h): an
+// unencrypted card read by this path is kept beside it, never stored over it.
+// hms-cpap cannot decrypt a DreamStation 2 card, so the night it decoded from
+// Bluetooth is the one it shows; the card's files stay in the card folder.
+TEST_F(PhilipsCardTest, ACardSessionIsKeptBesideTheBluetoothNight) {
+    stage(root_, kBlocks, true);
+    const auto read = PhilipsCardIngestion(root_.string()).readSessions("dev", "DreamStation 2");
+    ASSERT_TRUE(read.ok);
+    ASSERT_EQ(read.sessions.size(), 1u);
+    const auto start = *read.sessions[0].parsed->session_start;
+
+    auto db = std::make_shared<SQLiteDatabase>((root_ / "cpap.db").string());
+    ASSERT_TRUE(db->connect());
+    BurstCollectorService svc(60);
+    svc.injectDependenciesForTest(
+        db, nullptr,
+        std::make_unique<DataPublisherService>(std::shared_ptr<hms::MqttClient>{}, db));
+    svc.usePhilipsCardForTest(root_.string());
+
+    CPAPSession ble;
+    ble.device_id = svc.deviceIdForTest();
+    ble.device_name = "DreamStation 2";
+    ble.manufacturer = DeviceManufacturer::PHILIPS;
+    ble.session_start = start;
+    ble.duration_seconds = 600;
+    ble.calculateMetrics();
+    ASSERT_TRUE(db->saveSession(ble));
+    ASSERT_TRUE(db->replaceSessionFiles(svc.deviceIdForTest(), start,
+                                        {{"b05", "ds2/X/P0/00000040.B05", kSourceBleDs2}}));
+
+    svc.runBurstCycleForTest();
+    svc.runBurstCycleForTest();   // a second look changes nothing either
+    const auto count = [&](const std::string& sql) {
+        const Json::Value rows = db->executeQuery(sql, {svc.deviceIdForTest()});
+        const Json::Value& v = rows[0]["v"];
+        return v.isString() ? std::stoi(v.asString()) : v.asInt();
+    };
+    EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_sessions WHERE device_id = ?"), 1);
+    EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_session_files f JOIN cpap_sessions s ON s.id = f.session_id "
+                    "WHERE s.device_id = ? AND f.source = 'ble-ds2'"),
+              1) << "the Bluetooth night is untouched";
+    EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_sessions WHERE device_id = ? AND duration_seconds = 600"), 1)
+        << "its figures are the Bluetooth night's, not the card's";
+    EXPECT_TRUE(fs::exists(root_ / "P-SERIES" / "PXLIVE01" / "P0" / "00000040.B01"))
+        << "the card's files stay beside it";
+}
+
 // ── Through an ez Share, or a Mule & Miner in proxy mode ────────────────────
 
 namespace {

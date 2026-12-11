@@ -369,8 +369,12 @@ TEST_F(OscarTest, AStoredCardSessionIsNotStoredAgainAfterARestart) {
     EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_sessions WHERE device_id = ?"), 1);
 }
 
-// Section 7 item 4 (D5): a Bluetooth copy of the stretch is replaced by the card's.
-TEST_F(OscarTest, TheCardReplacesABluetoothCopyOfTheSameStretch) {
+// A DreamStation 2's Bluetooth night stays the night (Ds2BluetoothNight.h,
+// reversing D5): hms-cpap cannot decrypt the card, so the night it decoded from
+// Bluetooth is kept and shown, and the card's session, read through OSCAR, is
+// kept beside it: stored over nothing, deleting nothing, its file still in the
+// card archive, and read once.
+TEST_F(OscarTest, TheBluetoothNightStaysAndTheCardIsKeptBesideIt) {
     CPAPSession ble;
     ble.device_id = kDevice;
     ble.device_name = "DreamStation 2";
@@ -386,11 +390,17 @@ TEST_F(OscarTest, TheCardReplacesABluetoothCopyOfTheSameStretch) {
     cardFile(card_, "P-SERIES/1A2B3C4D/P0/0000001E.B01");
     oscar_->session(oscar_->hms_, 0x1E, kT0, 10);
     OscarCardReader reader(options());
-    EXPECT_EQ(reader.readOnce().stored, 1);
+    EXPECT_EQ(reader.readOnce().stored, 0) << "nothing stored over the Bluetooth night";
     EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_sessions WHERE device_id = ?"), 1) << "one session remains";
     EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_session_files f JOIN cpap_sessions s ON s.id = f.session_id "
-                    "WHERE s.device_id = ? AND f.source <> 'card'"),
-              0);
+                    "WHERE s.device_id = ? AND f.source = 'ble-ds2'"),
+              1) << "the Bluetooth night is untouched";
+    EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_session_files f JOIN cpap_sessions s ON s.id = f.session_id "
+                    "WHERE s.device_id = ? AND f.source = 'card'"),
+              0) << "the card copy is not stored as the night";
+    EXPECT_TRUE(fs::exists(fs::path(card_) / "P-SERIES/1A2B3C4D/P0/0000001E.B01"))
+        << "the card's file stays beside it, for OSCAR and the backups";
+    EXPECT_EQ(reader.readOnce().stored, 0) << "read once, not stored on a later read either";
 }
 
 // ── the trigger: a .B01 landing, one read, never a queue (D2) ─────────────

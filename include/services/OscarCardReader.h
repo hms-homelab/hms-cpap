@@ -9,8 +9,13 @@
 // or that grew, and stores each one as every reader does:
 //
 //   saveSession, its card files (source "card", SDD-077 D1),
-//   replaceConstructedFiles (the card wins over a "ble-ds2" copy, D5),
 //   closed on its own data end, then the nights' daily rows.
+//
+// Except where a Bluetooth night ("ble-ds2") already holds the stretch: that
+// night stays the night and the card's copy is kept beside it, never stored
+// over it (Ds2BluetoothNight.h). This reverses SDD-080 D5's "the card wins":
+// hms-cpap cannot decrypt the card, so the Bluetooth night is the one it
+// decodes itself, and OSCAR still has the card's files in the archive.
 //
 // A close that arrives while a read runs is absorbed by ONE more read after
 // it, never a queue. There is no timer, no poll and no schedule: the close

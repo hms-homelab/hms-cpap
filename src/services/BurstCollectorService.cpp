@@ -35,6 +35,7 @@
 #include "utils/As11OpenNights.h"
 #include "services/As11StoredNight.h"
 #include "utils/SessionEnd.h"
+#include "services/Ds2BluetoothNight.h"
 #include "utils/SessionFileRefs.h"
 #include "utils/MisfiledSessionPaths.h"
 #include "utils/CardLayout.h"
@@ -69,6 +70,7 @@
 #include <fstream>
 #include <filesystem>
 #include <algorithm>
+#include <cstring>
 #include <set>
 
 namespace hms_cpap {
@@ -5674,6 +5676,19 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
 
         const long long key =
             std::chrono::duration_cast<std::chrono::seconds>(start.time_since_epoch()).count();
+
+        // A DreamStation 2's Bluetooth night stays the night (Ds2BluetoothNight.h):
+        // hms-cpap cannot decrypt its card, so the night it decoded from the
+        // machine's Bluetooth is never replaced by a card copy. The card's files
+        // stay beside it in the archive, for OSCAR and the backups.
+        if (std::strcmp(what, "Philips") == 0 &&
+            bluetoothNightHolds(*db_service_, device_id_, start,
+                                std::max(start, dataEndOf(s).value_or(start)))) {
+            if (ds2_kept_beside_.insert(key).second)
+                std::cout << "CPAP: Philips card session at " << wall::text(start)
+                          << " kept beside the Bluetooth night, which stays the night" << std::endl;
+            continue;
+        }
         CardSeen seen_value{s.duration_seconds.value_or(0) * 2 + (closed == 1 ? 1 : 0),
                             s.events.size()};
         const bool is_newest = i + 1 == sessions.size();

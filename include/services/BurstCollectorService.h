@@ -572,6 +572,9 @@ private:
         IndexEvents index_from = IndexEvents::Machine;
     };
     std::map<long long, CardSeen> card_seen_;
+    /// Philips card sessions kept beside a DreamStation 2 Bluetooth night
+    /// (Ds2BluetoothNight.h), so each is said once in the log.
+    std::set<long long> ds2_kept_beside_;
 
     /// SDD-058 D6: kComputedEventsOpen, false.
     bool computed_events_open_ = kComputedEventsOpen;
