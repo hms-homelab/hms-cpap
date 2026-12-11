@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recording again.
 
 ### Fixed
+- **A DreamStation 2's Bluetooth night is no longer replaced by its card.**
+  hms-cpap cannot decrypt a DreamStation 2 card, so the night the machine
+  sends over Bluetooth is the one it decodes and shows. A card session read
+  through OSCAR, or from a card that is not encrypted, over the same stretch
+  used to delete that night and take its place. Now the Bluetooth night stays
+  the night, and the card's files stay beside it in the card folder, where
+  OSCAR and the backups still read them.
 - `scripts/ingestion-paths.sh` printed `xargs: unterminated quote` because of
   an apostrophe in a group's description.
 
