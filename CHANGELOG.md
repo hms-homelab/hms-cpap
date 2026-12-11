@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used to delete that night and take its place. Now the Bluetooth night stays
   the night, and the card's files stay beside it in the card folder, where
   OSCAR and the backups still read them.
+- **The PDF report's SpO2 chart agrees with its per-night table.** The chart
+  read the oximetry by the CPAP session's date and the table by the sleep day,
+  so a night could be shifted by one: a night with no oximetry showed the
+  night before's reading, and a night with some had no point. The chart now
+  plots the table's own per-night figures. (#216)
 - `scripts/ingestion-paths.sh` printed `xargs: unterminated quote` because of
   an apostrophe in a group's description.
 
