@@ -624,8 +624,10 @@ streams the night (Sleep Bridge, Mule & Miner) that is the first burst after
 the mask comes off on the stream and the files stop, a minute or two. An
 AirSense 11 or AirCurve 11 read over this computer's Bluetooth says `ON` when
 its stream starts and `OFF` when it ends. With a card read over WiFi or from a folder it is when
-the night is over: an hour with no growth, ResMed's own rule for a closed
-night, so a mask back on within it is the same night.
+the night is over, which the machine says itself: the STR.edf it writes at
+mask-off ends at the night's last data. A night with no such STR after an
+hour of no growth is partial: SleepHQ still gets it, but it is not
+announced as a completed night until an STR ends it.
 
 The times in these payloads are only as right as the zone hms-cpap runs in:
 the machine keeps local time, so set `TZ` on a Docker container (see

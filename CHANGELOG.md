@@ -5,6 +5,32 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.1] - 2026-12-11
+
+### Changed
+- **A night ends when the machine says so, not after an hour of quiet.** A
+  ResMed writes STR.edf when the mask comes off. As soon as the STR's last
+  mask-off is the end of the night's stored data, the night is over: its
+  outcome is published, it is marked completed and its summary is written, on
+  the card read that sees it. That used to wait for an hour with no growth.
+  This is one rule for every card path: the Sleep Bridge, a mule, ez Share,
+  FlashAir and a local folder.
+- **A night the machine never ends is partial, not completed.** When an hour
+  passes with no growth and no STR mask-off at the end of its data, the night
+  is partial: its Garmin SpO2 is asked for and SleepHQ still gets it, but it
+  is not published as a completed night. An STR that ends it later completes
+  it then.
+- **SleepHQ keeps its own 15 minutes.** A night is sent once its files have
+  been quiet for `sleephq.quiet_minutes` (15), completed or partial, and no
+  longer right after the night is announced.
+- **A Sleep Bridge stops showing "Recording" when the machine ends the
+  night,** not 15 minutes after its last write. The next write makes it
+  recording again.
+
+### Fixed
+- `scripts/ingestion-paths.sh` printed `xargs: unterminated quote` because of
+  an apostrophe in a group's description.
+
 ## [8.4.0] - 2026-12-11
 
 ### Changed

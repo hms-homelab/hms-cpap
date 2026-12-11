@@ -167,6 +167,18 @@ public:
     void clearNightClosedListeners() {
         std::lock_guard<std::mutex> lk(night_closed_mu_);
         night_closed_.clear();
+        night_ended_.clear();
+    }
+
+    /// SDD-099 H5: told the card root this collector reads and the folder of
+    /// each night announced as COMPLETED (the machine ended it), on the
+    /// burst's thread. Never for a partial night. It must only take the event
+    /// and return. A Sleep Bridge's card root names the bridge, which stops
+    /// reading as recording then.
+    void addNightEndedListener(
+        std::function<void(const std::string& card_root, const std::string& date_folder)> f) {
+        std::lock_guard<std::mutex> lk(night_closed_mu_);
+        if (f) night_ended_.push_back(std::move(f));
     }
 
     /// Issue #96: told true when a burst leaves a night live in the ledger
@@ -498,6 +510,7 @@ private:
     std::shared_ptr<MyAirService> myair_;
     std::mutex night_closed_mu_;
     std::vector<std::function<void(const std::string&)>> night_closed_;   // SDD-078 D2, SDD-013
+    std::vector<std::function<void(const std::string&, const std::string&)>> night_ended_;   // SDD-099 H5
     std::vector<std::function<void(bool)>> live_night_;                   // issue #96
     int live_night_told_{-1};                                             // -1 never told
     std::string device_name_;
@@ -1169,22 +1182,31 @@ private:
     bool closeOnStoredSpan(const std::chrono::system_clock::time_point& session_start);
 
     /**
-     * SDD-046: announce every night whose folder has had no growth for
-     * kNightQuiet (utils/NightQuiet.h). The STR is read once first and is not
-     * a requirement; each night is recorded as announced before anything is
-     * published, so a restart never announces it twice and the partial verdict
-     * sees its hour. Every such night goes to SleepHQ; only the newest
-     * publishes its outcome, because its figures are the dashboard's "last
-     * night" and an older night's would overwrite them. Returns how many it
-     * announced.
+     * SDD-099: announce every night the machine has ended. A night is over
+     * when the STR's last mask-off is the stored end of its newest session
+     * (utils/NightEnd.h), on the burst that sees it, with no quiet wait. A
+     * night quiet for kNightQuiet with no such word is PARTIAL (H4): its hour
+     * has passed and its exports may run, but it is not announced as
+     * completed until an STR ends it. Every pending night is queued for
+     * SleepHQ, which keeps its own quiet window (H6). Each night is recorded
+     * before anything is published, so a restart never announces it twice;
+     * only the newest publishes its outcome, because its figures are the
+     * dashboard's "last night". Returns how many it announced as completed.
      */
     int announceQuietNights(std::chrono::system_clock::time_point now);
 
-    /// One night over: marked announced, its Garmin SpO2 asked for, landed,
-    /// to SleepHQ, and with [with_outcome] its outcome published. False when
-    /// the night has no session any more (SDD-029).
+    /// One night over: marked announced, its Garmin SpO2 asked for (unless
+    /// [garmin_asked]), landed, queued for SleepHQ, and with [with_outcome]
+    /// its outcome published. False when the night has no session any more
+    /// (SDD-029).
     bool announceNight(const std::string& date_folder, std::chrono::system_clock::time_point start,
-                       std::chrono::system_clock::time_point now, bool with_outcome);
+                       std::chrono::system_clock::time_point now, bool with_outcome,
+                       bool garmin_asked = false);
+
+    /// SDD-099: per night, the growth at which its STR was last read again
+    /// because the night's session had closed and the STR held did not end
+    /// it. Once per growth, so a night is never re-read on a clock.
+    std::map<std::string, long long> str_reread_growth_;
 
     /**
      * Issue #214: the AirSense 11 Bluetooth nights in progress that this
@@ -1258,6 +1280,10 @@ public:
     /// Test-only seam for SDD-053: a run that has already parsed an STR, so
     /// the first-run read does not stand in for the close's.
     void markStrReadForTest() { str_summary_ok_ = true; }
+    /// SDD-099: the STR as if just read, so a test can give the machine's word.
+    void setStrRecordsForTest(std::vector<STRDailyRecord> records) {
+        last_str_records_ = std::move(records);
+    }
     /// Test-only seam: the summary step as a cycle runs it, for the sessions
     /// the cycle stored.
     void processSessionSummaryForTest(const std::vector<std::chrono::system_clock::time_point>& stored = {}) {

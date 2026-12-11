@@ -1015,6 +1015,11 @@ devices::Recording SleepBridgeService::recordingLocked(const std::string& sender
         return r;
     }
     const Bridge& b = it->second;
+    if (b.last_batch != 0 && b.ended_at_batch_mono == b.last_batch_mono) {
+        r.state  = "no";
+        r.reason = "the machine ended its night (its STR's mask-off is the end of the data)";
+        return r;
+    }
     if (b.last_batch != 0) {
         const double ago = monoNow() - b.last_batch_mono;
         if (ago < opt_.night_quiet_s) {
@@ -1054,7 +1059,17 @@ bool SleepBridgeService::nightOpen(const std::string& sender) const {
     std::lock_guard<std::mutex> lk(mu_);
     const auto it = bridges_.find(sender);
     if (it == bridges_.end() || it->second.last_batch == 0) return false;
+    if (it->second.ended_at_batch_mono == it->second.last_batch_mono) return false;   // SDD-099 H5
     return monoNow() - it->second.last_batch_mono < opt_.night_quiet_s;
+}
+
+void SleepBridgeService::nightEnded(const std::string& sender) {
+    std::lock_guard<std::mutex> lk(mu_);
+    const auto it = bridges_.find(sender);
+    if (it == bridges_.end() || it->second.last_batch == 0) return;
+    it->second.ended_at_batch_mono = it->second.last_batch_mono;
+    std::cout << "[sleepbridge] " << sender
+              << " night ended by the machine: not recording until its next write" << std::endl;
 }
 
 void SleepBridgeService::jobChanged(const std::string& sender, UpdateJob& u) {

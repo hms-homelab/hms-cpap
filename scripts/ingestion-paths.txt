@@ -9,6 +9,7 @@
 ezshare           | EzShare*:CardNames.*:ListingPlan*:CardHealth.* | ez Share Wi-Fi SD card, listed and read over HTTP
 flashair          | FlashAir*:BmcFlashAirReload.* | Toshiba FlashAir Wi-Fi SD card
 local-folder      | LocalDataSourceTest.*:BurstLocalSweep.*:GroupLocalFolderTest.* | A folder on disk (a mounted card or a copy)
+night-close       | NightQuietTest.*:SleepBridgeRebuild.TheMachinesEndOfNightStopsRecordingAtOnce:SleepBridgeRebuild.ANightGoneQuietIsSaidOnce | When a night ends: on the word of the machine (the STR mask-off at the end of the data), partial after an hour without it; one rule for every ResMed card path (bridge, mule, ez Share, FlashAir, local folder)
 collector-core    | Burst*:CardStampDetection.*:ResolveSleepDay.*:Issue136*:DiscoverNewSessionsTest.*:CSLEVEMapTest.*:EventsByTheirTime.*:MergedSessionSidecars.*:SessionGapTest.*:TcvFiles.*:UnreadableFolderTest.*:SyncFolderState.*:SyncNow*:*SyncFolderBackendTest.* | What every card source shares: new sessions found, grouped into nights, stored
 web-upload        | CardUploadTest.*:CollectorSource.*:CardMirror.*:WebUploadDir.*:BackfillServiceZipTest.* | A card or a zip uploaded in the web UI
 cpapcard          | CpapCard.*:*CpapCardBackendTest.*:CardLayoutTest.* | A .cpapcard file
@@ -30,7 +31,7 @@ o2ring-http       | O2RingHttp.*:O2RingFileWatch.*:O2RingCsvParser*:O2RingCsvWri
 o2ring-ble        | O2RingBleLink.*:O2RingBleMatch.*:O2RingSHandshake.* | A Wellue O2Ring over Bluetooth
 oximetry-import   | OximetryImport*:IsOximetryFile.*:*OximetryBackendTest.*:OximetryOrigin*:OximetryRetain.*:OximetryFigures.*:OximetryParseAggregation.* | An oximetry file imported
 garmin            | Garmin* | Garmin Connect
-apple-health      | AppleHealth*:WatchNight*:*WatchStore* | An Apple Watch's night, pushed from the iPhone
+apple-health      | AppleHealth*:WatchNight*:*WatchStore* | The night of an Apple Watch, pushed from the iPhone
 myair             | MyAir* | ResMed myAir
 backfill          | BackfillServiceTest.*:BeginDeviceIdBackfill.* | A backfill of older nights
 reparse           | KbRepairStore.*:BurstOrchestrationTest.Issue164*:CardMirror.Reimporting* | A night read again: a repair or a re-import

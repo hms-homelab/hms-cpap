@@ -660,6 +660,31 @@ TEST(SleepBridgeRebuild, ANightGoneQuietIsSaidOnce) {
     EXPECT_NE(svc.recording(kSender).state, "yes");
 }
 
+// SDD-099 H5: the machine's own end of night (its STR's mask-off) stops the
+// bridge reading as recording at once, with no 15 quiet minutes; the next
+// write is a night again.
+TEST(SleepBridgeRebuild, TheMachinesEndOfNightStopsRecordingAtOnce) {
+    TempDir t;
+    SleepBridgeService::Options opt;
+    opt.root    = t.path.string();
+    opt.quiet_s = 0.01;
+    SleepBridgeService svc(opt, fakeFactory(std::make_shared<FakeLog>()));
+    svc.nightEnded("never-seen");   // a bridge never heard is ignored
+    auto c = svc.open({kSender, "", ""});
+    svc.apply(kSender, c->onBinary(frame(0, cardStatement(kCard))));
+    svc.apply(kSender, c->onBinary(frame(1, run(0, 1, 100))));
+    ASSERT_EQ(svc.recording(kSender).state, "yes");
+    ASSERT_TRUE(svc.nightOpen(kSender));
+
+    svc.nightEnded(kSender);
+    EXPECT_EQ(svc.recording(kSender).state, "no") << "seconds after the last write";
+    EXPECT_FALSE(svc.nightOpen(kSender));
+
+    svc.apply(kSender, c->onBinary(frame(2, run(1, 1, 100))));
+    EXPECT_EQ(svc.recording(kSender).state, "yes") << "a mask put back on";
+    EXPECT_TRUE(svc.nightOpen(kSender));
+}
+
 TEST(SleepBridgeRebuild, TheServiceRebuildsAfterTheStreamGoesQuiet) {
     TempDir t;
     auto log = std::make_shared<FakeLog>();

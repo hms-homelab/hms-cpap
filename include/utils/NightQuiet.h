@@ -156,15 +156,37 @@ inline std::vector<QuietNight> quietUnannouncedNights(IDatabase& db, const std::
         {device_id, std::to_string(night_quiet::epochOf(cutoff))}));
 }
 
-/// The newest night already announced, if any.
+/// SDD-099 H4: the str_sig of a night whose hour passed with no end record
+/// from the machine. Its hour has passed (announced > 0), so everything that
+/// asks "is the night over" says yes, but it was never announced as a
+/// completed night: it stays pending until an end record completes it.
+inline constexpr const char* kNightPartialSig = "partial";
+
+/// SDD-099: every night not yet completed, newest first: those not announced
+/// at all, and the partial ones (kNightPartialSig) an end record can still
+/// complete.
+inline std::vector<QuietNight> pendingNights(IDatabase& db, const std::string& device_id) {
+    night_quiet::ensureTable(db);
+    const DbType dt = db.dbType();
+    return night_quiet::rowsOf(db.executeQuery(
+        "SELECT date_folder, last_growth, newest_start, announced, str_sig "
+        "FROM cpap_night_quiet WHERE device_id = " + sql::param(1, dt) +
+            " AND (announced = 0 OR str_sig = " + sql::param(2, dt) + ")"
+            " ORDER BY date_folder DESC",
+        {device_id, kNightPartialSig}));
+}
+
+/// The newest night announced as completed, if any. A partial night is not
+/// one: there is no completed night of it to publish again.
 inline std::vector<QuietNight> newestAnnouncedNight(IDatabase& db, const std::string& device_id) {
     night_quiet::ensureTable(db);
     const DbType dt = db.dbType();
     return night_quiet::rowsOf(db.executeQuery(
         "SELECT date_folder, last_growth, newest_start, announced, str_sig "
         "FROM cpap_night_quiet WHERE device_id = " + sql::param(1, dt) +
-            " AND announced > 0 ORDER BY date_folder DESC LIMIT 1",
-        {device_id}));
+            " AND announced > 0 AND str_sig <> " + sql::param(2, dt) +
+            " ORDER BY date_folder DESC LIMIT 1",
+        {device_id, kNightPartialSig}));
 }
 
 /// Has each night's hour passed, by date folder? Only folders with a row are

@@ -273,8 +273,15 @@ public:
     /// stream, so the replay after a restart forgets it at the same place.
     CommandAnswer forgetCard(const std::string& sender, const std::string& key);
 
-    /// A night is open on `sender`: sector writes landed within night_quiet_s.
+    /// A night is open on `sender`: sector writes landed within night_quiet_s
+    /// and the machine has not ended it since (nightEnded).
     bool nightOpen(const std::string& sender) const;
+
+    /// SDD-099 H5: the machine ended the night on `sender`'s card (its STR's
+    /// mask-off reached the end of the stored data). Not recording from now
+    /// until the next batch with records, at once rather than after
+    /// night_quiet_s. A bridge never seen is ignored.
+    void nightEnded(const std::string& sender);
 
     /// One firmware image to `sender`, on its session, now. 400 when the
     /// bytes are not a Sleep Bridge image, 404 for a bridge never seen, 409
@@ -362,6 +369,10 @@ private:
         std::time_t session_started_at{0};   // its latest own hello, this run
         std::time_t card_stated_at{0};       // its latest card statement, this run
         double      last_batch_mono{0};   // steady clock, for the night rule
+        // SDD-099 H5: the last_batch_mono the machine's own end of night was
+        // seen at (nightEnded). While no batch has landed since, the night is
+        // over: not recording, however recent that batch.
+        double      ended_at_batch_mono{-1};
         Json::Value state{Json::objectValue};
         StepReport  last_step;
         bool        stepped{false};

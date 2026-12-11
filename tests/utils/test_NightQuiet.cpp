@@ -1,5 +1,7 @@
 //
-// test_NightQuiet.cpp: SDD-046, a night is over after an hour with no growth.
+// test_NightQuiet.cpp: SDD-046's night ledger, and SDD-099: a night is over on
+// the machine's word (the STR's mask-off at the end of its data), and an hour
+// with no growth and no such word makes it partial, never completed.
 //
 // The helpers against a real SQLite database, and the collector's
 // announcement over the same database. SQLite always runs; the SQL is the
@@ -14,6 +16,7 @@
 #include "services/SyncFolderState.h"
 #include "utils/AppConfig.h"
 #include "utils/MachineZone.h"
+#include "utils/NightEnd.h"
 #include "utils/NightQuiet.h"
 #include "../NightAggregationSpy.h"
 #include "StrTestUtil.h"
@@ -69,6 +72,18 @@ protected:
         s.session_start = start;
         s.duration_seconds = 7 * 3600;
         ASSERT_TRUE(db_->saveSession(s));
+    }
+
+    /// SDD-099: the STR record a ResMed writes at mask-off for the night that
+    /// starts at [start]: one mask pair, off at [start] + [off_after].
+    static STRDailyRecord strEnding(system_clock::time_point start, seconds off_after) {
+        STRDailyRecord r;
+        const std::string day = strDayForSessionStart(start);
+        const std::string noon = day.substr(0, 4) + "-" + day.substr(4, 2) + "-" +
+                                 day.substr(6, 2) + " 12:00:00";
+        r.record_date = wall::point(*wall::parseText(noon));
+        r.mask_pairs.push_back({start, start + off_after});
+        return r;
     }
 
     /// How the daily summary and the STR were written (NightAggregationSpy.h).
@@ -264,7 +279,9 @@ TEST_F(NightQuietTest, WithNoStrOnlyTheStoredNightsAreReDerived) {
     EXPECT_EQ(test::dailyRowNights(*db_, "q_nostr").size(), 2u) << "the night stored long before has no row";
 }
 
-TEST_F(NightQuietTest, TheCollectorAnnouncesAQuietNightOnce) {
+// SDD-099 H1: the STR's mask-off at the end of the stored night ends it on the
+// burst that sees it, with no hour of quiet, and once.
+TEST_F(NightQuietTest, TheMachinesMaskOffEndsTheNightAtOnce) {
     setEnv("CPAP_DEVICE_ID", "q_dev");
     BurstCollectorService svc(300);
     setEnv("CPAP_DEVICE_ID", nullptr);
@@ -273,12 +290,70 @@ TEST_F(NightQuietTest, TheCollectorAnnouncesAQuietNightOnce) {
 
     const auto start = now_ - hours(8);
     save("q_dev", start);
-    ASSERT_TRUE(noteNightGrowth(*db_, "q_dev", "20260923", start, now_ - minutes(30)));
-    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 0) << "inside the hour";
+    ASSERT_TRUE(noteNightGrowth(*db_, "q_dev", "20260923", start, now_ - minutes(1)));
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 0) << "no word from the machine yet";
 
-    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(30)), 1);
-    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(31)), 0) << "once";
+    svc.setStrRecordsForTest({strEnding(start, hours(7))});
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 1) << "a minute after the last growth";
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(1)), 0) << "once";
     EXPECT_TRUE(nightHourPassed(nightHourStates(*db_, "q_dev"), "20260923"));
+    EXPECT_EQ(newestAnnouncedNight(*db_, "q_dev").size(), 1u) << "a completed night";
+}
+
+// The STR's minute resolution: a mask-off within two minutes of the stored
+// end is that end; one that stops short of the data is not the end of it.
+TEST_F(NightQuietTest, AMaskOffEndsTheNightOnlyAtTheEndOfItsData) {
+    const auto start = now_ - hours(8);
+    const auto end = start + hours(7);
+    EXPECT_TRUE(strEndsNight(strEnding(start, hours(7)), end));
+    EXPECT_TRUE(strEndsNight(strEnding(start, hours(7) - seconds(90)), end));
+    EXPECT_TRUE(strEndsNight(strEnding(start, hours(7) + minutes(2)), end));
+    EXPECT_FALSE(strEndsNight(strEnding(start, hours(7) - minutes(3)), end))
+        << "the bytes we hold go past the machine's mask-off: not that night's end";
+    EXPECT_FALSE(strEndsNight(strEnding(start, hours(5)), end))
+        << "an earlier session's mask-off";
+    EXPECT_FALSE(strEndsNight(STRDailyRecord{}, end)) << "no mask pairs, no word";
+}
+
+// SDD-099 H4: an hour quiet with no word from the machine is PARTIAL, never a
+// completed night. Its hour has passed and its Garmin SpO2 is asked for, but
+// it is not landed and has no completed night to republish. A later STR that
+// ends it completes it then, without asking Garmin twice.
+TEST_F(NightQuietTest, WithoutTheMachinesWordTheHourMakesANightPartialAndAnStrCompletesIt) {
+    setEnv("CPAP_DEVICE_ID", "q_part");
+    BurstCollectorService svc(300);
+    setEnv("CPAP_DEVICE_ID", nullptr);
+    svc.injectDependenciesForTest(db_, nullptr, nullptr);
+    svc.setSourceForTest("local");
+
+    std::vector<std::string> garmin, landed;
+    svc.addNightClosedListener([&garmin](const std::string& f) { garmin.push_back(f); });
+    night_landed::clear();
+    night_landed::listen([&landed](const std::string& f, const std::optional<STRDailyRecord>&) {
+        landed.push_back(f);
+    });
+
+    const auto start = now_ - hours(8);
+    save("q_part", start);
+    ASSERT_TRUE(noteNightGrowth(*db_, "q_part", "20260923", start, now_ - minutes(30)));
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(31)), 0) << "the hour completes nothing";
+    EXPECT_TRUE(nightHourPassed(nightHourStates(*db_, "q_part"), "20260923"));
+    EXPECT_TRUE(newestAnnouncedNight(*db_, "q_part").empty()) << "partial is not completed";
+    const auto pending = pendingNights(*db_, "q_part");
+    ASSERT_EQ(pending.size(), 1u) << "still waiting for the machine";
+    EXPECT_EQ(pending[0].str_sig, kNightPartialSig);
+    EXPECT_EQ(garmin, std::vector<std::string>{"20260923"});
+    EXPECT_TRUE(landed.empty()) << "a partial night is not landed";
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + hours(3)), 0) << "partial once, no clock after";
+    EXPECT_EQ(garmin.size(), 1u);
+
+    svc.setStrRecordsForTest({strEnding(start, hours(7))});
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + hours(4)), 1) << "the machine's word completes it";
+    EXPECT_EQ(landed, std::vector<std::string>{"20260923"});
+    EXPECT_EQ(garmin.size(), 1u) << "Garmin was asked when it went partial";
+    EXPECT_TRUE(pendingNights(*db_, "q_part").empty());
+    EXPECT_EQ(newestAnnouncedNight(*db_, "q_part").size(), 1u);
+    night_landed::clear();
 }
 
 // SDD-078: the close is told to every listener (Garmin), once each, and to
@@ -302,7 +377,8 @@ TEST_F(NightQuietTest, EveryNightClosedListenerIsToldOnce) {
     const auto start = now_ - hours(8);
     save("q_two", start);
     ASSERT_TRUE(noteNightGrowth(*db_, "q_two", "20260923", start, now_ - minutes(30)));
-    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(30)), 1);
+    svc.setStrRecordsForTest({strEnding(start, hours(7))});
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 1);
     EXPECT_EQ(first, std::vector<std::string>{"20260923"});
     EXPECT_EQ(second, std::vector<std::string>{"20260923"});
     EXPECT_EQ(landed, std::vector<std::string>{"20260923"});
@@ -312,7 +388,8 @@ TEST_F(NightQuietTest, EveryNightClosedListenerIsToldOnce) {
     const auto next = now_ + hours(20);
     save("q_two", next);
     ASSERT_TRUE(noteNightGrowth(*db_, "q_two", "20260924", next, next + minutes(1)));
-    EXPECT_EQ(svc.announceQuietNightsForTest(next + minutes(62)), 1);
+    svc.setStrRecordsForTest({strEnding(start, hours(7)), strEnding(next, hours(7))});
+    EXPECT_EQ(svc.announceQuietNightsForTest(next + minutes(2)), 1);
     EXPECT_EQ(first.size(), 1u) << "a cleared listener is not told";
 }
 
@@ -371,6 +448,7 @@ TEST_F(NightQuietTest, ANightsSummaryIsFiledUnderItsNightNotTheDayItIsWritten) {
     s.metrics = m;
     ASSERT_TRUE(db_->saveSession(s));
     ASSERT_TRUE(noteNightGrowth(*db_, "q_sum", "20200313", start, now_ - hours(2)));
+    svc.setStrRecordsForTest({strEnding(start, hours(7))});
     EXPECT_EQ(svc.announceQuietNightsForTest(now_), 1);
     svc.injectDependenciesForTest(nullptr, nullptr, nullptr);
 
