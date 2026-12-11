@@ -30,6 +30,12 @@ json metric(const char* name, json data) {
     return {{"name", name}, {"units", "x"}, {"data", std::move(data)}};
 }
 std::string body(json metrics) { return json{{"data", {{"metrics", std::move(metrics)}}}}.dump(); }
+// A braced list is always a list (MSVC takes a one-element list as the
+// element; test_AppleHealthReader.cpp says more).
+json metric(const char* name, std::initializer_list<json> data) {
+    return metric(name, json(json::array_t(data)));
+}
+std::string body(std::initializer_list<json> metrics) { return body(json(json::array_t(metrics))); }
 
 json sleep() {
     const char* w = "Made-up Watch";

@@ -18,6 +18,18 @@ std::string body(json metrics) {
     return json{{"data", {{"metrics", std::move(metrics)}}}}.dump();
 }
 
+// A braced list handed to the helpers above is always a list. Taken as a
+// json, a list of ONE element is a one-element array on GCC and Clang but the
+// element itself on MSVC, so a single metric or segment reached the reader as
+// an object and Windows failed what the others passed. These take the braces
+// first, on every compiler.
+json metric(const char* name, std::initializer_list<json> data) {
+    return metric(name, json(json::array_t(data)));
+}
+std::string body(std::initializer_list<json> metrics) {
+    return body(json(json::array_t(metrics)));
+}
+
 json segment(const char* value, const char* start, const char* end) {
     return {{"value", value}, {"start", start}, {"end", end}, {"qty", 0.5}, {"source", "Made-up Watch"}};
 }
