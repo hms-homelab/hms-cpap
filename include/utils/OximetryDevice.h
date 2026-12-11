@@ -36,6 +36,16 @@ inline constexpr const char* kOximetryDeviceId = "o2ring";
 inline constexpr const char* kOximetrySourceRing   = "o2ring";
 inline constexpr const char* kOximetrySourceGarmin = "garmin";
 inline constexpr const char* kOximetrySourceUpload = "upload";
+/// SDD-098: an Apple Watch's overnight readings. Not an oximeter recording:
+/// it has no desaturation figures (ODI, time below 90/88, the baseline), a
+/// night that has any other row shows that one instead, and it never removes
+/// or replaces a ring's rows.
+inline constexpr const char* kOximetrySourceAppleWatch = "apple_watch";
+/// A watch sample with a pulse and no SpO2 reading stores this as its SpO2.
+/// Validity is per field: the readers take an SpO2 of 0 as "none here".
+inline constexpr unsigned char kWatchNoSpo2 = 0;
+/// A watch sample with no pulse (the same blank a Garmin sample uses).
+inline constexpr unsigned char kWatchNoPulse = 0;
 
 /// Whether saving a recording from [source] removes the night's live ring
 /// session: only the ring's own file does (read off the ring, or uploaded).

@@ -527,6 +527,13 @@ struct AppConfig {
         std::string device_name;
     } garmin;
 
+    /// SDD-098: an Apple Watch's night, pushed from the iPhone to
+    /// POST /api/health/apple. The token is made on the Apple Watch card;
+    /// empty means not set up, and the route then answers 404.
+    struct AppleHealth {
+        std::string token;
+    } apple_health;
+
     /// SDD-080 D7: a DreamStation 2 card is read through the user's own OSCAR.
     /// The program (found where each OS's installer puts it when left empty),
     /// OSCAR's data folder, and hms-cpap's own profile in it, beside the
@@ -1034,6 +1041,10 @@ struct AppConfig {
                 if (g.contains("display_name"))  config.garmin.display_name = g["display_name"];
                 if (g.contains("device_name"))   config.garmin.device_name = g["device_name"];
             }
+            if (j.contains("apple_health")) {
+                auto& a = j["apple_health"];
+                if (a.contains("token") && a["token"].is_string()) config.apple_health.token = a["token"];
+            }
 
             if (j.contains("oscar")) {   // SDD-080
                 auto& o = j["oscar"];
@@ -1222,6 +1233,7 @@ struct AppConfig {
             j["garmin"]["client_id"]     = garmin.client_id;
             j["garmin"]["display_name"]  = garmin.display_name;
             j["garmin"]["device_name"]   = garmin.device_name;
+            j["apple_health"]["token"]   = apple_health.token;
 
             j["oscar"]["program"]  = oscar.program;    // SDD-080
             j["oscar"]["data_dir"] = oscar.data_dir;
@@ -1423,6 +1435,9 @@ struct AppConfig {
         j["garmin"]["display_name"]  = garmin.display_name;
         j["garmin"]["device_name"]   = garmin.device_name;
         j["garmin"]["signed_in"]     = !garmin.refresh_token.empty() || !garmin.access_token.empty();
+        // SDD-098: the token itself is shown only by the card's own route.
+        j["apple_health"]["token"]   = apple_health.token.empty() ? "" : "********";
+        j["apple_health"]["set_up"]  = !apple_health.token.empty();
 
         j["oscar"]["program"]  = oscar.program;    // SDD-080
         j["oscar"]["data_dir"] = oscar.data_dir;

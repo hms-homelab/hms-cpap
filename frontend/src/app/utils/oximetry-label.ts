@@ -11,7 +11,17 @@ export interface OximetryOrigin {
 const FALLBACK: Record<string, string> = {
   o2ring: 'O2 Ring',
   garmin: 'Garmin',
+  apple_watch: 'Apple Watch',
 };
+
+/**
+ * SDD-098: true when every recording of the night is a watch's spot readings.
+ * Such a night has no oximeter recording: no ODI is worked out of it and no
+ * desaturation is drawn on it.
+ */
+export function isWatchOnly(origins: OximetryOrigin[] | null | undefined): boolean {
+  return !!origins && origins.length > 0 && origins.every(o => o.source === 'apple_watch');
+}
 
 /**
  * The devices behind a night's oximetry, as one line: the device names in the

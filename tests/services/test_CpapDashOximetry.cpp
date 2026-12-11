@@ -343,6 +343,21 @@ TEST_F(OutboxTest, AGarminNightGoesAsHmsJsonOnItsUtcInstantsWithABlankPulseNull)
     EXPECT_EQ(m->source, "garmin");
 }
 
+// SDD-098: a watch's readings stay in the install. The outbox takes none,
+// whoever asks.
+TEST_F(OutboxTest, AWatchNightIsNeverWrittenToTheOutbox) {
+    cpapdash::parser::OximetrySession row;
+    row.filename = "apple_watch_2099-03-10_0a1b2c3d";
+    cpapdash::parser::OximetrySample a{};
+    a.spo2 = 95; a.heart_rate = 58;
+    a.timestamp = std::chrono::system_clock::from_time_t(4076800000);
+    row.samples = {a};
+    const std::vector<long long> utc{4076818000};
+    EXPECT_EQ(ob::stored(row, {"apple_watch", "Made-up Watch"}, "", &utc), "");
+    EXPECT_FALSE(fs::exists(outbox() / "apple_watch_2099-03-10_0a1b2c3d.json"));
+    EXPECT_FALSE(meta("apple_watch_2099-03-10_0a1b2c3d.json"));
+}
+
 TEST_F(OutboxTest, AGarminNightFetchedAgainRewritesItsFileWhole) {
     cpapdash::parser::OximetrySession row;
     row.filename = "garmin-1";
@@ -469,6 +484,17 @@ TEST_F(OutboxTest, ARecordingStoredBefore700GoesAsItsRetainedRawFileElseAsHmsJso
     ASSERT_TRUE(importVldFile(db, vld(3, 22), "kept.vld").ok);
     ASSERT_TRUE(importVldFile(db, vld(4, 21), "lost.vld").ok);
     db.saveLiveOximetrySample(kOximetryDeviceId, std::chrono::system_clock::from_time_t(1763506804), 96, 60, 0);
+    {
+        // SDD-098: a watch's night in the same table. The walk leaves it.
+        cpapdash::parser::OximetrySession watch;
+        watch.filename = "apple_watch_2099-03-10_0a1b2c3d";
+        cpapdash::parser::OximetrySample s{};
+        s.spo2 = 95; s.heart_rate = 58;
+        s.timestamp = std::chrono::system_clock::from_time_t(4076800000);
+        watch.samples = {s};
+        watch.start_time = watch.end_time = s.timestamp;
+        ASSERT_TRUE(db.saveOximetrySessionFrom(kOximetryDeviceId, watch, {"apple_watch", "Made-up Watch"}));
+    }
     ob::setRoot(ob::rootFor(dir_.string()));
     // The ring's raw file of the first was kept beside the card (SDD-028).
     const fs::path archive = dir_ / "cpap_data";
@@ -486,7 +512,10 @@ TEST_F(OutboxTest, ARecordingStoredBefore700GoesAsItsRetainedRawFileElseAsHmsJso
     EXPECT_EQ(body["samples"].size(), 4u);
     EXPECT_EQ(meta("lost.vld.json")->source, "o2ring");
     for (const auto& e : fs::directory_iterator(outbox()))
+    {
         EXPECT_EQ(e.path().filename().string().rfind("live", 0), std::string::npos) << "never a live row (D7)";
+        EXPECT_EQ(e.path().filename().string().find("apple_watch"), std::string::npos) << "never a watch's night";
+    }
 
     EXPECT_EQ(ob::backfill(db, archive.string()), 0) << "once in the outbox, a walk writes nothing again";
 }
@@ -514,6 +543,14 @@ TEST(CpapDashOximetrySites, EveryOximetryStoreCallsTheOutbox) {
         std::istringstream in(readFile(e.path()));
         std::vector<std::string> lines;
         for (std::string l; std::getline(in, l);) lines.push_back(l);
+        // SDD-098: the one store site that must NOT reach the outbox. A
+        // watch's readings stay in the install.
+        if (rel == "src/services/WatchStore.cpp") {
+            for (const auto& l : lines)
+                EXPECT_EQ(l.find("oximetry_outbox::"), std::string::npos)
+                    << rel << " must never call the outbox";
+            continue;
+        }
         for (size_t i = 0; i < lines.size(); ++i) {
             if (!std::regex_search(lines[i], store)) continue;
             ++calls;

@@ -38,6 +38,10 @@ struct NightOximetryFacts {
     double odi_3pct = 0, time_below_90 = 0, time_below_88 = 0;
     double avg_hr = 0;
     int min_hr = 0, max_hr = 0;
+    /// SDD-098: a watch's spot readings, not an oximeter recording: the
+    /// baseline, the ODI and the time below 90/88 do not exist and are not
+    /// written out.
+    bool spot_readings = false;
 };
 
 /// The night's own STR row: the machine's official figures for the day.

@@ -26,6 +26,7 @@ All of it stays on infrastructure you control:
 | Therapy sessions, metrics, summaries | Your database (SQLite, PostgreSQL, or MySQL) |
 | Raw device files copied from the SD card | Your archive directory on your disk |
 | Pulse oximetry readings | Your database |
+| An Apple Watch's sleep stages and its blood oxygen, heart rate and breathing rate readings, if you set that up | Your database |
 | Equipment profiles and supply dates | Your database |
 | Generated PDF reports | Your reports directory on your disk |
 | Configuration, including any API tokens | `~/.hms-cpap/config.json` on your disk |
@@ -99,6 +100,29 @@ your provider trains on submitted data.
 The service talks to your machine's WiFi SD card or bridge over your local
 network. This traffic is unencrypted HTTP on your LAN. It does not leave your
 network, but anyone on that network can observe it.
+
+## What an iPhone can send in (Apple Watch)
+
+This is the one way data comes in from an app instead of from your machine,
+and it is **off until you set it up** on the Devices page.
+
+- Setting it up makes a token. An app on your iPhone (Health Auto Export, or
+  a Shortcut) then sends Apple Health data to `POST /api/health/apple` with
+  that token. Without a token the route answers as if it were not there.
+- **Four kinds are read:** sleep stages, blood oxygen, heart rate and
+  breathing rate. Anything else the app sends in the same upload (workouts,
+  ECGs, medications, symptoms, cycle tracking, every other metric) is skipped
+  unread: never stored, never logged.
+- **It stays in this install.** What the watch sends is not sent on to
+  CpapDash, to SleepHQ, or anywhere else, whatever else you have turned on.
+- Logs and the upload's answer carry counts and dates, never a reading or the
+  name of the device.
+- "Remove" on the card takes the token away, and can delete everything the
+  watch brought.
+- The token guards that one route only. Like every other setting, it can be
+  read by anyone who can reach the web UI (see below), and the upload travels
+  as plain HTTP unless you put the service behind something that adds TLS.
+  Send from your own network or over a VPN.
 
 ## No authentication by default
 

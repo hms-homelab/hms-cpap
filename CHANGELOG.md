@@ -5,6 +5,32 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **An Apple Watch's night, beside the CPAP night.** An app on the iPhone
+  (Health Auto Export) sends the watch's sleep stages, blood oxygen, heart
+  rate and breathing rate to hms-cpap; nothing is fetched. Set it up on the
+  Devices page: the new Apple Watch card makes a token and shows the address,
+  the header and the app's settings. Off until then.
+  - The night's page shows the sleep stages as a chart in colour with the
+    time and share of each stage, the sleep efficiency and the deep and REM
+    share, and the watch's readings with a breathing rate chart.
+  - The dashboard gains "Last night from your watch" (three gauges, the
+    readings and the stages) and two night-by-night charts.
+  - A watch reads blood oxygen a handful of times a night, so its readings
+    are labelled as spot readings and no ODI, desaturation count or time
+    below 90% is ever worked out of them. A night that has a ring, Garmin or
+    uploaded recording shows that instead.
+  - A night that fills in late or arrives twice is handled: readings are kept
+    once, and the night is built again when more arrive.
+  - What the watch sends stays in the install. It is not sent on to CpapDash
+    or SleepHQ. `PRIVACY.md` says what is read and what is skipped.
+
+### Fixed
+- `GET /api/sessions/{date}/sleep_stages` answered only on PostgreSQL; it now
+  answers on SQLite and MySQL too.
+
 ## [8.3.3] - 2026-12-10
 
 ### Fixed

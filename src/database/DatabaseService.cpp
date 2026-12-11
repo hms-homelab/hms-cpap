@@ -3780,11 +3780,12 @@ IDatabase::OxiSummary DatabaseService::getOximetrySummary(
         auto r = txn.exec_params(
             "SELECT avg_spo2, min_spo2, spo2_baseline, odi_3pct, "
             "time_below_90, time_below_88, avg_hr, min_hr, max_hr, "
-            "valid_samples, duration_seconds, desat_count "
+            "valid_samples, duration_seconds, desat_count, "
+            "CASE WHEN COALESCE(source, '') = 'apple_watch' THEN 1 ELSE 0 END AS spot "
             "FROM oximetry_sessions WHERE device_id = $1 "
             "AND (cpap_session_date = $2 OR cpap_session_date = $3) "
             "AND duration_seconds > 60 "
-            "ORDER BY duration_seconds DESC LIMIT 1",
+            "ORDER BY spot ASC, duration_seconds DESC LIMIT 1",
             device_id, date, next_day);
         txn.commit();
 
@@ -3802,6 +3803,7 @@ IDatabase::OxiSummary DatabaseService::getOximetrySummary(
             s.valid_samples = r[0]["valid_samples"].as<int>(0);
             s.duration_seconds = r[0]["duration_seconds"].as<int>(0);
             s.desat_count = r[0]["desat_count"].as<int>(0);
+            s.spot_readings = r[0]["spot"].as<int>(0) == 1;   // SDD-098
         }
     } catch (const std::exception& e) {
         std::cerr << "getOximetrySummary error: " << e.what() << std::endl;
@@ -3828,7 +3830,8 @@ IDatabase::OxiRangeSummary DatabaseService::getOximetryRangeSummary(
             "ROUND(AVG(avg_hr)::numeric, 0) as avg_hr "
             "FROM oximetry_sessions WHERE device_id = $1 "
             "AND cpap_session_date >= $2 AND cpap_session_date <= $3 "
-            "AND duration_seconds > 60",
+            "AND duration_seconds > 60 "
+            "AND COALESCE(source, '') <> 'apple_watch'",
             device_id, start, end);
         txn.commit();
 
@@ -3867,6 +3870,7 @@ std::vector<IDatabase::OxiNightlyPoint> DatabaseService::getOximetryNightlySpo2(
             "WHERE device_id = $1 "
             "AND cpap_session_date >= $2 AND cpap_session_date <= $3 "
             "AND avg_spo2 IS NOT NULL AND duration_seconds > 60 "
+            "AND COALESCE(source, '') <> 'apple_watch' "
             "GROUP BY cpap_session_date "
             "ORDER BY cpap_session_date ASC",
             device_id, start, end);

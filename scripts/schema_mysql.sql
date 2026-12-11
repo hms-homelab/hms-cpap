@@ -522,3 +522,27 @@ CREATE TABLE IF NOT EXISTS cpap_reports (
     completed_at  TIMESTAMP NULL,
     INDEX idx_cpap_reports_device_created (device_id, created_at)
 );
+
+-- =============================================================================
+-- An Apple Watch's night, pushed from the iPhone (SDD-098)
+-- =============================================================================
+-- What the watch sent is filed here first, as instants (unix seconds, UTC);
+-- the night's recording is built from it. hms-cpap creates both tables itself
+-- on first use, the same on every engine.
+
+CREATE TABLE IF NOT EXISTS watch_readings (
+    kind    VARCHAR(16) NOT NULL,            -- spo2 | heart_rate | resp_rate
+    at_utc  BIGINT NOT NULL,
+    value   DOUBLE PRECISION NOT NULL,
+    source  VARCHAR(191) NOT NULL,
+    PRIMARY KEY (kind, at_utc, source)
+);
+
+CREATE TABLE IF NOT EXISTS watch_sleep_stages (
+    start_utc BIGINT NOT NULL,
+    end_utc   BIGINT NOT NULL,
+    stage     VARCHAR(8) NOT NULL,           -- in_bed | awake | core | deep | rem
+    source    VARCHAR(191) NOT NULL,
+    sleep_day VARCHAR(10) NOT NULL,          -- YYYY-MM-DD, the date 12 hours before the start
+    PRIMARY KEY (start_utc, end_utc, stage, source)
+);

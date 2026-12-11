@@ -251,6 +251,8 @@ std::string stored(const cpapdash::parser::OximetrySession& row,
                    const IDatabase::OximetryOrigin& origin, const std::string& raw,
                    const std::vector<long long>* utc_s) {
     if (isLiveOximetryFilename(row.filename)) return "";   // live rows go as the spool
+    // SDD-098: a watch's readings stay in this install, whoever calls.
+    if (origin.source == kOximetrySourceAppleWatch) return "";
     Meta m;
     m.name = wireName(row.filename);
     m.source = origin.source;
@@ -319,6 +321,8 @@ int backfill(IDatabase& db, const std::string& archive_dir) {
         IDatabase::OximetryOrigin origin;
         origin.source = looseText(r["source"]);
         if (origin.source.empty()) origin.source = kOximetrySourceRing;
+        // SDD-098: a watch's readings stay in this install.
+        if (origin.source == kOximetrySourceAppleWatch) continue;
         origin.device_name = looseText(r["device_name"]);
         std::chrono::system_clock::time_point start{};
         const bool have_start = parseDbTime(looseText(r["start_time"]), start);
