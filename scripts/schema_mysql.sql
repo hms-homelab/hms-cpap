@@ -441,6 +441,16 @@ CREATE TABLE IF NOT EXISTS cpap_night_quiet (
     PRIMARY KEY (device_id, date_folder)
 );
 
+-- Issue #214: AirSense 11 Bluetooth nights in progress, until the machine's
+-- Summary says each is over (utils/As11OpenNights.h).
+CREATE TABLE IF NOT EXISTS cpap_as11_open_nights (
+    device_id    VARCHAR(128) NOT NULL,
+    date_folder  VARCHAR(8)   NOT NULL,
+    newest_start BIGINT NOT NULL DEFAULT 0,
+    grew_at      BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (device_id, date_folder)
+);
+
 -- SDD-054: the machine's clock, learned from its card (drift and zone, in
 -- seconds). Created at runtime by utils/MachineClock.h; listed here for reference.
 CREATE TABLE IF NOT EXISTS cpap_machine_clock (
@@ -521,4 +531,28 @@ CREATE TABLE IF NOT EXISTS cpap_reports (
     created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     completed_at  TIMESTAMP NULL,
     INDEX idx_cpap_reports_device_created (device_id, created_at)
+);
+
+-- =============================================================================
+-- An Apple Watch's night, pushed from the iPhone (SDD-098)
+-- =============================================================================
+-- What the watch sent is filed here first, as instants (unix seconds, UTC);
+-- the night's recording is built from it. hms-cpap creates both tables itself
+-- on first use, the same on every engine.
+
+CREATE TABLE IF NOT EXISTS watch_readings (
+    kind    VARCHAR(16) NOT NULL,            -- spo2 | heart_rate | resp_rate
+    at_utc  BIGINT NOT NULL,
+    value   DOUBLE PRECISION NOT NULL,
+    source  VARCHAR(191) NOT NULL,
+    PRIMARY KEY (kind, at_utc, source)
+);
+
+CREATE TABLE IF NOT EXISTS watch_sleep_stages (
+    start_utc BIGINT NOT NULL,
+    end_utc   BIGINT NOT NULL,
+    stage     VARCHAR(8) NOT NULL,           -- in_bed | awake | core | deep | rem
+    source    VARCHAR(191) NOT NULL,
+    sleep_day VARCHAR(10) NOT NULL,          -- YYYY-MM-DD, the date 12 hours before the start
+    PRIMARY KEY (start_utc, end_utc, stage, source)
 );

@@ -28,12 +28,19 @@ interface ConfigError {
       setup wizard included. Gone on the first start that can write there.
     -->
     @if (dataDirFallback) {
-      <div class="data-dir-fallback" role="alert">
+      <div class="data-dir-fallback" role="alert" [class.folded]="isFolded('dataDir', dataDirKey())">
         <span class="icon" aria-hidden="true">&#9888;</span>
         <div class="body">
           <strong>{{ 'shell.dataDirFallback.title' | translate }}</strong>
           <span>{{ 'shell.dataDirFallback.body' | translate: dataDirFallback }}</span>
         </div>
+        <button type="button" class="fold"
+                [attr.aria-expanded]="!isFolded('dataDir', dataDirKey())"
+                [title]="(isFolded('dataDir', dataDirKey()) ? 'shell.banner.expand' : 'shell.banner.collapse') | translate"
+                (click)="toggleFold('dataDir', dataDirKey())">
+          <i class="fa-solid" [class.fa-chevron-down]="isFolded('dataDir', dataDirKey())"
+             [class.fa-chevron-up]="!isFolded('dataDir', dataDirKey())"></i>
+        </button>
       </div>
     }
     <!--
@@ -44,7 +51,7 @@ interface ConfigError {
       itself, and correcting it in Settings reloads the view anyway.
     -->
     @if (configError && !isSetup) {
-      <div class="config-error" role="alert">
+      <div class="config-error" role="alert" [class.folded]="isFolded('config', configKey())">
         <span class="icon" aria-hidden="true">&#9888;</span>
         <div class="body">
           <strong>{{ 'shell.configError.title' | translate }}</strong>
@@ -57,6 +64,13 @@ interface ConfigError {
         <!-- routerLink, not href: a raw href ignores <base href> handling and
              would leave the Ingress prefix (SDD-021) behind. -->
         <a class="action" routerLink="/settings">{{ 'shell.configError.action' | translate }}</a>
+        <button type="button" class="fold"
+                [attr.aria-expanded]="!isFolded('config', configKey())"
+                [title]="(isFolded('config', configKey()) ? 'shell.banner.expand' : 'shell.banner.collapse') | translate"
+                (click)="toggleFold('config', configKey())">
+          <i class="fa-solid" [class.fa-chevron-down]="isFolded('config', configKey())"
+             [class.fa-chevron-up]="!isFolded('config', configKey())"></i>
+        </button>
       </div>
     }
     <main>
@@ -127,12 +141,63 @@ interface ConfigError {
     .data-dir-fallback .body { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere;
                                display: flex; flex-direction: column; gap: 0.15rem; }
     .data-dir-fallback strong { color: #ffcc80; }
+
+    /* A banner folded to one line: the title and the problem side by side,
+       cut with an ellipsis; the remedy is in the full banner. */
+    .fold {
+      flex-shrink: 0;
+      align-self: center;
+      width: 2rem; height: 2rem;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 6px;
+      background: none;
+      color: inherit;
+      cursor: pointer;
+    }
+    .fold:hover { background: rgba(255, 255, 255, 0.08); }
+    .folded { flex-wrap: nowrap; align-items: center; padding-top: 0.45rem; padding-bottom: 0.45rem; }
+    .folded .icon { line-height: 1; }
+    .folded .body { flex-direction: row; gap: 0.5rem; white-space: nowrap; overflow: hidden;
+                    text-overflow: ellipsis; display: block; }
+    .folded .body > * { display: inline; }
+    .folded .body > * + * { margin-left: 0.5rem; }
+    .folded .remedy { display: none; }
+    .folded .action { padding: 0.3rem 0.9rem; }
   `]
 })
 export class AppComponent implements OnInit {
   isSetup = false;
   configError: ConfigError | null = null;
   dataDirFallback: DataDirFallback | null = null;
+
+  /**
+   * A banner shows on one line unless the viewer opened it: which banners are
+   * open, by the text they were opened on. Kept in this browser only (a
+   * viewer's convenience); a banner whose text has changed is on one line again.
+   */
+  private opened: Record<string, string> = AppComponent.readOpened();
+
+  private static readOpened(): Record<string, string> {
+    try { return JSON.parse(localStorage.getItem('hms.bannerOpened') || '{}') || {}; } catch { return {}; }
+  }
+
+  configKey(): string {
+    return this.configError ? `${this.configError.problem}|${this.configError.remedy}` : '';
+  }
+
+  dataDirKey(): string {
+    return this.dataDirFallback ? JSON.stringify(this.dataDirFallback) : '';
+  }
+
+  isFolded(banner: string, key: string): boolean {
+    return this.opened[banner] !== key;
+  }
+
+  toggleFold(banner: string, key: string): void {
+    if (this.isFolded(banner, key)) this.opened[banner] = key;
+    else delete this.opened[banner];
+    try { localStorage.setItem('hms.bannerOpened', JSON.stringify(this.opened)); } catch { /* not kept */ }
+  }
 
   constructor(private api: CpapApiService, private router: Router) {
     this.router.events.pipe(

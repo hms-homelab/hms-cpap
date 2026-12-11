@@ -43,7 +43,23 @@ public:
         int  written = 0;       ///< days with usage written (0 on a day off, or nothing)
         std::string error;      ///< why nothing was written, when asked
         std::string newest_day; ///< the newest day the spool carried, "YYYY-MM-DD"
+        /// Issue #214: each day with usage the spool carried, "YYYYMMDD".
+        std::vector<std::string> used_days;
+        /// Issue #214: the machine was in therapy when the summary was read.
+        bool in_therapy = false;
+        /// Issue #212: nights ("YYYYMMDD") whose stored pages were not read
+        /// to the end; none of them is over.
+        std::vector<std::string> not_recovered;
     };
+
+    /**
+     * Issue #212: the next pull reaches back at least to `day` ("YYYY-MM-DD"),
+     * so a night a person asked to recover is in the Summary it brings. Only
+     * ever moves the window back; a failed pull keeps it.
+     */
+    void reachBackTo(const std::string& day) {
+        if (!day.empty() && day < from_) from_ = day;
+    }
 
     /** One pull if it is due at `now`; the next is due `interval` later. */
     Result run(Clock::time_point now);

@@ -241,6 +241,20 @@ std::vector<uint8_t> writeCardPLD(const StreamedPLD& pld, int model_id, int vid,
         if (!c.v->empty()) n = std::min(n, c.v->size());
     if (n == SIZE_MAX) return {};
 
+    // Issue #213: a 2 s slot in which no channel has a value. writeEDF writes
+    // a missing sample as 0, so such a slot became a record of physiological
+    // zeros (pressure 0, ventilation 0) that every reader took as measured.
+    const auto empty_slot = [&](size_t r) {
+        for (const auto& c : chans)
+            if (!c.v->empty() && !std::isnan((*c.v)[r])) return false;
+        return true;
+    };
+    // At the end, such slots are not written: the segment's last slow value
+    // came before its end (a segment ending on an odd second has a last slot
+    // the machine never filled). Only empty slots go, so no measurement is lost.
+    while (n > 0 && empty_slot(n - 1)) --n;
+    if (n == 0) return {};
+
     EDFWriteSpec spec;
     spec.recording       = resmedRecordingField(pld.start, pld.serial, model_id, vid);
     spec.start           = pld.start;
@@ -251,7 +265,25 @@ std::vector<uint8_t> writeCardPLD(const StreamedPLD& pld, int model_id, int vid,
                                         std::vector<double>(c.v->begin(), c.v->begin() + static_cast<long>(n))));
     }
     spec.signals.push_back(crcSignal(n));
-    return sealed(writeEDF(spec));
+    std::vector<uint8_t> edf = sealed(writeEDF(spec));
+
+    // Inside the file, such a slot is written as the no-data record: every
+    // 16-bit word of it, its Crc16 included, 0x8000, which no machine writes.
+    // A reader splits the file there, as at a damaged record (SDD-097).
+    const size_t ns = spec.signals.size();              // one sample each, the Crc16 included
+    const size_t rec_bytes = ns * 2;
+    const size_t data_at = 256 + 256 * ns;
+    if (edf.size() >= data_at + n * rec_bytes) {
+        for (size_t r = 0; r < n; ++r) {
+            if (!empty_slot(r)) continue;
+            uint8_t* rec = edf.data() + data_at + r * rec_bytes;
+            for (size_t w = 0; w < rec_bytes; w += 2) {
+                rec[w]     = 0x00;
+                rec[w + 1] = 0x80;
+            }
+        }
+    }
+    return edf;
 }
 
 std::vector<uint8_t> writeCardSAD(const StreamedSAD& sad, int model_id, int vid) {

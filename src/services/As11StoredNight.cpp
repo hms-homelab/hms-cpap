@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <ctime>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -91,13 +92,30 @@ std::vector<std::vector<uint8_t>> keptStoredPages(const std::string& root, const
     return pages;
 }
 
-bool storedNightDone(const std::string& root, const std::string& night) {
+bool storedNightDone(const std::string& root, const std::string& night, int64_t last_mask_off_ms) {
     std::error_code ec;
-    return fs::exists(fs::path(storedNightDir(root, night)) / "done", ec);
+    const fs::path p = fs::path(storedNightDir(root, night)) / "done";
+    if (!fs::exists(p, ec)) return false;
+    const auto bytes = readAll(p);
+    if (bytes.empty()) return true;   // a marker from before #212: done
+    const std::string text(bytes.begin(), bytes.end());
+    char* end = nullptr;
+    const long long pulled_to = std::strtoll(text.c_str(), &end, 10);
+    if (end == text.c_str()) return true;   // not a number: as an old marker
+    return last_mask_off_ms <= pulled_to;
 }
 
-bool markStoredNightDone(const std::string& root, const std::string& night) {
-    return writeDurable(fs::path(storedNightDir(root, night)) / "done", {});
+bool markStoredNightDone(const std::string& root, const std::string& night, int64_t last_mask_off_ms) {
+    const std::string text = std::to_string(last_mask_off_ms);
+    return writeDurable(fs::path(storedNightDir(root, night)) / "done",
+                        std::vector<uint8_t>(text.begin(), text.end()));
+}
+
+bool clearStoredNightDone(const std::string& root, const std::string& night) {
+    std::error_code ec;
+    const fs::path p = fs::path(storedNightDir(root, night)) / "done";
+    fs::remove(p, ec);
+    return !fs::exists(p, ec);
 }
 
 std::vector<StoredSpan> maskOnSpans(const AirSense11Day& day) {

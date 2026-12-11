@@ -6,16 +6,20 @@ import { RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { CpapApiService } from '../../services/cpap-api.service';
 import { formatIndex, formatNightDate, nightAgeInDays } from '../../utils/format';
-import { oximetryDevices, originsOf } from '../../utils/oximetry-label';
+import { isWatchOnly, oximetryDevices, originsOf } from '../../utils/oximetry-label';
+import { WatchNight } from '../../utils/watch-night';
+import { WatchLastNightComponent } from '../../components/watch/watch-last-night.component';
+import { WatchTrendsComponent } from '../../components/watch/watch-trends.component';
 import { LanguageService } from '../../services/language.service';
 import { KeyMetricsComponent, KeyMetricsData } from '../../components/dashboard/key-metrics.component';
 import { OximetryRowComponent, OximetryRowData } from '../../components/dashboard/oximetry-row.component';
 import { AiSummaryComponent } from '../../components/dashboard/ai-summary.component';
 import { TherapyInsightsComponent } from '../../components/dashboard/therapy-insights.component';
 import { StrMetricsComponent, StrMetricsData } from '../../components/dashboard/str-metrics.component';
-import { EventsBreakdownComponent, EventsBreakdownData } from '../../components/dashboard/events-breakdown.component';
+import { EventsBreakdownComponent, EventsBreakdownData, NightEventInput } from '../../components/dashboard/events-breakdown.component';
 import { ApneaTimeGaugeComponent } from '../../components/dashboard/apnea-time-gauge.component';
-import { ApneaTypeTime, apneaTimeByType } from '../../components/dashboard/apnea-time';
+import { GaugeComponent } from '../../components/gauges/gauge.component';
+import { ApneaTypeTime, apneaTimeByType, storedApneaTime } from '../../components/dashboard/apnea-time';
 import { PressureSectionComponent, PressureSectionData } from '../../components/dashboard/pressure-section.component';
 import { nightPressure, pressureTrendPlan } from '../../components/dashboard/pressure-source';
 import { RespiratoryMetricsComponent, RespiratoryMetricsData } from '../../components/dashboard/respiratory-metrics.component';
@@ -33,6 +37,7 @@ import { hasCardData, CARD_FIELDS, DEFAULT_USAGE_TARGET_HOURS, usageTargetHoursO
 import { SleepBridgeWatch } from '../../services/sleepbridge-watch';
 import { realtimeFrame } from '../setup/bridge-setup';
 import Chart from 'chart.js/auto';
+import '../../utils/chart-defaults';   // the app's chart hover and tooltips
 
 const MODE_LABELS: Record<string, string> = {
   '0': 'CPAP', '1': 'APAP', '7': 'ASV', '8': 'ASVAuto',
@@ -45,7 +50,8 @@ const MODE_LABELS: Record<string, string> = {
             TherapyInsightsComponent, StrMetricsComponent, EventsBreakdownComponent, ApneaTimeGaugeComponent,
             PressureSectionComponent, RespiratoryMetricsComponent, RealtimeStatusComponent,
             As11LiveComponent, PrismaLiveComponent, MlIntelligenceComponent, MyAirCompareComponent, UpdateBannerComponent, TranslatePipe,
-            RouterLink],
+            WatchLastNightComponent, WatchTrendsComponent,
+            RouterLink, GaugeComponent],
   template: `
     <div class="dashboard">
       <app-update-banner></app-update-banner>
@@ -78,20 +84,24 @@ const MODE_LABELS: Record<string, string> = {
            rather than shown as a zero, which would read as the worst possible
            week to anyone who has not read the spec. -->
       <div class="index-card" *ngIf="data?.sleep_index_7night !== null && data?.sleep_index_7night !== undefined">
+        <!-- As the CpapDash app's score card: the 7-night index in a ring,
+             last night's in a smaller one, in the app's band colours. -->
         <div class="index-headline">
-          <div class="index-value" [class]="'band-' + data!.sleep_index_7night_band">
-            {{ data!.sleep_index_7night }}
-          </div>
+          <app-gauge [value]="num(data!.sleep_index_7night)" [max]="100" mode="fill"
+                     [color]="bandColor(data!.sleep_index_7night_band)"
+                     [text]="'' + roundIndex(data!.sleep_index_7night)" [size]="76" [stroke]="7" [textScale]="0.32" />
           <div class="index-caption">
             <div class="index-title">{{ 'dashboard.page.cpapdashIndex' | translate }}</div>
-            <div class="index-sub">7-night average &middot; {{ bandLabel(data!.sleep_index_7night_band) }}</div>
+            <div class="index-sub" [style.color]="bandColor(data!.sleep_index_7night_band)">
+              {{ bandLabel(data!.sleep_index_7night_band) }} &middot; 7-night average
+            </div>
           </div>
         </div>
         <div class="index-last" *ngIf="data!.latest_night.sleep_index !== null">
           <span class="index-last-label">{{ 'dashboard.page.lastNight' | translate }}</span>
-          <span class="index-last-value" [class]="'band-' + data!.latest_night.sleep_index_band">
-            {{ data!.latest_night.sleep_index }}
-          </span>
+          <app-gauge [value]="num(data!.latest_night.sleep_index)" [max]="100" mode="fill"
+                     [color]="bandColor(data!.latest_night.sleep_index_band)"
+                     [text]="'' + roundIndex(data!.latest_night.sleep_index)" [size]="46" [stroke]="5" [textScale]="0.32" />
         </div>
       </div>
 
@@ -127,7 +137,11 @@ const MODE_LABELS: Record<string, string> = {
 
       <!-- 1. Key Metrics -->
       <app-key-metrics [data]="keyMetrics" *ngIf="keyMetrics" />
-      <app-apnea-time-gauge [byType]="apneaByType" [hours]="keyMetrics?.usageHours" *ngIf="apneaByType.length" />
+      <app-apnea-time-gauge [byType]="apneaByType" [hours]="keyMetrics?.usageHours" [stored]="apneaStored"
+                            *ngIf="apneaByType.length || apneaStored" />
+
+      <!-- SDD-098: last night from the watch, when it has one. -->
+      <app-watch-last-night [night]="watchNight" />
 
       <!-- 2. O2 Ring Oximetry -->
       <app-oximetry-row [data]="oximetryData" *ngIf="hasCardData(oximetryData)" />
@@ -141,17 +155,32 @@ const MODE_LABELS: Record<string, string> = {
       <div class="two-col" [class.single]="!insights.length" *ngIf="!isEmpty">
         <!-- 3. AI Session Summary -->
         <div class="ai-summary-wrapper">
-          <div class="ai-summary-header">
-            <span class="ai-summary-label" *ngIf="hasCardData(aiSummaryText)">{{ 'dashboard.title.aiSummary' | translate }}</span>
-            <button class="refresh-summary-btn btn-secondary"
+          <app-ai-summary [summaryText]="aiSummaryText" *ngIf="hasCardData(aiSummaryText); else noSummary">
+            <button header-action class="refresh-summary-btn btn-secondary"
               [disabled]="summaryRefreshing || !data?.latest_night?.date"
               (click)="refreshAiSummary()"
               [title]="'dashboard.page.regenerateTitle' | translate">
               {{ (summaryRefreshing ? 'dashboard.page.generating' : 'dashboard.page.refreshSummary') | translate }}
             </button>
-            <span class="refresh-msg" *ngIf="summaryRefreshMsg">{{ summaryRefreshMsg }}</span>
-          </div>
-          <app-ai-summary [summaryText]="aiSummaryText" *ngIf="hasCardData(aiSummaryText)" />
+            <span header-note class="refresh-msg" *ngIf="summaryRefreshMsg">{{ summaryRefreshMsg }}</span>
+          </app-ai-summary>
+          <!-- No summary for the night: the robot, and the button under it. -->
+          <ng-template #noSummary>
+            <div class="ai-summary-empty">
+              <div class="ai-empty-title"><i class="fa-solid fa-wand-magic-sparkles"></i> {{ 'dashboard.title.aiSummary' | translate }}</div>
+              <div class="ai-empty-body">
+                <img src="empty/cpap-robot-sad.png" alt="" width="112" height="112" />
+                <div class="ai-empty-text">{{ 'dashboard.aiSummary.empty' | translate }}</div>
+                <button class="refresh-summary-btn btn-secondary"
+                  [disabled]="summaryRefreshing || !data?.latest_night?.date"
+                  (click)="refreshAiSummary()"
+                  [title]="'dashboard.page.regenerateTitle' | translate">
+                  {{ (summaryRefreshing ? 'dashboard.page.generating' : 'dashboard.page.refreshSummary') | translate }}
+                </button>
+                <span class="refresh-msg" *ngIf="summaryRefreshMsg">{{ summaryRefreshMsg }}</span>
+              </div>
+            </div>
+          </ng-template>
         </div>
         <!-- 4. Therapy Insights -->
         <app-therapy-insights [insights]="insights" *ngIf="insights.length" />
@@ -161,7 +190,7 @@ const MODE_LABELS: Record<string, string> = {
       <app-str-metrics [data]="strMetrics" *ngIf="hasCardData(strMetrics)" />
 
       <!-- 6. Sleep Events Breakdown -->
-      <app-events-breakdown [data]="eventsData" *ngIf="hasCardData(eventsData)" />
+      <app-events-breakdown [data]="eventsData" [events]="nightEvents" *ngIf="hasCardData(eventsData)" />
 
       <!-- 7. Therapy Pressure -->
       <app-pressure-section [data]="pressureData" *ngIf="hasCardData(pressureData)" />
@@ -216,6 +245,9 @@ const MODE_LABELS: Record<string, string> = {
           <canvas #eprChart></canvas>
         </div>
       </div>
+
+      <!-- SDD-098: the watch's nights, night by night. -->
+      <app-watch-trends [nights]="watchTrend" />
     </div>
   `,
   styles: [`
@@ -242,6 +274,24 @@ const MODE_LABELS: Record<string, string> = {
     .chart-container.wide { grid-column: 1 / -1; }
     @media (max-width: 768px) { .charts { grid-template-columns: 1fr; } }
     .ai-summary-wrapper { display: flex; flex-direction: column; }
+    .ai-summary-wrapper app-ai-summary { display: block; flex: 1; min-height: 0; }
+    .ai-summary-empty {
+      flex: 1; display: flex; flex-direction: column;
+      background: #1e1e2f; border: 1px solid #333; border-radius: 12px; padding: 1.25rem; box-sizing: border-box;
+    }
+    .ai-empty-title { color: #e0e0e0; font-size: 1rem; font-weight: 600; }
+    .ai-empty-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                     gap: 0.6rem; text-align: center; padding: 0.75rem 0; }
+    .ai-summary-empty img { opacity: 0.9; }
+    .ai-empty-text { color: #888; font-size: 0.85rem; }
+    /* Side by side, the row is as tall as Therapy Insights: the summary side
+       adds no height of its own (contain: size) and scrolls inside it. */
+    @media (min-width: 901px) {
+      .two-col:not(.single) { grid-auto-rows: minmax(300px, auto); }
+      .two-col:not(.single) .ai-summary-wrapper { contain: size; }
+      .two-col:not(.single) app-ai-summary ::ng-deep .section-card { display: flex; flex-direction: column; }
+      .two-col:not(.single) app-ai-summary ::ng-deep .summary-body { flex: 1; min-height: 0; max-height: none; }
+    }
     .ai-summary-header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
     .ai-summary-label { color: #888; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.5px; }
     /* Colours: styles.scss (.btn-secondary); size here. */
@@ -252,17 +302,11 @@ const MODE_LABELS: Record<string, string> = {
       background: #1e1e2f; border: 1px solid #333; border-radius: 8px;
       padding: 0.9rem 1.25rem; margin-bottom: 1.25rem;
     }
-    .index-headline { display: flex; align-items: center; gap: 0.9rem; }
-    .index-value { font-size: 2.1rem; font-weight: 700; line-height: 1; }
+    .index-headline { display: flex; align-items: center; gap: 1rem; }
     .index-title { color: #e0e0e0; font-size: 0.9rem; font-weight: 600; }
-    .index-sub { color: #888; font-size: 0.75rem; margin-top: 2px; }
-    .index-last { display: flex; align-items: baseline; gap: 0.5rem; }
+    .index-sub { font-size: 0.8rem; font-weight: 700; margin-top: 3px; }
+    .index-last { display: flex; align-items: center; gap: 0.6rem; }
     .index-last-label { color: #888; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    .index-last-value { font-size: 1.25rem; font-weight: 700; }
-    .band-excellent { color: #4ade80; }
-    .band-good { color: #64b5f6; }
-    .band-fair { color: #fbbf24; }
-    .band-needs_attention { color: #f87171; }
     @media (max-width: 600px) { .index-card { flex-direction: column; align-items: flex-start; } }
     .empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 2rem 1rem 3rem; }
     .empty-state img { width: 220px; height: 220px; }
@@ -320,12 +364,19 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   // Section data
   keyMetrics: KeyMetricsData | null = null;
   oximetryData: OximetryRowData | null = null;
+  // SDD-098: the watch's newest night and its nights for the trend charts.
+  watchNight: WatchNight | null = null;
+  watchTrend: WatchNight[] = [];
   aiSummaryText = '';
   insights: any[] = [];
   strMetrics: StrMetricsData | null = null;
   eventsData: EventsBreakdownData | null = null;
   /** CpapDash ticket 191: the latest night's time in apnea, split by type. */
   apneaByType: ApneaTypeTime[] = [];
+  /** The night's stored time in apnea, when its events carry no lengths. */
+  apneaStored: { seconds: number; percent: number } | null = null;
+  /** The night's events, for the Sleep events dots and length strip. */
+  nightEvents: NightEventInput[] = [];
   pressureData: PressureSectionData | null = null;
   respiratoryData: RespiratoryMetricsData | null = null;
   realtimeData: RealtimeStatusData | null = null;
@@ -384,6 +435,26 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /// SDD-019. The band arrives as a stable key so the API stays language-free;
   /// the words belong here.
+  /** The CpapDash app's band colours: Excellent cyan, Good green, Fair amber, Needs attention red. */
+  bandColor(band: SleepIndexBand | null): string {
+    switch (band) {
+      case 'excellent': return '#5BD6C4';
+      case 'good': return '#4ADE80';
+      case 'fair': return '#FBBF24';
+      case 'needs_attention': return '#F87171';
+      default: return '#94A3B8';
+    }
+  }
+
+  /** A number from the API, or null when there is none. */
+  num(v: number | string | null | undefined): number | null {
+    const n = parseFloat(String(v ?? ''));
+    return Number.isFinite(n) ? n : null;
+  }
+
+  /** The index as a whole number, as the app shows it. */
+  roundIndex(v: number | string | null): number { return Math.round(+(v ?? 0)); }
+
   bandLabel(band: SleepIndexBand | null): string {
     switch (band) {
       case 'excellent': return this.t.instant('dashboard.band.excellent');
@@ -395,6 +466,11 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnInit() {
+    // SDD-098: the watch's row and trend. An install with no watch gets a
+    // null night and no nights, and shows neither.
+    this.api.getWatchLatest().subscribe({ next: r => this.watchNight = r?.night ?? null, error: () => {} });
+    this.api.getWatchTrend(30).subscribe({ next: r => this.watchTrend = r?.nights ?? [], error: () => {} });
+
     // SDD-020: only ask for the myAir comparison if this install has myAir at
     // all. Someone with no ResMed account never sees the panel and never makes
     // the request.
@@ -507,8 +583,20 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
       if (d.latest_night.date) {
         // CpapDash ticket 191: the time-in-apnea gauge comes from the night's
         // own events (their lengths, by type).
-        this.api.getSessionEvents(d.latest_night.date).subscribe({
-          next: (events) => { this.apneaByType = apneaTimeByType(events); },
+        const night = d.latest_night.date;
+        this.apneaStored = null;
+        this.api.getSessionEvents(night).subscribe({
+          next: (events) => {
+            this.apneaByType = apneaTimeByType(events);
+            this.nightEvents = events ?? [];
+            // As the CpapDash app: with no event lengths, the sessions' stored
+            // percent still gives the night's time in apnea, without a split.
+            if (!this.apneaByType.length)
+              this.api.getSessionDetail(night).subscribe({
+                next: (rows) => { this.apneaStored = storedApneaTime(rows as any[]); },
+                error: () => { this.apneaStored = null; },
+              });
+          },
           error: () => { this.apneaByType = []; },
         });
         this.api.getDailySummaryForDate(d.latest_night.date).subscribe({
@@ -564,6 +652,14 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
               if (this.keyMetrics) {
                 if (classified) this.keyMetrics.totalEvents = oa + ca + hy + re + ua;
                 this.keyMetrics.leakP95 = parseFloat(r.leak_95) || 0;
+                // The small per-type arcs, on a machine that types its events.
+                if (classified) {
+                  this.keyMetrics.oai = parseFloat(r.oai) || 0;
+                  this.keyMetrics.cai = parseFloat(r.cai) || 0;
+                  this.keyMetrics.hi = parseFloat(r.hi) || 0;
+                  this.keyMetrics.rin = parseFloat(r.rin) || 0;
+                  this.keyMetrics.uai = parseFloat(r.uai) || 0;
+                }
               }
               // Both panels below are built from columns a machine may never
               // fill. Rendering them from the zeros left behind prints
@@ -621,7 +717,10 @@ export class DashboardComponent implements OnInit, AfterViewInit, OnDestroy {
                   ? validHr.reduce((a, b) => a + b, 0) / validHr.length : 0;
                 // SDD-078 D3: say where it came from.
                 const origins = originsOf(oxi);
-                this.oximetryData = {
+                // SDD-098: a watch's spot readings are not an oximeter
+                // recording: no ODI is worked out of them, and they show in
+                // the watch's own row, not here.
+                this.oximetryData = isWatchOnly(origins) ? null : {
                   spo2: avg, heartRate: Math.round(avgHr), odi,
                   active: false,
                   device: oximetryDevices(origins, this.t.instant('sessionDetail.oximetryUpload')),

@@ -5,6 +5,91 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.0] - 2026-12-11
+
+### Changed
+- **The dashboard and the night page look like the CpapDash app.**
+  - The CpapDash index is a ring (the 7-night average) with a smaller ring
+    for last night, in the app's band colours.
+  - Key Metrics are gauges: AHI and mask leak on their bands, usage filling
+    toward the target, and the night's OAI, CAI, HI, RERA (and UAI) as small
+    arcs in their event colours. Session is now "Session Status".
+  - Sleep Events Breakdown draws one dot per event in rows by type, with the
+    total under them and the event lengths on a 0 to 30 s strip. Pointing at
+    or tapping a dot (or a tick on the strip) lights that event in both and
+    names it: its type, when it began and how long it lasted.
+  - Time in apnea is laid out as in the app ("1 h 4 min"), and a night whose
+    events carry no lengths still shows its stored total.
+  - The AI summary card is as tall as Therapy Insights beside it and scrolls
+    inside; with no summary it shows the robot and the Regenerate button.
+  - The night page shows AHI, duration and events as gauges; the events
+    gauge is split by type, with the night's time in apnea under it.
+- **The red "Nothing is being imported" banner shows on one line**, with a
+  button to see it in full.
+- **A night's menu on the Sessions page is no longer cut off** when the list
+  is short; it opens below its button, or above it near the bottom.
+
+### Added
+- **An Apple Watch's night, beside the CPAP night.** An app on the iPhone
+  (Health Auto Export) sends the watch's sleep stages, blood oxygen, heart
+  rate and breathing rate to hms-cpap; nothing is fetched. Set it up on the
+  Devices page: the new Apple Watch card makes a token and shows the address,
+  the header and the app's settings. Off until then. (#208)
+  - The night's page shows the sleep stages as a chart in colour with the
+    time and share of each stage, the sleep efficiency and the deep and REM
+    share, and the watch's readings with a breathing rate chart.
+  - The dashboard gains "Last night from your watch" (three gauges, the
+    readings and the stages) and two night-by-night charts.
+  - A watch reads blood oxygen a handful of times a night, so its readings
+    are labelled as spot readings and no ODI, desaturation count or time
+    below 90% is ever worked out of them. A night that has a ring, Garmin or
+    uploaded recording shows that instead.
+  - A night that fills in late or arrives twice is handled: readings are kept
+    once, and the night is built again when more arrive.
+  - What the watch sends stays in the install. It is not sent on to CpapDash
+    or SleepHQ. `PRIVACY.md` says what is read and what is skipped.
+- **AirCurve 11 ASV (product code 39478) writes its STR from a Bluetooth
+  summary.** Its STR layout is built in, from a header-only copy of the card's
+  STR.edf an owner supplied. (#217)
+
+### Fixed
+- **A Bluetooth stream that drops and comes back no longer ends the night.**
+  The machine lets the link go for a few seconds during therapy; that used to
+  publish the night as finished (partial off, final metrics, the AI summary)
+  while therapy went on. A Bluetooth night is now partial, in progress, until
+  the machine's own Summary says it is over: one read after therapy ends, with
+  the machine out of therapy, that carries the night. The night is finished
+  then, at once. A mask put back on later makes it in progress again. (#214)
+- **A Bluetooth night that went on after its recovery pull is pulled again.**
+  The stored pages were pulled once, and the night was marked done even if
+  that was 26 minutes in. The mark now records how far the night reached, and
+  a night that grew past it is pulled again on the next summary read. With
+  "split waveform at stream gaps" on, holes of 2 seconds or more are filled
+  from the stored pages too, not only holes of a minute or more. A night whose
+  stored pages could not be read to the end stays Partial, and in Bluetooth
+  mode its menu on the Sessions page offers "Recover from the machine": the
+  night is read again now if the machine answers, or the next time it does.
+  (#212)
+- **No more all-zero records at the end of Bluetooth PLD files.** A 2-second
+  slot the machine sent nothing for was written as zero pressure, zero
+  ventilation and so on. Such slots at the end are left out, and one inside a
+  file is written as a no-data record, which readers skip. (#213)
+- **Too few therapy days for the ML models no longer retries every minute.**
+  It waits until there are enough days and says "waiting (27 / 30)" in
+  Settings; any other failed training waits for the schedule. The training
+  window (max training days) now works on SQLite and MySQL too. (#215)
+- **PDF reports name the oximetry by what recorded it** (a Garmin, a ring, an
+  uploaded file) instead of "O2 Ring" for everything, fill the per-night SpO2
+  from the night's oximetry when the machine records none, and use it for
+  "Avg SpO2" in that case. (#216)
+- **The report's AHI standard deviation is real on SQLite and the same on
+  every database.** SQLite had none and printed 0.0; PostgreSQL and MySQL used
+  different formulas. It is now the sample standard deviation on all three,
+  the one the assistant's statistics tool uses, and "N/A" when there is no
+  spread to state (fewer than two nights). (#218)
+- `GET /api/sessions/{date}/sleep_stages` answered only on PostgreSQL; it now
+  answers on SQLite and MySQL too.
+
 ## [8.3.3] - 2026-12-10
 
 ### Fixed

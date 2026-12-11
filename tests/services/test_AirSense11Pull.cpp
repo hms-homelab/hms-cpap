@@ -78,10 +78,12 @@ class FakeBridge : public IAirSense11Client {
 public:
     std::vector<std::string> asked;
     Bytes answer;
+    bool in_therapy = false;
     std::vector<uint8_t> fetchSummary(const std::string& from) override {
         asked.push_back(from);
         return answer;
     }
+    bool inTherapyAtLastSummary() const override { return in_therapy; }
 };
 
 long long count(IDatabase& db, const std::string& sql) {
@@ -145,6 +147,24 @@ TEST_F(AirSense11PullTest, TheFirstPullAsksForEverythingAndWritesTheDaysWithUsag
     EXPECT_EQ(newest, "");
     EXPECT_NE(pull.nextFrom(), "2000-01-01");
     EXPECT_EQ(pull.nextFrom().size(), 10u);
+}
+
+// Issue #214: what a night's end is judged on, the days with usage the
+// Summary carried and whether the machine was in therapy when it was read.
+TEST_F(AirSense11PullTest, APullSaysWhichDaysItCarriedAndWhetherTheMachineWasInTherapy) {
+    bridge_->answer = day(kNoon, 0);                    // a day off: not a night
+    append(bridge_->answer, day(kNoon + kDay, 412));
+    AirSense11Pull pull(bridge_, db_, "AS11-TEST", std::chrono::hours(6));
+
+    auto r = pull.pullNow();
+    EXPECT_FALSE(r.in_therapy);
+    ASSERT_EQ(r.used_days.size(), 1u);
+    EXPECT_EQ(r.used_days[0].size(), 8u) << "YYYYMMDD, as a night folder";
+    EXPECT_EQ(r.used_days[0].find('-'), std::string::npos);
+
+    bridge_->in_therapy = true;
+    r = pull.pullNow();
+    EXPECT_TRUE(r.in_therapy);
 }
 
 TEST_F(AirSense11PullTest, PullsArePacedAndAnEmptyAnswerDoesNotMoveTheWindow) {

@@ -4265,12 +4265,13 @@ IDatabase::OxiSummary MySQLDatabase::getOximetrySummary(
     const char* sql = R"(
         SELECT avg_spo2, min_spo2, spo2_baseline, odi_3pct,
                time_below_90, time_below_88, avg_hr, min_hr, max_hr,
-               valid_samples, duration_seconds, desat_count
+               valid_samples, duration_seconds, desat_count,
+               CASE WHEN COALESCE(source, '') = 'apple_watch' THEN 1 ELSE 0 END AS spot
         FROM oximetry_sessions
         WHERE device_id = ?
           AND (cpap_session_date = ? OR cpap_session_date = ?)
           AND duration_seconds > 60
-        ORDER BY duration_seconds DESC
+        ORDER BY spot ASC, duration_seconds DESC
         LIMIT 1
     )";
 
@@ -4285,9 +4286,9 @@ IDatabase::OxiSummary MySQLDatabase::getOximetrySummary(
     mysql_stmt_bind_param(g.stmt, p.data());
     if (mysql_stmt_execute(g.stmt) != 0) return s;
 
-    ResultBinder r(12);
+    ResultBinder r(13);
     for (int i = 0; i < 7; ++i) r.bindColDouble(i);
-    for (int i = 7; i < 12; ++i) r.bindColInt(i);
+    for (int i = 7; i < 13; ++i) r.bindColInt(i);
     mysql_stmt_bind_result(g.stmt, r.data());
     mysql_stmt_store_result(g.stmt);
 
@@ -4305,6 +4306,7 @@ IDatabase::OxiSummary MySQLDatabase::getOximetrySummary(
         s.valid_samples    = r.colInt(9);
         s.duration_seconds = r.colInt(10);
         s.desat_count      = r.colInt(11);
+        s.spot_readings    = r.colInt(12) == 1;   // SDD-098
     }
 
     return s;
@@ -4329,6 +4331,7 @@ IDatabase::OxiRangeSummary MySQLDatabase::getOximetryRangeSummary(
         WHERE device_id = ?
           AND cpap_session_date >= ? AND cpap_session_date <= ?
           AND duration_seconds > 60
+          AND COALESCE(source, '') <> 'apple_watch'
     )";
 
     MysqlStmtGuard g;
@@ -4383,6 +4386,7 @@ std::vector<IDatabase::OxiNightlyPoint> MySQLDatabase::getOximetryNightlySpo2(
         WHERE device_id = ?
           AND cpap_session_date >= ? AND cpap_session_date <= ?
           AND avg_spo2 IS NOT NULL AND duration_seconds > 60
+          AND COALESCE(source, '') <> 'apple_watch'
         GROUP BY cpap_session_date
         ORDER BY cpap_session_date ASC
     )";

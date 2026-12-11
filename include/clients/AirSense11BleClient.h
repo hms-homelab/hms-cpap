@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -49,6 +50,13 @@ public:
     AirSense11BleClient& operator=(const AirSense11BleClient&) = delete;
 
     std::vector<uint8_t> fetchSummary(const std::string& from) override;
+    /// Issue #214: the machine's FGState was "Therapy" when the last Summary was read.
+    bool inTherapyAtLastSummary() const override { return summary_in_therapy_; }
+    /// Issue #212: nights whose stored pages were not read to the end.
+    std::vector<std::string> nightsNotRecovered() const override {
+        std::lock_guard<std::mutex> lk(unrecovered_mtx_);
+        return {unrecovered_.begin(), unrecovered_.end()};
+    }
 
     /// One spool by name, from `from` ("YYYY-MM-DD"), on its own link: a
     /// bench probe (`--as11-spool-probe`). Never while a night streams.
@@ -253,6 +261,14 @@ private:
     // Set when a night's stream ends: the next Summary pull waits for the
     // machine's advert instead of giving up after one short scan.
     std::atomic<bool> after_night_{false};
+    std::atomic<bool> summary_in_therapy_{false};   // issue #214
+    mutable std::mutex unrecovered_mtx_;            // issue #212
+    std::set<std::string> unrecovered_;
+    void noteRecovered(const std::string& night, bool recovered) {
+        std::lock_guard<std::mutex> lk(unrecovered_mtx_);
+        if (recovered) unrecovered_.erase(night);
+        else unrecovered_.insert(night);
+    }
     void dropLink();
     bool writeFrame(const std::vector<uint8_t>& frame);
     void note(const std::string& what);

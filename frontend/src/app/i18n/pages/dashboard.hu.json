@@ -77,8 +77,9 @@
       "targetMet": "{{h}}h+ cél teljesítve",
       "maskLeak": "Maszkszivárgás",
       "totalEvents": "Összes esemény",
+      "events": "Események",
       "eventsPerHr": "{{v}} esemény/óra",
-      "session": "Alvásidőszak",
+      "session": "Alvásidőszak állapota",
       "running": "Folyamatban",
       "completed": "Befejezve",
       "ahiExcellent": "Kiváló",
@@ -107,7 +108,11 @@
       "apneaTimeTitle": "Apnoéban töltött idő",
       "apneaTimeOfNight": "az éjszaka {{p}}%-a",
       "maxEvent": "Leghosszabb esemény",
-      "avgEvent": "Átlagos esemény"
+      "avgEvent": "Átlagos esemény",
+      "noneRow": "nincs",
+      "noneLastNight": "Múlt éjjel nem volt esemény",
+      "eventLength": "Események hossza",
+      "pickHint": "Mutass vagy koppints egy pontra az esemény megtekintéséhez"
     },
     "pressure": {
       "subtitleTherapy": "A készülék által leadott nyomás",
@@ -168,7 +173,8 @@
       "heartRate": "Pulzusszám"
     },
     "aiSummary": {
-      "subtitle": "Az utolsó alvásidőszak LLM által készített elemzése"
+      "subtitle": "Az utolsó alvásidőszak LLM által készített elemzése",
+      "empty": "Erről az éjszakáról még nem készült összefoglaló."
     },
     "ml": {
       "predictedAhi": "Előre jelzett AHI",

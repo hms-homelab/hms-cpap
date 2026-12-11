@@ -526,7 +526,11 @@ int As11NightWriter::fillStoredGaps(const std::string& serial, const std::string
     std::vector<StoredSpan> streamed;
     for (const auto& s : machine(serial).segments)
         if (s.night == night && !s.starts.empty()) streamed.push_back({s.start_ms, s.end_ms});
-    const auto gaps = gapsToFill(mask_on, streamed);
+    // Issue #212: by default a hole under a minute is joined into its segment
+    // and is a pause, not lost data. With strict stream gaps it is not joined:
+    // it is data the stream missed, so a hole the length of one slow sample
+    // (2 s) or more is filled from the stored pages too.
+    const auto gaps = gapsToFill(mask_on, streamed, preserve_gaps_ ? kStrictStoredGapMs : kSegmentGapMs);
     // A night the stream covered still gets the stored events it missed.
     if (gaps.empty()) { writeEvents(serial, night); return 0; }
 

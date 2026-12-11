@@ -1,4 +1,5 @@
 #include "services/reports/BaseReportGenerator.h"
+#include "services/reports/figures/OximetrySources.h"
 #include "utils/MachineIdentity.h"
 #include "utils/MachineZone.h"
 #include "utils/OximetryDevice.h"
@@ -8,6 +9,7 @@
 #include "database/SqlDialect.h"
 #include "utils/ConfigManager.h"
 #include "utils/AppConfig.h"
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <iomanip>
@@ -160,22 +162,36 @@ void BaseReportGenerator::addSummarySection(PdfRenderer& pdf, const Json::Value&
         {"Average " + indexLabel(st),  fmt1(jd(st, "avg_ahi")) + " events/hr"},
         {"Best " + indexLabel(st),     fmt1(jd(st, "min_ahi")) + " events/hr"},
         {"Worst " + indexLabel(st),    fmt1(jd(st, "max_ahi")) + " events/hr"},
-        {indexLabel(st) + " Std Dev",  fmt1(jd(st, "stddev_ahi"))},
+        // Issue #218: no spread (fewer than two nights with an index) is N/A,
+        // never a standard deviation of 0.0.
+        {indexLabel(st) + " Std Dev",  st.get("stddev_ahi", Json::nullValue).isNull()
+                                           ? "N/A" : fmt1(jd(st, "stddev_ahi"))},
         {"Avg Leak 95th (L/min)",      fmt1(jd(st, "avg_leak_95"))},
         // Same reason as the per-night table: a machine with no mask-pressure
         // channel averages to 0, and "0.0 cmH2O" is a reading rather than a
         // blank (issue 15).
         {"Avg Pressure 95th (cmH2O)",  jd(st, "avg_pressure_95") > 0
                                            ? fmt1(jd(st, "avg_pressure_95")) : "N/A"},
-        {"Avg SpO2",                   jd(st, "avg_spo2") > 0
+        {st.get("avg_spo2_from_oximetry", false).asBool() ? "Avg SpO2 (oximetry)" : "Avg SpO2",
+                                       jd(st, "avg_spo2") > 0
                                            ? fmt1(jd(st, "avg_spo2")) + "%" : "N/A"},
     });
+}
+
+std::map<std::string, double> BaseReportGenerator::oximetryNightly(const std::string& start,
+                                                                   const std::string& end) const {
+    return db_ ? report_oximetry::nightlyIn(*db_, start, end) : std::map<std::string, double>{};
+}
+
+std::string BaseReportGenerator::oximetryTitle(const std::string& what) const {
+    return oxi_names_.empty() ? what : what + " (" + oxi_names_ + ")";
 }
 
 void BaseReportGenerator::addOximetrySection(PdfRenderer& pdf,
                                               const IDatabase::OxiRangeSummary& oxi) {
     if (!oxi.found || oxi.nights == 0) return;
-    pdf.addSectionHeading("Oximetry Summary (O2 Ring)");
+    // Issue #216: named after what took it, not "O2 Ring" for every source.
+    pdf.addSectionHeading(oximetryTitle("Oximetry Summary"));
     pdf.addKeyValueTable({
         {"Nights with O2 Data",     std::to_string(oxi.nights)},
         {"Average SpO2",            fmt1(oxi.avg_spo2) + "%"},
@@ -257,6 +273,7 @@ void BaseReportGenerator::generate(int report_id,
     Json::Value daily = qs_->getDailySummary(start, end);
 
     auto oxiRange   = db_->getOximetryRangeSummary(kOximetryDeviceId, toOxiDate(start), toOxiDate(end));
+    oxi_names_ = db_ ? report_oximetry::namesIn(*db_, start, end) : "";   // issue #216
 
     // Build charts
     std::string tmpDir = "/tmp/cpap_report_" + std::to_string(report_id);
@@ -280,7 +297,16 @@ void BaseReportGenerator::generate(int report_id,
                      machineName(ConfigManager::get("CPAP_DEVICE_NAME", AppConfig::kDefaultDeviceName), identity),
                      period, nowStr(), logo_path_);
 
-    addSummarySection (pdf, st, start, end, nights);
+    // Issue #216: a machine that records no SpO2 of its own (most ResMed
+    // machines with no oximeter attached) leaves "Avg SpO2" N/A beside an
+    // oximetry section full of readings. The range's oximetry average then
+    // stands in, and the line says where it came from.
+    Json::Value summary = st;
+    if (jd(st, "avg_spo2") <= 0 && oxiRange.found && oxiRange.avg_spo2 > 0) {
+        summary["avg_spo2"] = oxiRange.avg_spo2;
+        summary["avg_spo2_from_oximetry"] = true;
+    }
+    addSummarySection (pdf, summary, start, end, nights);
     addOximetrySection(pdf, oxiRange);
     addInsightsSection(pdf, daily, start, end);
 

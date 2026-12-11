@@ -1180,6 +1180,20 @@ private:
      */
     int announceQuietNights(std::chrono::system_clock::time_point now);
 
+    /// One night over: marked announced, its Garmin SpO2 asked for, landed,
+    /// to SleepHQ, and with [with_outcome] its outcome published. False when
+    /// the night has no session any more (SDD-029).
+    bool announceNight(const std::string& date_folder, std::chrono::system_clock::time_point start,
+                       std::chrono::system_clock::time_point now, bool with_outcome);
+
+    /**
+     * Issue #214: the AirSense 11 Bluetooth nights in progress that this
+     * Summary pull says are over (utils/As11OpenNights.h), announced at once.
+     * A pull that failed, or found the machine in therapy, ends none.
+     * Returns how many it announced.
+     */
+    int endAs11Nights(const AirSense11Pull::Result& r, std::chrono::system_clock::time_point now);
+
     /// SDD-046 D4: a parsed STR that changed the newest announced night's
     /// record publishes that night again.
     void republishRevisedNight();
@@ -1236,6 +1250,10 @@ public:
     /// Test-only seam for SDD-046.
     int announceQuietNightsForTest(std::chrono::system_clock::time_point now) {
         return announceQuietNights(now);
+    }
+    /// Test-only seam for issue #214.
+    int endAs11NightsForTest(const AirSense11Pull::Result& r, std::chrono::system_clock::time_point now) {
+        return endAs11Nights(r, now);
     }
     /// Test-only seam for SDD-053: a run that has already parsed an STR, so
     /// the first-run read does not stand in for the close's.
@@ -1372,8 +1390,25 @@ public:
     /// Pull the machine's summary now, on the worker, out of turn. False when
     /// no pull is set up (no machine read over Bluetooth or a bridge).
     bool requestAs11Pull();
+
+    /**
+     * Issue #212: recover [night] ("YYYYMMDD") from the machine's stored
+     * pages again. Only in Bluetooth mode, and only for a Bluetooth night
+     * still partial. Its done marker goes and a Summary read is asked for;
+     * if the machine is out of reach, the next read that reaches it does it.
+     * 202 asked, 400 not a night, 404 not a partial Bluetooth night, 409 not
+     * in Bluetooth mode.
+     */
+    int requestAs11Recover(const std::string& night);
 private:
     void noteAs11Pull(const AirSense11Pull::Result& r);
+    /// A Summary read's outcome noted, the minutes it recovered imported, and
+    /// then the nights it ends (issues #212, #214).
+    void afterAs11Pull(const AirSense11Pull::Result& r);
+    /// Issue #212: a person's "Recover from the machine" lands on the next pull.
+    void applyAs11ReachBack();
+    std::mutex  as11_recover_mtx_;
+    std::string as11_reach_back_;   ///< "YYYY-MM-DD" the next pull reaches back to, "" none
     mutable std::mutex facts_mtx_;
     CardFacts card_facts_;
     As11Facts as11_facts_;

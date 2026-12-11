@@ -308,6 +308,7 @@ As11NightImport::Result As11NightImport::run(const std::set<std::string>& remove
             seen_[key] = bytes;
             if (stored) ++r.grown; else ++r.imported;
             r.saved.push_back(*parsed);
+            r.saved_nights.push_back(st.night);
             std::cout << kTag << (stored ? "read again " : "imported ") << serial << " " << st.night
                       << " " << set.session_prefix << " (" << parsed->duration_seconds.value_or(0)
                       << " s)" << std::endl;

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { CpapApiService } from '../../services/cpap-api.service';
+import { EquipmentArtComponent } from './equipment-art.component';
 import {
   EquipmentItem,
   EquipmentItemPayload,
@@ -24,7 +25,7 @@ interface ItemDraft {
 @Component({
   selector: 'app-equipment',
   standalone: true,
-  imports: [CommonModule, FormsModule, TranslatePipe],
+  imports: [CommonModule, FormsModule, TranslatePipe, EquipmentArtComponent],
   templateUrl: './equipment.component.html',
   styleUrls: ['./equipment.component.css']
 })
@@ -68,6 +69,7 @@ export class EquipmentComponent implements OnInit {
       next: r => {
         this.types = r.types.types || [];
         this.profiles = r.profiles.profiles || [];
+        this.addingKey = '';   // the item just added is in the list now
         const wanted = selectId ?? this.selectedId;
         this.selectedId = this.profiles.some(p => p.id === wanted)
           ? wanted
@@ -310,10 +312,32 @@ export class EquipmentComponent implements OnInit {
     return (this.selected?.items ?? []).filter(i => i.category !== 'machine');
   }
 
-  /** Catalog options for "add"; the machine drops out once the profile has one. */
-  get addableTypes(): EquipmentType[] {
-    const hasMachine = !!this.machine;
-    return this.types.filter(t => t.active && !(hasMachine && t.category === 'machine'));
+  /** Which section's Add picker is open: its own types only. */
+  addingFor: 'machine' | 'accessory' | null = null;
+  /** The accessory being added now: its button goes away until the list reloads. */
+  addingKey = '';
+
+  /** One Add button per accessory type the setup does not hold yet, nor is adding now. */
+  get accessoryTypesToAdd(): EquipmentType[] {
+    const held = new Set(this.accessories.map(i => i.type_key));
+    return this.typesFor('accessory').filter(t => !held.has(t.type_key) && t.type_key !== this.addingKey);
+  }
+
+  /** Catalog options for a section's Add: machines for Machine, the rest for Accessories. */
+  typesFor(kind: 'machine' | 'accessory'): EquipmentType[] {
+    return this.types.filter(t => t.active && (kind === 'machine') === (t.category === 'machine'));
+  }
+
+  /** Open a section's picker (closing any other); its only type is chosen for you. */
+  startAdd(kind: 'machine' | 'accessory') {
+    this.addingFor = kind;
+    const opts = this.typesFor(kind);
+    this.addTypeKey = opts.length === 1 ? opts[0].type_key : '';
+  }
+
+  cancelAdd() {
+    this.addingFor = null;
+    this.addTypeKey = '';
   }
 
   typeLabel(key: string): string {
@@ -325,11 +349,12 @@ export class EquipmentComponent implements OnInit {
     return this.types.find(t => t.type_key === item.type_key)?.default_replace_after_days ?? null;
   }
 
-  addItem() {
+  /** Add [key] (an accessory's own button), or the type chosen in the picker. */
+  addItem(key: string = this.addTypeKey) {
     const p = this.selected;
-    const key = this.addTypeKey;
     if (!p || !key || this.busy) return;
     this.busy = true;
+    this.addingKey = key;
     const payload: EquipmentItemPayload = {
       profile_id: p.id,
       type_key: key,
@@ -342,10 +367,13 @@ export class EquipmentComponent implements OnInit {
       next: () => {
         this.busy = false;
         this.addTypeKey = '';
+        this.addingFor = null;
+        // addingKey stays until the reload holds the new item, so its button never flickers back.
         this.load(p.id);
       },
       error: err => {
         this.busy = false;
+        this.addingKey = '';
         this.error = err?.error?.error || 'Failed to add the item.';
       }
     });

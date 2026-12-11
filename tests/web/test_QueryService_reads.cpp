@@ -22,6 +22,9 @@
 
 #include "database/SQLiteDatabase.h"
 #include "web/QueryService.h"
+#include "utils/As11OpenNights.h"
+
+#include <algorithm>
 
 #include <chrono>
 #include <cstdlib>
@@ -178,6 +181,33 @@ TEST_F(QueryServiceReadTest, ListsAreEmptyArraysNotNull) {
 // ─────────────────────────────────────────────────────────────────────────────
 // With data
 // ─────────────────────────────────────────────────────────────────────────────
+
+// Issues #212, #214: an AirSense 11 Bluetooth night the machine's Summary has
+// not ended is partial in the list, and says it can be recovered; once ended,
+// it is complete like any night.
+TEST_F(QueryServiceReadTest, AnOpenBluetoothNightIsPartialAndRecoverable) {
+    addSession(1778020200, 8 * 3600);       // 2026-05-05 22:30 UTC
+    // Closed with its data end, as the Bluetooth import closes every session.
+    ASSERT_TRUE(db_->markSessionCompletedAt(kDevice, tp(1778020200), tp(1778020200 + 8 * 3600)));
+    auto sessions = qs_->getSessions(10, 0);
+    ASSERT_GE(sessions.size(), 1u);
+    std::string day = sessions[0]["sleep_day"].asString();
+    day.erase(std::remove(day.begin(), day.end(), '-'), day.end());
+    day.resize(8);
+    EXPECT_EQ(sessions[0]["night_state"].asString(), "complete");
+    EXPECT_FALSE(sessions[0].isMember("as11_recover"));
+
+    ASSERT_TRUE(noteAs11NightOpen(*db_, kDevice, day, tp(1778020200), tp(1778020200 + 8 * 3600)));
+    sessions = qs_->getSessions(10, 0);
+    EXPECT_EQ(sessions[0]["night_state"].asString(), "partial");
+    EXPECT_TRUE(sessions[0]["partial"].asBool());
+    EXPECT_TRUE(sessions[0]["as11_recover"].asBool());
+
+    ASSERT_TRUE(closeAs11Night(*db_, kDevice, day));
+    sessions = qs_->getSessions(10, 0);
+    EXPECT_EQ(sessions[0]["night_state"].asString(), "complete");
+    EXPECT_FALSE(sessions[0].isMember("as11_recover"));
+}
 
 TEST_F(QueryServiceReadTest, ASavedSessionAppearsInTheList) {
     addSession(1778020200, 8 * 3600);       // 2026-05-05 22:30 UTC
@@ -564,6 +594,36 @@ TEST_F(QueryServiceReadTest, ThePressureReadsCarryTheTherapyPressureBesideTheMas
     const auto st = qs_->getStatistics("2000-01-01", "2099-12-31");
     ASSERT_TRUE(st.isArray() && st.size() == 1u);
     EXPECT_NEAR(numAt(st[0], "avg_pressure_95"), 8.0, 1e-6);
+}
+
+// Issue #218: SQLite had no standard deviation, and the report printed 0.0.
+TEST_F(QueryServiceReadTest, StatisticsCarryTheSpreadOfTheNightlyIndex) {
+    addDailySummary(noonDaysAgo(3), 1.0, 400);
+    addDailySummary(noonDaysAgo(2), 2.0, 400);
+    addDailySummary(noonDaysAgo(1), 3.0, 400);
+    const auto st = qs_->getStatistics("2000-01-01", "2099-12-31");
+    ASSERT_TRUE(st.isArray() && st.size() == 1u);
+    EXPECT_NEAR(numAt(st[0], "stddev_ahi"), 1.0, 1e-9);   // the sample's: 1, 2, 3
+}
+
+TEST_F(QueryServiceReadTest, OneNightHasNoSpreadAndSaysNull) {
+    addDailySummary(noonDaysAgo(1), 2.0, 400);
+    const auto st = qs_->getStatistics("2000-01-01", "2099-12-31");
+    ASSERT_TRUE(st.isArray() && st.size() == 1u);
+    EXPECT_TRUE(st[0]["stddev_ahi"].isNull()) << "no spread to state, never 0";
+    const auto none = qs_->getStatistics("1990-01-01", "1990-12-31");
+    ASSERT_TRUE(none.isArray() && none.size() == 1u);
+    EXPECT_TRUE(none[0]["stddev_ahi"].isNull());
+}
+
+TEST(SampleStddev, IsTheSampleOneAndNeedsTwoValues) {
+    EXPECT_NEAR(*sampleStddev({1, 2, 3}), 1.0, 1e-12);
+    EXPECT_NEAR(*sampleStddev({2, 2, 2}), 0.0, 1e-12);
+    EXPECT_NEAR(*sampleStddev({3.5, 3.75, 4.0}), 0.25, 1e-12);   // what get_statistics says
+    // The nine nights of the issue.
+    EXPECT_NEAR(*sampleStddev({0.63, 2.82, 2.54, 0.86, 1.74, 2.04, 3.86, 1.15, 2.84}), 1.065, 0.001);
+    EXPECT_FALSE(sampleStddev({2}));
+    EXPECT_FALSE(sampleStddev({}));
 }
 
 TEST_F(QueryServiceReadTest, ANightWithoutTherapyPressureFallsBackToTheMask) {

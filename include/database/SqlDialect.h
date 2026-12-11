@@ -101,16 +101,6 @@ inline std::string now(DbType type) {
     return "";
 }
 
-// STDDEV(expr) -- SQLite has no built-in stddev, return NULL
-inline std::string stddev(const std::string& expr, DbType type) {
-    switch (type) {
-        case DbType::POSTGRESQL: return "STDDEV(" + expr + ")";
-        case DbType::MYSQL:      return "STDDEV(" + expr + ")";
-        case DbType::SQLITE:     return "NULL";
-    }
-    return "NULL";
-}
-
 // Render a timestamp column as text, e.g. "2026-08-12 07:24:26".
 //
 // PostgreSQL took `col::text`, which is why the report queries were readable on
@@ -251,15 +241,28 @@ inline std::string isLiveOxiFilename(const std::string& col) {
     return "(SUBSTR(" + col + ", 1, 5) = 'live_')";
 }
 
-/// Keeps the oximetry_sessions row [os] unless it is a live session whose
-/// night (same device, same sleep day) already has a real ring file.
+/// True when [col] (an oximetry_sessions.source) says an Apple Watch's
+/// readings (SDD-098).
+inline std::string isWatchOxiSource(const std::string& col) {
+    return "(COALESCE(" + col + ", '') = 'apple_watch')";
+}
+
+/// Keeps the oximetry_sessions row [os] unless
+///   - it is a live session whose night (same device, same sleep day) already
+///     has a real ring file (a watch's readings are not one), or
+///   - it is a watch's readings (SDD-098) and the night has any other row: a
+///     recording, or a ring's live readings.
 inline std::string oxiNotSuperseded(const std::string& os, DbType type) {
-    return "NOT (" + isLiveOxiFilename(os + ".filename") +
-           " AND EXISTS (SELECT 1 FROM oximetry_sessions oxr"
-           " WHERE oxr.device_id = " + os + ".device_id"
+    const std::string same_night =
+        " WHERE oxr.device_id = " + os + ".device_id"
+        " AND " + sleepDay("oxr.start_time", type) + " = " + sleepDay(os + ".start_time", type);
+    return "(NOT (" + isLiveOxiFilename(os + ".filename") +
+           " AND EXISTS (SELECT 1 FROM oximetry_sessions oxr" + same_night +
            " AND NOT " + isLiveOxiFilename("oxr.filename") +
-           " AND " + sleepDay("oxr.start_time", type) + " = " +
-           sleepDay(os + ".start_time", type) + "))";
+           " AND NOT " + isWatchOxiSource("oxr.source") + "))"
+           " AND NOT (" + isWatchOxiSource(os + ".source") +
+           " AND EXISTS (SELECT 1 FROM oximetry_sessions oxr" + same_night +
+           " AND NOT " + isWatchOxiSource("oxr.source") + ")))";
 }
 
 }} // namespace hms_cpap::sql

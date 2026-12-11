@@ -116,6 +116,9 @@ public:
     std::string nightFor(const std::string& serial, int64_t utc_ms) const;
 
     static constexpr int64_t kSegmentGapMs = 60 * 1000;
+    /// Issue #212: with strict stream gaps, the shortest hole filled from the
+    /// stored pages: one slow (PLD) sample.
+    static constexpr int64_t kStrictStoredGapMs = 2 * 1000;
     /// How far from its place a block may be and still be the same stream:
     /// three quarters of its sample interval. The machine stamps its seconds
     /// about 1000 ms apart, a few ms either way, so a few ms late is not a

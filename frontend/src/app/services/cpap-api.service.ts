@@ -6,6 +6,7 @@ import { AppConfig, DiscoveredDevice } from '../models/config.model';
 import { EquipmentType, EquipmentProfile, EquipmentItem, EquipmentItemPayload } from '../models/equipment.model';
 import { CleaningTask, CleaningTaskType, CleaningSuggestResult } from '../models/cleaning.model';
 import type { ClockView, DevicesAnswer } from '../pages/devices/devices-model';
+import type { WatchNight } from '../utils/watch-night';
 
 @Injectable({ providedIn: 'root' })
 export class CpapApiService {
@@ -254,6 +255,11 @@ export class CpapApiService {
   /** The machine's summary, pulled now (SDD-062). */
   as11Pull(): Observable<any> {
     return this.http.post('/api/airsense11/ble/pull', {});
+  }
+
+  /** Issue #212: a partial Bluetooth night recovered from the machine again. */
+  as11RecoverNight(night: string): Observable<any> {
+    return this.http.post(`/api/airsense11/ble/nights/${encodeURIComponent(night.replace(/-/g, ''))}/recover`, {});
   }
 
   /** The saved AirSense 11 pairing removed. */
@@ -603,6 +609,47 @@ export class CpapApiService {
   /** SDD-078: "Fetch from Garmin now" (an event, D2). 202 accepted, 409 when not set up. */
   garminFetch(): Observable<any> {
     return this.http.post<any>('/api/garmin/fetch', {});
+  }
+
+  // SDD-098: an Apple Watch's night, pushed from the iPhone.
+
+  /** The watch's night as shown: its stages and its readings. */
+  getWatchNight(date: string): Observable<WatchNight> {
+    return this.http.get<WatchNight>(`/api/watch/night/${date}`);
+  }
+
+  /** The same for the newest night the watch has; `night` null when it has none. */
+  getWatchLatest(): Observable<{ night: WatchNight | null }> {
+    return this.http.get<{ night: WatchNight | null }>('/api/watch/latest');
+  }
+
+  /** The watch's figures per night, oldest first. */
+  getWatchTrend(days = 30): Observable<{ days: number; nights: WatchNight[] }> {
+    return this.http.get<{ days: number; nights: WatchNight[] }>('/api/watch/trend', {
+      params: new HttpParams().set('days', days),
+    });
+  }
+
+  /** The Apple Watch card: set up or not, what is stored, the last upload. */
+  getAppleHealthSetup(): Observable<any> {
+    return this.http.get<any>('/api/health/apple/setup');
+  }
+
+  /** The token, for the card's "show". 404 when none has been made. */
+  getAppleHealthToken(): Observable<{ token: string }> {
+    return this.http.get<{ token: string }>('/api/health/apple/token');
+  }
+
+  /** A new token; the one in use stops working at once. */
+  newAppleHealthToken(): Observable<{ token: string }> {
+    return this.http.post<{ token: string }>('/api/health/apple/token', {});
+  }
+
+  /** Remove the connection; `data` also deletes what the watch brought. */
+  removeAppleHealth(data: boolean): Observable<any> {
+    return this.http.delete<any>('/api/health/apple', {
+      params: new HttpParams().set('data', data ? '1' : '0'),
+    });
   }
 
   /** SDD-080 D7: the OSCAR fields, the program found, the last check, the reader. */

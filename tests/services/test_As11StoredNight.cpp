@@ -3,7 +3,9 @@
 #include <gtest/gtest.h>
 #include "services/As11StoredNight.h"
 
+#include <chrono>
 #include <filesystem>
+#include <fstream>
 
 namespace fs = std::filesystem;
 using namespace hms_cpap;
@@ -86,9 +88,51 @@ TEST(As11StoredNight, APageIsKeptOnceAndReadBackInOrder) {
     ASSERT_EQ(pages.size(), 2u);
     EXPECT_EQ(pages[0], p0);
     EXPECT_EQ(pages[1], p1);
-    EXPECT_FALSE(storedNightDone(root.string(), "20261103"));
-    ASSERT_TRUE(markStoredNightDone(root.string(), "20261103"));
-    EXPECT_TRUE(storedNightDone(root.string(), "20261103"));
+    EXPECT_FALSE(storedNightDone(root.string(), "20261103", 1000));
+    ASSERT_TRUE(markStoredNightDone(root.string(), "20261103", 1000));
+    EXPECT_TRUE(storedNightDone(root.string(), "20261103", 1000));
+    fs::remove_all(root, ec);
+}
+
+// Issue #212: a pull taken while the stream had dropped, 26 minutes into the
+// night, was marked done and the night never pulled again.
+TEST(As11StoredNight, ANightThatWentOnAfterItsPullIsNotDone) {
+    const fs::path root = fs::temp_directory_path() /
+        ("as11_done_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const int64_t at_2303 = 1797000000000LL, at_0530 = at_2303 + 6 * 3600 * 1000LL + 27 * 60 * 1000LL;
+    ASSERT_TRUE(markStoredNightDone(root.string(), "20261210", at_2303));
+    EXPECT_TRUE(storedNightDone(root.string(), "20261210", at_2303)) << "the night as it was then: done";
+    EXPECT_FALSE(storedNightDone(root.string(), "20261210", at_0530)) << "it went on: pull it again";
+    ASSERT_TRUE(markStoredNightDone(root.string(), "20261210", at_0530));
+    EXPECT_TRUE(storedNightDone(root.string(), "20261210", at_0530));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}
+
+// Issue #212: "Recover from the machine" takes the marker away, so the next
+// Summary read pulls the night again; the pages already kept stay.
+TEST(As11StoredNight, ARecoveryAskedForUnmarksTheNightAndKeepsItsPages) {
+    const fs::path root = fs::temp_directory_path() /
+        ("as11_unmark_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const int64_t off = 1797000000000LL;
+    ASSERT_TRUE(markStoredNightDone(root.string(), "20261210", off));
+    std::ofstream(root / "stored" / "20261210" / "Flow.0.page") << "kept";
+    ASSERT_TRUE(storedNightDone(root.string(), "20261210", off));
+    EXPECT_TRUE(clearStoredNightDone(root.string(), "20261210"));
+    EXPECT_FALSE(storedNightDone(root.string(), "20261210", off));
+    EXPECT_TRUE(fs::exists(root / "stored" / "20261210" / "Flow.0.page"));
+    EXPECT_TRUE(clearStoredNightDone(root.string(), "20261210")) << "nothing to clear is fine";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}
+
+TEST(As11StoredNight, AMarkerFromBeforeIsDoneSoAnUpgradePullsNoOldNight) {
+    const fs::path root = fs::temp_directory_path() /
+        ("as11_old_done_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(root / "stored" / "20261101");
+    std::ofstream(root / "stored" / "20261101" / "done").close();   // empty, as written before #212
+    EXPECT_TRUE(storedNightDone(root.string(), "20261101", 1797000000000LL));
+    std::error_code ec;
     fs::remove_all(root, ec);
 }
 
@@ -147,7 +191,7 @@ TEST(As11StoredNight, APullFollowsTheMachinesCursorAndStopsPastTheNight) {
     EXPECT_EQ(keptStoredPages(root.string(), "20261101", "Leak0p5Hz").size(), 3u);
     EXPECT_EQ(keptStoredPages(root.string(), "20261101", kStoredEventsSpool).size(), 1u);
     // The caller marks the night done once it is written, not the pull.
-    EXPECT_FALSE(storedNightDone(root.string(), "20261101"));
+    EXPECT_FALSE(storedNightDone(root.string(), "20261101", 0));
     std::error_code ec;
     fs::remove_all(root, ec);
 }
@@ -192,7 +236,7 @@ TEST(As11StoredNight, APullCutPartWayIsNotCompleteAndIsAskedAgainFromTheStart) {
     EXPECT_FALSE(r.complete);
     EXPECT_NE(r.why.find("MaskPressure6p25Hz"), std::string::npos) << r.why;
     EXPECT_NE(r.why.find("disconnected"), std::string::npos) << r.why;
-    EXPECT_FALSE(storedNightDone(root.string(), "20261101"));
+    EXPECT_FALSE(storedNightDone(root.string(), "20261101", 0));
     const auto flow = keptStoredPages(root.string(), "20261101", "RespiratoryFlow6p25Hz");
     ASSERT_EQ(flow.size(), 3u);
 

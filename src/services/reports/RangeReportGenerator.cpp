@@ -71,7 +71,7 @@ void RangeReportGenerator::buildCharts(const std::string& tmpDir,
     GnuplotService::renderLineChart(pressPts,
         out.pressure, "Pressure 95th Percentile (cmH2O)",       "cmH2O",     "#8b5cf6", 4.0);
 
-    // O2Ring nightly SpO2 (fetched from DB)
+    // The night's oximetry SpO2, whatever took it (issue #216).
     auto oxiNightly = db_->getOximetryNightlySpo2(kOximetryDeviceId,
         toOxiDate(js(daily[0], "record_date")),
         toOxiDate(js(daily[static_cast<int>(daily.size())-1], "record_date")));
@@ -85,7 +85,7 @@ void RangeReportGenerator::buildCharts(const std::string& tmpDir,
     }
     if (!spo2Pts.empty())
         GnuplotService::renderLineChart(spo2Pts, out.spo2,
-            "O2 Ring SpO2 (Average per Night)", "SpO2 %", "#10b981", 88.0, 100.0);
+            oximetryTitle("SpO2, average per night"), "SpO2 %", "#10b981", 88.0, 100.0);
 }
 
 void RangeReportGenerator::addChartSection(PdfRenderer& pdf, const ChartPaths& charts) {
@@ -99,13 +99,17 @@ void RangeReportGenerator::addChartSection(PdfRenderer& pdf, const ChartPaths& c
     if (fs::exists(charts.pressure))
         pdf.addChart(charts.pressure, "Machine pressure 95th percentile — cmH2O per night");
     if (fs::exists(charts.spo2))
-        pdf.addChart(charts.spo2,     "O2 Ring average SpO2 per night");
+        pdf.addChart(charts.spo2,     oximetryTitle("Average SpO2 per night"));
 }
 
 void RangeReportGenerator::addDataSection(PdfRenderer& pdf,
-                                           const std::string& /*start*/,
-                                           const std::string& /*end*/,
+                                           const std::string& start,
+                                           const std::string& end,
                                            const Json::Value& daily) {
+    // Issue #216: a night the machine records no SpO2 for takes the night's
+    // oximetry (a ring, a Garmin, an uploaded file), marked with "*".
+    const auto oxiByNight = oximetryNightly(start, end);
+    bool anyFromOximetry = false;
     pdf.addPageBreak();
     pdf.addSectionHeading("Per-Night Data");
     // SDD-024: same range-level rule as the chart above.
@@ -116,7 +120,7 @@ void RangeReportGenerator::addDataSection(PdfRenderer& pdf,
 
     std::vector<std::string> headers = {
         "Date", "Hours", graded ? "AHI" : "Apnea Index",
-        "OAI", "CAI", "HI", "Leak95", "Press95", "SpO2 50th"
+        "OAI", "CAI", "HI", "Leak95", "Press95", "SpO2"
     };
     std::vector<PdfRow> rows;
     for (const auto& r : daily) {
@@ -124,6 +128,14 @@ void RangeReportGenerator::addDataSection(PdfRenderer& pdf,
         if (d.size() >= 10) d = d.substr(0, 10);
         double hrs  = jd(r, "duration_minutes") / 60.0;
         double spo2 = jd(r, "spo2_50");
+        std::string spo2Mark;
+        if (spo2 <= 0) {
+            if (const auto it = oxiByNight.find(d); it != oxiByNight.end()) {
+                spo2 = it->second;
+                spo2Mark = "*";
+                anyFromOximetry = true;
+            }
+        }
         // Per ROW, not per range: the type columns are zero on a night whose
         // machine did not classify, and a printed 0.0 in an OAI column is read
         // by a clinician as "no obstructive apneas". Nothing was measured, so
@@ -145,10 +157,13 @@ void RangeReportGenerator::addDataSection(PdfRenderer& pdf,
             // A machine with no mask-pressure channel leaves this 0, and a
             // printed 0.0 cmH2O is a reading, not a blank (issue 15).
             press95 > 0 ? fmt1(press95) : "n/a",
-            spo2 > 0 ? fmt1(spo2) + "%" : "n/a"
+            spo2 > 0 ? fmt1(spo2) + "%" + spo2Mark : "n/a"
         }});
     }
     pdf.addDataTable(headers, rows);
+    if (anyFromOximetry)
+        pdf.addNote("SpO2: the machine's median where it records SpO2. * the night's oximetry average"
+                    + (oxi_names_.empty() ? std::string() : " (" + oxi_names_ + ")") + ".");
 }
 
 } // namespace hms_cpap

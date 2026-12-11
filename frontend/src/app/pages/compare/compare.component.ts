@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Chart, registerables } from 'chart.js';
+import '../../utils/chart-defaults';   // the app's chart hover and tooltips
 import zoomPlugin from 'chartjs-plugin-zoom';
 import { forkJoin } from 'rxjs';
 import { CpapApiService } from '../../services/cpap-api.service';

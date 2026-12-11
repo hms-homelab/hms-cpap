@@ -422,6 +422,12 @@ public:
         int valid_samples = 0, duration_seconds = 0;
         int desat_count = 0;   // the stored 3 % desaturation count (oximetry_sessions.desat_count)
         bool found = false;
+        /// SDD-098: the night's row is a watch's spot readings, not an
+        /// oximeter recording. Its desaturation figures (odi_3pct,
+        /// desat_count, time_below_90/88, spo2_baseline) do not exist: they
+        /// read 0 here and no reader may show or send them. A night that has
+        /// any recording is summarised from the recording, never the watch.
+        bool spot_readings = false;
     };
 
     /**
@@ -439,6 +445,8 @@ public:
         bool found = false;
     };
 
+    /// SDD-098: this and getOximetryNightlySpo2 are of oximeter recordings.
+    /// A watch's spot readings (source apple_watch) are in neither.
     virtual OxiRangeSummary getOximetryRangeSummary(const std::string& device_id,
                                                       const std::string& start_yyyymmdd,
                                                       const std::string& end_yyyymmdd) = 0;

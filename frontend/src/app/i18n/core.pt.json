@@ -49,6 +49,10 @@
       "title": "Nada está sendo importado.",
       "action": "Abrir as Configurações"
     },
+    "banner": {
+      "collapse": "Mostrar em uma linha",
+      "expand": "Mostrar por inteiro"
+    },
     "dataDirFallback": {
       "title": "Não foi possível gravar no diretório de dados.",
       "body": "O CpapDash não conseguiu gravar em {{wanted}}, então esta execução guarda os dados em {{in_use}}. Libere a gravação nessa pasta e reinicie o CpapDash no Home Assistant."

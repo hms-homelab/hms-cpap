@@ -26,6 +26,20 @@ public:
      * out of range) or the bridge itself did not answer.
      */
     virtual std::vector<uint8_t> fetchSummary(const std::string& from) = 0;
+
+    /**
+     * Issue #214: was the machine in therapy when the last summary was read?
+     * A summary read during therapy is of a night still going, so it ends
+     * none. False when the client cannot tell.
+     */
+    virtual bool inTherapyAtLastSummary() const { return false; }
+
+    /**
+     * Issue #212: the nights ("YYYYMMDD") whose stored pages the last reads
+     * did not get to the end of: the link broke, or the radio was held. Such
+     * a night is not over yet. Empty when the client reads no stored pages.
+     */
+    virtual std::vector<std::string> nightsNotRecovered() const { return {}; }
 };
 
 } // namespace hms_cpap

@@ -10,6 +10,10 @@ h3 { color: #e0e0e0; font-size: 1rem; font-weight: 600; margin: 0; }
   letter-spacing: 0.4px;
   margin: 1.5rem 0 0.75rem;
 }
+.group-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.group-head .mini-btn { margin-top: 0.75rem; }
+.group-head + .add-row { margin: 0 0 0.75rem; }
+.add-chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
 
 .loading { color: #aaa; }
 .error-msg { color: #ef9a9a; font-size: 0.85rem; margin-bottom: 1rem; }

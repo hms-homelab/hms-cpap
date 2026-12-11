@@ -77,8 +77,9 @@
       "targetMet": "{{h}}h+ target met",
       "maskLeak": "Mask Leak",
       "totalEvents": "Total Events",
+      "events": "Events",
       "eventsPerHr": "{{v}} events/hr",
-      "session": "Session",
+      "session": "Session Status",
       "running": "Running",
       "completed": "Completed",
       "ahiExcellent": "Excellent",
@@ -107,7 +108,11 @@
       "apneaTimeTitle": "Time in apnea",
       "apneaTimeOfNight": "{{p}}% of the night",
       "maxEvent": "Max Event",
-      "avgEvent": "Avg Event"
+      "avgEvent": "Avg Event",
+      "noneRow": "none",
+      "noneLastNight": "No events last night",
+      "eventLength": "Event length",
+      "pickHint": "Point at or tap a dot to see that event"
     },
     "pressure": {
       "subtitleTherapy": "The pressure your machine delivered",
@@ -168,7 +173,8 @@
       "heartRate": "Heart Rate"
     },
     "aiSummary": {
-      "subtitle": "LLM-generated analysis of last session"
+      "subtitle": "LLM-generated analysis of last session",
+      "empty": "No summary was written for this night yet."
     },
     "ml": {
       "predictedAhi": "Predicted AHI",

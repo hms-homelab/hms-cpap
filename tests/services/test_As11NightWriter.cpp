@@ -554,6 +554,83 @@ TEST_F(NightTest, AStreamedStretchIsNotFilledFromStoredPages) {
         if (b != streamed) EXPECT_GE(b, after_stream) << b;
 }
 
+// Issue #212: with strict stream gaps a 30 s hole is data the stream missed,
+// and it is filled from the stored pages; by default it stays a pause.
+TEST_F(NightTest, StrictPolicyFillsAThirtySecondHoleFromStoredPages) {
+    const fs::path root = dir_ / "as11" / kSerial;
+    const int64_t t0 = keepBenchPages(root.string(), "probe");
+    if (t0 == 0) GTEST_SKIP() << "bench page fixtures not found";
+    const std::string night = sleepDayFolder(fixedOffsetClock(-300)(t0));
+    fs::rename(root / "stored" / "probe", root / "stored" / night);
+
+    As11NightWriter w(dir_.string(), fixedOffsetClock(-300), true);
+    for (int i = 0; i < 60; i++) w.onBlock(second(t0 + i * 1000));
+    for (int i = 0; i < 60; i++) w.onBlock(second(t0 + 90 * 1000 + i * 1000));   // 30 s missed
+    w.onStreamEnd(kSerial);
+    const auto before = named(files(root / "DATALOG" / night), "BRP").size();
+    ASSERT_EQ(before, 2u);
+
+    const std::vector<StoredSpan> on = {{t0, t0 + 150 * 1000}};
+    EXPECT_GT(w.writeStoredGaps(kSerial, night, on), 0);
+    const std::string hole = cpapdash::parser::resmedFileName(fixedOffsetClock(-300)(t0 + 60 * 1000), "BRP");
+    bool filled = false;
+    for (const auto& b : named(files(root / "DATALOG" / night), "BRP"))
+        if (b >= hole && b < cpapdash::parser::resmedFileName(fixedOffsetClock(-300)(t0 + 90 * 1000), "BRP"))
+            filled = true;
+    EXPECT_TRUE(filled) << "the 30 s the stream missed come from the stored pages";
+}
+
+// Issue #212: a night is recovered again when it went on after its first
+// recovery. The second pass names its files as the first did (by their first
+// second), so it writes no file twice and replaces none, streamed or recovered.
+TEST_F(NightTest, ASecondRecoveryOfTheSameNightWritesNothingTwiceAndReplacesNothing) {
+    const fs::path root = dir_ / "as11" / kSerial;
+    const int64_t t0 = keepBenchPages(root.string(), "probe");
+    if (t0 == 0) GTEST_SKIP() << "bench page fixtures not found";
+    const std::string night = sleepDayFolder(fixedOffsetClock(-300)(t0));
+    fs::rename(root / "stored" / "probe", root / "stored" / night);
+
+    As11NightWriter w(dir_.string(), fixedOffsetClock(-300), true);
+    for (int i = 0; i < 60; i++) w.onBlock(second(t0 + i * 1000));
+    for (int i = 0; i < 60; i++) w.onBlock(second(t0 + 90 * 1000 + i * 1000));   // 30 s missed
+    w.onStreamEnd(kSerial);
+    const std::vector<StoredSpan> on = {{t0, t0 + 150 * 1000}};
+    ASSERT_GT(w.writeStoredGaps(kSerial, night, on), 0);
+
+    const fs::path dir = root / "DATALOG" / night;
+    auto snapshot = [&] {
+        std::map<std::string, std::string> out;
+        for (const auto& n : files(dir)) {
+            std::ifstream in(dir / n, std::ios::binary);
+            out[n] = std::string(std::istreambuf_iterator<char>(in), {});
+        }
+        return out;
+    };
+    const auto first = snapshot();
+    EXPECT_EQ(w.writeStoredGaps(kSerial, night, on), 0) << "nothing new to write";
+    const auto second_pass = snapshot();
+    ASSERT_EQ(second_pass.size(), first.size()) << "no file written twice under another name";
+    for (const auto& [name, bytes] : first) {
+        if (name.find("_EVE") != std::string::npos || name.find("_CSL") != std::string::npos) continue;
+        EXPECT_EQ(second_pass.at(name), bytes) << name << " was replaced";
+    }
+}
+
+TEST_F(NightTest, DefaultPolicyStillTreatsAThirtySecondHoleAsAPause) {
+    const fs::path root = dir_ / "as11" / kSerial;
+    const int64_t t0 = keepBenchPages(root.string(), "probe");
+    if (t0 == 0) GTEST_SKIP() << "bench page fixtures not found";
+    const std::string night = sleepDayFolder(fixedOffsetClock(-300)(t0));
+    fs::rename(root / "stored" / "probe", root / "stored" / night);
+
+    auto w = writer();
+    for (int i = 0; i < 60; i++) w.onBlock(second(t0 + i * 1000));
+    for (int i = 0; i < 60; i++) w.onBlock(second(t0 + 90 * 1000 + i * 1000));
+    w.onStreamEnd(kSerial);
+    const std::vector<StoredSpan> on = {{t0, t0 + 150 * 1000}};
+    EXPECT_EQ(w.writeStoredGaps(kSerial, night, on), 0);
+}
+
 namespace {
 
 // The bench pages and events placed in the night their first sample falls

@@ -20,6 +20,11 @@ export class SessionsComponent implements OnInit, OnDestroy {
   sessions: SessionListItem[] = [];
   actionInProgress: Record<string, boolean> = {};
   actionMessage: Record<string, string> = {};
+  /** Issue #212: this install reads an AirSense 11 over its own Bluetooth. */
+  as11BleMode = false;
+  /** Where the open row menu sits on the window (toggleMenu). */
+  menuPos: { top: number | null; bottom: number | null; right: number } = { top: 0, bottom: null, right: 0 };
+  private menuAnchor: HTMLElement | null = null;
   openMenu: string | null = null;
   sleephqEnabled = false;   // gates the per-session "Upload to SleepHQ" action
   // SDD-092: reload when a night is stored, not on a clock.
@@ -82,7 +87,11 @@ export class SessionsComponent implements OnInit, OnDestroy {
     this.loadSessions(true);
     this.liveSub = this.live.changes('night').subscribe(() => this.loadSessions());
     this.api.getConfig().subscribe({
-      next: (cfg) => this.sleephqEnabled = !!cfg.sleephq?.enabled,
+      next: (cfg) => {
+        this.sleephqEnabled = !!cfg.sleephq?.enabled;
+        // Issue #212: recovery from the machine is a Bluetooth-mode action.
+        this.as11BleMode = !!cfg.airsense11_ble?.enabled;
+      },
       error: () => {},
     });
   }
@@ -99,6 +108,26 @@ export class SessionsComponent implements OnInit, OnDestroy {
   toggleMenu(event: Event, day: string): void {
     event.stopPropagation();
     this.openMenu = this.openMenu === day ? null : day;
+    this.menuAnchor = this.openMenu ? (event.currentTarget as HTMLElement) : null;
+    this.placeMenu();
+  }
+
+  /**
+   * The table scrolls sideways inside its own strip (phones), and that strip
+   * clips anything that sticks out of it, so a row's menu in a short list was
+   * cut off. The menu is placed on the window instead, under its button, or
+   * above it when there is no room below, and follows the button when the
+   * page or the strip scrolls.
+   */
+  @HostListener('window:scroll')
+  @HostListener('window:resize')
+  placeMenu(): void {
+    if (!this.openMenu || !this.menuAnchor) return;
+    const r = this.menuAnchor.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom;
+    this.menuPos = below >= 260 || below >= r.top
+      ? { top: r.bottom + 4, bottom: null, right: window.innerWidth - r.right }
+      : { top: null, bottom: window.innerHeight - r.top + 4, right: window.innerWidth - r.right };
   }
 
   private loadSessions(opened = false) {
@@ -169,7 +198,37 @@ export class SessionsComponent implements OnInit, OnDestroy {
     return !!(this.actionInProgress[day] || this.actionInProgress[day + '_sum'] ||
               this.actionInProgress[day + '_rep'] || this.actionInProgress[day + '_oxi'] ||
               this.actionInProgress[day + '_pdf'] || this.actionInProgress[day + '_shq'] ||
-              this.actionInProgress[day + '_del']);
+              this.actionInProgress[day + '_del'] || this.actionInProgress[day + '_rec']);
+  }
+
+  /** Issue #212: a partial Bluetooth night that can be recovered from the machine. */
+  canRecoverAs11(s: any): boolean {
+    return this.as11BleMode && (s.as11_recover === true || s.as11_recover === 't');
+  }
+
+  /**
+   * Issue #212: ask for the night to be read again from the machine's stored
+   * pages. Done now if the machine answers, else the next time it does.
+   */
+  recoverAs11(event: Event, s: any): void {
+    event.stopPropagation();
+    const day = s.sleep_day || this.sleepDay(s.session_start);
+    this.openMenu = null;
+    const key = day + '_rec';
+    this.actionInProgress[key] = true;
+    this.actionMessage[key] = '';
+    this.api.as11RecoverNight(day).subscribe({
+      next: () => {
+        this.actionInProgress[key] = false;
+        this.actionMessage[key] = this.t.instant('sessions.actions.recoverAsked');
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.actionInProgress[key] = false;
+        this.actionMessage[key] = 'Failed';
+        this.cdr.detectChanges();
+      }
+    });
   }
 
   rowMessage(s: any): string {
@@ -177,7 +236,7 @@ export class SessionsComponent implements OnInit, OnDestroy {
     return this.actionMessage[day] || this.actionMessage[day + '_sum'] ||
            this.actionMessage[day + '_rep'] || this.actionMessage[day + '_oxi'] ||
            this.actionMessage[day + '_pdf'] || this.actionMessage[day + '_shq'] ||
-           this.actionMessage[day + '_del'] || '';
+           this.actionMessage[day + '_del'] || this.actionMessage[day + '_rec'] || '';
   }
 
   isLive(s: any): boolean {

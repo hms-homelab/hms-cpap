@@ -112,6 +112,8 @@ AirSense11Pull::Result AirSense11Pull::pullNow() {
 
     const auto bytes = client_->fetchSummary(from_);
     if (bytes.empty()) { r.error = "no summary from the bridge"; return r; }
+    r.in_therapy = client_->inTherapyAtLastSummary();
+    r.not_recovered = client_->nightsNotRecovered();
     if (!AirSense11SummaryParser::looksLike(bytes.data(), bytes.size())) {
         r.error = "the bridge answered something that is not a summary";
         return r;
@@ -130,6 +132,11 @@ AirSense11Pull::Result AirSense11Pull::pullNow() {
     auto used = AirSense11SummaryParser::toStrRecords(days, device_id_);
     onMachineClock(used, device_id_);
     used = withoutRemovedNights(std::move(used), removedNightSet(*db_, device_id_));
+    for (const auto& u : used) {
+        std::string d = dateOf(u.record_date);
+        d.erase(std::remove(d.begin(), d.end(), '-'), d.end());
+        r.used_days.push_back(d);
+    }
     // The Summary carries no settings; the machine's STR.edf does from the day
     // they were read (written just now, from this Summary and those settings).
     if (str_path_ && !used.empty()) {

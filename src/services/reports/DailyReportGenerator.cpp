@@ -164,8 +164,10 @@ void DailyReportGenerator::addChartSection(PdfRenderer& pdf, const ChartPaths& c
     addChartWithTable(pdf, charts.minute_vent, "Minute ventilation — 30-min averages (L/min)",    "minute_vent","L/min",  2, chartData_);
     addChartWithTable(pdf, charts.leak,        "Leak rate — 30-min averages (L/min)",             "leak",       "L/min",  2, chartData_);
     addChartWithTable(pdf, charts.snore,       "Snore index — 30-min averages",                   "snore",      "",       2, chartData_);
-    addChartWithTable(pdf, charts.spo2,        "SpO2 — 30-min averages (%) — O2Ring",            "spo2",       "%",      1, chartData_);
-    addChartWithTable(pdf, charts.slot_a,      "Heart rate — 30-min averages (bpm) — O2Ring",    "hr",         "bpm",    0, chartData_);
+    // Issue #216: named after what took the oximetry, not "O2Ring" for every source.
+    const std::string by = oxi_names_.empty() ? "" : " — " + oxi_names_;
+    addChartWithTable(pdf, charts.spo2,        "SpO2 — 30-min averages (%)" + by,                "spo2",       "%",      1, chartData_);
+    addChartWithTable(pdf, charts.slot_a,      "Heart rate — 30-min averages (bpm)" + by,        "hr",         "bpm",    0, chartData_);
 }
 
 void DailyReportGenerator::addDataSection(PdfRenderer& /*pdf*/,
