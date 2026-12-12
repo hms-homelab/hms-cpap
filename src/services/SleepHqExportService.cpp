@@ -213,6 +213,10 @@ void SleepHqExportService::resetForTest() {
     export_hook_ = nullptr;
     outcomes_.clear();
     exported_.clear();
+    // A test's AppConfig and database go out of scope after its TearDown;
+    // kept here they dangle into the next test that reaches exportCardRoot.
+    config_ = nullptr;
+    db_     = nullptr;
 }
 
 bool SleepHqExportService::isDirtyForTest(const std::string& date_folder) {
