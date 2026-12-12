@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   export kept looking in the folder from when hms-cpap started, so every night
   failed with "no files to export" until a restart. The export now reads the
   current settings, and the new folder is also passed on to the reports.
+- **The PDF report's Oximetry Summary counts nights, as its chart and table
+  do.** "Nights with O2 Data" counted recordings, so a night a Garmin
+  recorded in two pieces (before and after midnight) counted twice, and the
+  summary picked nights by a different date than the chart. It now uses the
+  same nights as the chart and the per-night table: Average SpO2 is their
+  mean, and ODI, heart rate and time below 90% are taken per night. (#216)
 
 ### Changed
 - **CpapDash knows whether hms-cpap sends your nights to SleepHQ itself.** The

@@ -272,7 +272,9 @@ void BaseReportGenerator::generate(int report_id,
 
     Json::Value daily = qs_->getDailySummary(start, end);
 
-    auto oxiRange   = db_->getOximetryRangeSummary(kOximetryDeviceId, toOxiDate(start), toOxiDate(end));
+    // Issue #216: the summary from the chart's and the table's own nights (by
+    // sleep day, a night in two pieces counted once), not per recording.
+    auto oxiRange = db_ ? report_oximetry::summaryIn(*db_, start, end) : IDatabase::OxiRangeSummary{};
     oxi_names_ = db_ ? report_oximetry::namesIn(*db_, start, end) : "";   // issue #216
 
     // Build charts

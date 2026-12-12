@@ -378,6 +378,18 @@ TEST_P(ReportBackend, TheReportsOximetryIsNamedAfterItsSourceAndFillsTheNight) {
     EXPECT_EQ(chart[1].label, "04-02");
     EXPECT_NEAR(chart[1].value, table.at("2097-04-02"), 1e-9);
 
+    // Issue #216, page 1: the Oximetry Summary counts NIGHTS, as the chart and
+    // the table do. The night of 04-01 was recorded in two pieces (23:00 and
+    // 01:00): one night, not two. Its Average SpO2 is the table's mean.
+    const auto summary = report_oximetry::summaryIn(db(), "2097-04-01", "2097-04-03");
+    EXPECT_TRUE(summary.found);
+    EXPECT_EQ(summary.nights, static_cast<int>(table.size())) << "one per sleep day, as the table";
+    EXPECT_EQ(summary.nights, 2);
+    EXPECT_NEAR(summary.avg_spo2, (95.5 + 97.0) / 2, 1e-6);
+    const auto none = report_oximetry::summaryIn(db(), "2097-05-01", "2097-05-02");
+    EXPECT_FALSE(none.found);
+    EXPECT_EQ(none.nights, 0);
+
     const std::string mine = "filename LIKE " + sql::param(1, dt());
     db().executeQuery("DELETE FROM oximetry_samples WHERE oximetry_session_id IN"
                       " (SELECT id FROM oximetry_sessions WHERE " + mine + ")", {tag + "%"});
