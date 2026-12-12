@@ -5,6 +5,20 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.3] - 2026-12-12
+
+### Fixed
+- **The Apple Watch card works on the Home Assistant add-on.** Opened through
+  Home Assistant, the card built its QR code and address on Home Assistant's
+  own page address, which an iPhone cannot open, and the code was too long to
+  make, so no code showed. The card now asks Home Assistant which port the web
+  UI (8893) is published on and builds the iPhone's address on it. When 8893
+  is not published (the add-on's default), the card says how to publish it in
+  the add-on's Network settings instead of showing a code that cannot work.
+  (#225)
+- **A QR code that cannot be made is said on the card**, never an empty space,
+  and the QR code route takes addresses up to 213 characters.
+
 ## [8.4.2] - 2026-12-12
 
 ### Fixed

@@ -19,6 +19,7 @@
 #include "sleepbridge/ReleaseFeed.h"
 #include "sleepbridge/SleepBridgeService.h"
 #include "utils/AppConfig.h"
+#include "utils/HaSupervisor.h"   // issue #225
 #include "utils/OximetryDevice.h"
 #include "web/As11PairingApi.h"
 #include "web/ClockApi.h"
@@ -615,6 +616,15 @@ void installRoutes(const RouteDeps& deps) {
                 v["last_refused"] = g_health_refused;
             }
             v["path"] = "/api/health/apple";
+            // Issue #225: behind Home Assistant's Ingress a phone cannot use
+            // this page's address. The card builds the phone's address on the
+            // host port the web port is published on, and says how to publish
+            // it when it is not.
+            if (ha_supervisor::isAddon()) {
+                v["addon"] = true;
+                if (const auto p = ha_supervisor::publishedWebPort(g.config->web_port))
+                    v["published_port"] = *p;
+            }
             // The QR code must carry an address the phone can reach: when the
             // card is opened on this machine as localhost, it uses one of these.
             Json::Value lan(Json::arrayValue);
