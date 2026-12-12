@@ -21,7 +21,7 @@
 
 namespace hms_cpap {
 
-class AppConfig;
+struct AppConfig;   // a struct (utils/AppConfig.h): MSVC mangles the two differently
 class IDatabase;
 
 class SleepHqExportService {
@@ -92,9 +92,17 @@ public:
     /// The card root a night is exported from, and watched in while it settles.
     /// Ticket 210: a local source (a Sleep Bridge's rebuilt card, a mounted
     /// card) is never copied into the archive (LocalDataSource, SDD-040 D1), so
-    /// for it this is CPAP_LOCAL_DIR; every other source is copied into
-    /// CPAP_ARCHIVE_DIR and exports from there. Empty when neither is set.
-    static std::string exportCardRoot();
+    /// for it this is its card folder; every other source is copied into the
+    /// archive folder and exports from there. Empty when neither is set.
+    ///
+    /// Ticket 210, again: read from [cfg], the live configuration, when given.
+    /// Settings and the Devices page's "use this bridge" change the source and
+    /// its folder while hms-cpap runs, and the collector follows at once; the
+    /// CPAP_* environment is written only at start, so an export reading it
+    /// kept looking in the folder from before the change and found "no files
+    /// to export" for every night until a restart. The environment is the
+    /// fallback when there is no configuration (tests, tools).
+    static std::string exportCardRoot(const AppConfig* cfg = nullptr);
 
     static std::vector<ExportFile> collectExportFiles(
         const std::string& date_folder,

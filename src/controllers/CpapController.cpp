@@ -488,7 +488,20 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
         config_->usage_target_hours = AppConfig::usageTargetHoursOf(j["usage_target_hours"].asInt64());
     if (j.isMember("flashair_url"))  config_->flashair_url = j["flashair_url"].asString();
     if (j.isMember("auto_update"))   config_->auto_update = j["auto_update"].asBool();
-    if (j.isMember("local_dir")) config_->local_dir = j["local_dir"].asString();
+    if (j.isMember("local_dir")) {
+        config_->local_dir = j["local_dir"].asString();
+        // Ticket 210: re-exported as CPAP_SOURCE is above. The collector
+        // follows the new folder at once; everything reading CPAP_LOCAL_DIR
+        // (the SleepHQ export, the reports' STR) kept the old one until a
+        // restart.
+        if (!config_->local_dir.empty()) {
+#ifdef _WIN32
+            _putenv_s("CPAP_LOCAL_DIR", config_->local_dir.c_str());
+#else
+            setenv("CPAP_LOCAL_DIR", config_->local_dir.c_str(), 1);
+#endif
+        }
+    }
     if (j.isMember("burst_interval")) config_->burst_interval = j["burst_interval"].asInt();
     // SDD-001: the desaturation threshold. Re-exported like archive_dir below,
     // so the next night saved uses it without a restart.
@@ -1012,14 +1025,18 @@ void CpapController::useSleepBridge(const drogon::HttpRequestPtr& req,
     config_->format    = src->format;
     config_->local_dir = src->local_dir;
     config_->source    = AppConfig::collectorSource(config_->transport, config_->format);
+    // Ticket 210: CPAP_LOCAL_DIR with the rest, or the SleepHQ export and the
+    // reports keep reading the folder from before the switch.
 #ifdef _WIN32
     _putenv_s("CPAP_SOURCE", config_->source.c_str());
     _putenv_s("CPAP_TRANSPORT", config_->transport.c_str());
     _putenv_s("CPAP_FORMAT", config_->format.c_str());
+    _putenv_s("CPAP_LOCAL_DIR", config_->local_dir.c_str());
 #else
     setenv("CPAP_SOURCE", config_->source.c_str(), 1);
     setenv("CPAP_TRANSPORT", config_->transport.c_str(), 1);
     setenv("CPAP_FORMAT", config_->format.c_str(), 1);
+    setenv("CPAP_LOCAL_DIR", config_->local_dir.c_str(), 1);
 #endif
     config_->save(config_path_);
     if (burst_service_) burst_service_->markConfigDirty();
