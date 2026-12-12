@@ -100,6 +100,8 @@
       "sc2": "On the page that opens, tap \"Add the Shortcut\", then \"Connect it to this hms-cpap\".",
       "sc3": "Run \"Send my night to hms-cpap\" from the Shortcuts app, or add an automation that runs it every morning.",
       "scHint": "The iPhone must reach this address. After \"Make a new token\", scan and connect again.",
+      "qrError": "The code could not be made for this address. Open the address below on the iPhone instead.",
+      "publishPort": "The iPhone cannot open CpapDash through Home Assistant. In Settings, Add-ons, CpapDash, Network, set a port for 8893/tcp (8893 works), save, restart the add-on and open this page again. The code and the address then show here.",
       "orHae": "Or with the Health Auto Export app:",
       "lastRefused": "An upload was turned away {{when}}: {{error}}"
     }

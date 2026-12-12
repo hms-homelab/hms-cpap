@@ -1082,8 +1082,11 @@ void CpapController::forgetSleepBridgeCard(const drogon::HttpRequestPtr& req,
 void CpapController::sleepBridgeQr(const drogon::HttpRequestPtr& req,
                                    std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
     const std::string text = req->getParameter("text");
-    if (text.empty() || text.size() > 64) {
-        cb(jsonError("text: 1 to 64 characters", drogon::k400BadRequest));
+    // Issue #225: 64 was a Sleep Bridge address's length, too short for the
+    // Apple Watch's phone page on a long host name. The encoder takes up to
+    // 213 bytes (version 10, level M) and refuses longer itself, below.
+    if (text.empty() || text.size() > 213) {
+        cb(jsonError("text: 1 to 213 characters", drogon::k400BadRequest));
         return;
     }
     const auto code = qr::encode(text);

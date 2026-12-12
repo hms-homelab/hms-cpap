@@ -40,6 +40,11 @@ import { QrRect, qrRects } from '../../pages/setup/bridge-setup';
     }
 
     @if (setup?.set_up) {
+      @if (needsPublishedPort) {
+      <!-- Issue #225: behind Ingress with 8893 unpublished, the phone has no
+           address to open; say how to publish it instead of a dead code. -->
+      <div class="amber" data-testid="apple-watch-publish-port">{{ 'watch.card.publishPort' | translate }}</div>
+      } @else {
       <!-- SDD-098 4.4: the Shortcut first. The QR opens a page on the phone
            that adds it and connects it: nothing to type. -->
       <div class="shortcut" data-testid="apple-watch-shortcut">
@@ -59,16 +64,21 @@ import { QrRect, qrRects } from '../../pages/setup/bridge-setup';
             <rect [attr.width]="qr.side" [attr.height]="qr.side" fill="#fff" />
             @for (r of qr.rects; track $index) { <rect [attr.x]="r.x" [attr.y]="r.y" width="1" height="1" fill="#000" /> }
           </svg>
+        } @else if (qrError) {
+          <div class="hint" data-testid="apple-watch-qr-error">{{ 'watch.card.qrError' | translate }}</div>
         }
       </div>
+      }
       <div class="or">{{ 'watch.card.orHae' | translate }}</div>
       <dl class="facts">
+        @if (!needsPublishedPort) {
         <div>
           <dt>{{ 'watch.card.address' | translate }}</dt>
           <dd><code data-testid="apple-watch-url">{{ url }}</code>
             <button type="button" class="link" (click)="copy(url, 'url')">{{ (copied === 'url' ? 'watch.card.copied' : 'watch.card.copy') | translate }}</button>
             <div class="hint">{{ 'watch.card.addressHint' | translate }}</div></dd>
         </div>
+        }
         <div>
           <dt>{{ 'watch.card.token' | translate }}</dt>
           <dd><code data-testid="apple-watch-token">{{ token ? token : mask }}</code>
@@ -203,6 +213,13 @@ export class AppleWatchCardComponent implements OnInit {
    * of the machine's network addresses is put in its place.
    */
   private reachable(path: string): string {
+    // Issue #225: behind Home Assistant's Ingress (the add-on), this page's
+    // address is a Home Assistant session a phone cannot use. The phone goes
+    // to the host port the web port is published on, at the route's root.
+    if (this.behindIngress() && this.setup?.published_port) {
+      const host = new URL(document.baseURI);
+      return `http://${host.hostname}:${this.setup.published_port}/${path.replace(/^\//, '')}`;
+    }
     const url = new URL(path, document.baseURI);
     const local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(url.hostname);
     const lan: string[] = this.setup?.lan_addresses || [];
@@ -210,7 +227,22 @@ export class AppleWatchCardComponent implements OnInit {
     return url.toString();
   }
 
+  /**
+   * Issue #225: behind Ingress with the web port not published, no address
+   * the phone can open exists. The card says how to publish it instead of
+   * showing an address and a code that cannot work.
+   */
+  get needsPublishedPort(): boolean {
+    return this.behindIngress() && !!this.setup?.addon && !this.setup?.published_port;
+  }
+
+  /** This page is served through Home Assistant's Ingress. */
+  private behindIngress(): boolean {
+    return new URL(document.baseURI).pathname.includes('/api/hassio_ingress/');
+  }
+
   qr: { side: number; rects: QrRect[] } | null = null;
+  qrError = false;
   phoneUrl = '';
 
   load(): void {
@@ -222,11 +254,13 @@ export class AppleWatchCardComponent implements OnInit {
 
   /** The QR code of the phone page's address, as the phone can reach it. */
   private makeQr(): void {
-    if (!this.setup?.set_up) { this.qr = null; return; }
+    if (!this.setup?.set_up || this.needsPublishedPort) { this.qr = null; return; }
     this.phoneUrl = this.reachable('api/health/apple/phone');
+    this.qrError = false;
     this.api.getSleepBridgeQr(this.phoneUrl).subscribe({
       next: r => { this.qr = qrRects(r.rows); },
-      error: () => { this.qr = null; },
+      // Issue #225: said, never an empty space where the code should be.
+      error: () => { this.qr = null; this.qrError = true; },
     });
   }
 

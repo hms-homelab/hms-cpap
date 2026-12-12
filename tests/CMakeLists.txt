@@ -114,6 +114,7 @@ set(TEST_SOURCES
     utils/test_ActiveTherapy.cpp
     utils/test_DeviceIdMigration.cpp
     utils/test_NightQuiet.cpp
+    utils/test_HaSupervisor.cpp
     services/test_SessionEndOnMqtt.cpp
     services/test_As11NightEnd.cpp
     utils/test_TherapyPressure.cpp

@@ -100,6 +100,8 @@
       "sc2": "A megnyíló oldalon koppintson az \"Add the Shortcut\", majd a \"Connect it to this hms-cpap\" gombra.",
       "sc3": "Futtassa a \"Send my night to hms-cpap\" parancsot a Parancsok alkalmazásból, vagy adjon hozzá egy automatizálást, amely minden reggel lefuttatja.",
       "scHint": "Az iPhone-nak el kell érnie ezt a címet. Az \"Új token készítése\" után olvassa be és csatlakoztassa újra.",
+      "qrError": "Ehhez a címhez nem sikerült kódot készíteni. Nyissa meg inkább az alábbi címet az iPhone-on.",
+      "publishPort": "Az iPhone nem tudja a Home Assistanton keresztül megnyitni a CpapDash-t. A Beállítások, Bővítmények, CpapDash, Hálózat alatt adjon meg egy portot a 8893/tcp-hez (a 8893 jó), mentse, indítsa újra a bővítményt, és nyissa meg újra ezt az oldalt. A kód és a cím ezután itt jelenik meg.",
       "orHae": "Vagy a Health Auto Export alkalmazással:",
       "lastRefused": "Egy feltöltés elutasítva {{when}}: {{error}}"
     }
