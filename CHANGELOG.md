@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failed with "no files to export" until a restart. The export now reads the
   current settings, and the new folder is also passed on to the reports.
 
+### Changed
+- **CpapDash knows whether hms-cpap sends your nights to SleepHQ itself.** The
+  health this install reports to CpapDash says whether its own SleepHQ upload
+  is on. When it is, CpapDash does not send the same nights again; when it is
+  off, CpapDash can send them for you. Nothing else about the settings leaves
+  this computer.
+
 ## [8.4.1] - 2026-12-11
 
 ### Changed

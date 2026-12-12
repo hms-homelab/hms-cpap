@@ -153,6 +153,9 @@ struct Snapshot {
     Part devices;                   ///< the roll-up of `device_list`
     std::vector<Device> device_list;   ///< in the Devices page's fixed order
     std::optional<Night> night;
+    /// cpapdash-sleephq SDD-005 D2: this install uploads to SleepHQ itself;
+    /// nullopt until told. The cloud's `exports.sleephq`.
+    std::optional<bool> sleephq_sends;
     bool ui = false;                ///< GET /health's `ui`, worked out at start and on Settings
     long long changed_at = 0;       ///< the last change of what the cloud carries
 };
@@ -253,6 +256,13 @@ public:
     // ── night ──
     void night(const std::optional<Night>& n);
 
+    // ── exports ──
+    /// cpapdash-sleephq SDD-005 D2: whether this install uploads its nights to
+    /// SleepHQ itself (SleepHQ connected and automatic upload on), told at
+    /// start and on every Settings save. The cloud carries it as
+    /// `exports.sleephq`, so CpapDash does not send the same night again.
+    void sleephqSends(bool on);
+
     // ── GET /health's ui ──
     void uiReady(bool ready);
 
@@ -309,6 +319,7 @@ private:
         std::optional<bool> paired;     ///< nullopt until a collection said
         std::vector<Device> devices;
         std::optional<Night> night;
+        std::optional<bool> sleephq_sends;   ///< nullopt until told (SDD-005 D2)
         bool ui = false;
         long long changed_at = 0;
         std::string cloud_key;          ///< what the cloud carries, but changed_at

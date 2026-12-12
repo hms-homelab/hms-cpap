@@ -231,6 +231,11 @@ std::vector<DeviceSpec> configuredDevices(const AppConfig& c, bool bluetooth_com
 void configure(Health& h, const AppConfig& c, const std::string& data_dir, bool bluetooth_compiled) {
     h.sourceIs(sourceFacts(c, data_dir, bluetooth_compiled));
     h.mqttUse(c.mqtt.enabled);
+    // cpapdash-sleephq SDD-005 D2: this install uploads its nights to SleepHQ
+    // itself exactly when the export would (SleepHqExportService: connected,
+    // with automatic upload on), so CpapDash leaves those nights to it.
+    h.sleephqSends(c.sleephq.enabled && !c.sleephq.client_id.empty() &&
+                   c.sleephq.auto_on_session);
     h.configuredDevices(configuredDevices(c, bluetooth_compiled));
     h.storageFallback(datamove::fallbackFromEnv(data_dir).has_value());
     h.storageEvent();
