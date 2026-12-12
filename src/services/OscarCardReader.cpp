@@ -1,6 +1,7 @@
 #include "services/OscarCardReader.h"
 
 #include "services/As11NightImport.h"
+#include "services/Ds2BluetoothNight.h"
 #include "services/NightLanded.h"
 #include "services/OscarDb.h"
 #include "services/RemovedNights.h"
@@ -413,6 +414,17 @@ int OscarCardReader::storeFrom(OscarDb& db, const std::string& profile, const st
             std::cerr << kTag << err << std::endl;
             continue;
         }
+        // The Bluetooth night stays the night (Ds2BluetoothNight.h): this card
+        // session is kept beside it, read once, stored over nothing.
+        if (opt_.db && parsed->session_start &&
+            bluetoothNightHolds(*opt_.db, opt_.device_id, *parsed->session_start,
+                                std::max(*parsed->session_start,
+                                         dataEndOf(*parsed).value_or(*parsed->session_start)))) {
+            std::cout << kTag << "session " << h.session_id
+                      << " kept beside the Bluetooth night, which stays the night" << std::endl;
+            done_[key] = h.end_ms;
+            continue;
+        }
         if (!storeOne(*parsed, h.session_id, root)) continue;
         done_[key] = h.end_ms;
         ++stored;
@@ -548,8 +560,8 @@ bool OscarCardReader::storeOne(CPAPSession& s, long long session_number, const s
         return false;
     }
     opt_.db->replaceSessionFiles(opt_.device_id, start, cardFilesOf(card_root, session_number));
-    // D5, SDD-077 D2: the card wins the stretch it carries.
-    As11NightImport::replaceConstructedFiles(*opt_.db, opt_.device_id, start, dataEndOf(s).value_or(start));
+    // No replaceConstructedFiles: storeFrom never gets here over a Bluetooth
+    // night, which stays the night (Ds2BluetoothNight.h).
     closeWithDataEnd(*opt_.db, opt_.device_id, start, s);   // SDD-037 D2
     return true;
 }

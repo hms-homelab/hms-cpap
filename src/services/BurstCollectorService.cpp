@@ -30,10 +30,12 @@
 #include "utils/AppConfig.h"
 #include "utils/FileUtils.h"
 #include "utils/CheckpointSizes.h"
+#include "utils/NightEnd.h"
 #include "utils/NightQuiet.h"
 #include "utils/As11OpenNights.h"
 #include "services/As11StoredNight.h"
 #include "utils/SessionEnd.h"
+#include "services/Ds2BluetoothNight.h"
 #include "utils/SessionFileRefs.h"
 #include "utils/MisfiledSessionPaths.h"
 #include "utils/CardLayout.h"
@@ -68,6 +70,7 @@
 #include <fstream>
 #include <filesystem>
 #include <algorithm>
+#include <cstring>
 #include <set>
 
 namespace hms_cpap {
@@ -5333,33 +5336,108 @@ bool BurstCollectorService::closeOnStoredSpan(const std::chrono::system_clock::t
 
 int BurstCollectorService::announceQuietNights(std::chrono::system_clock::time_point now) {
     if (!db_service_) return 0;
-    const auto nights = quietUnannouncedNights(*db_service_, device_id_, now);
-    if (nights.empty()) return 0;
+    const auto pending = pendingNights(*db_service_, device_id_);
+    if (pending.empty()) return 0;
 
-    // D2: the STR once, before anything is published, so the outcome and the
-    // SleepHQ upload carry what it holds. Not a requirement: a night whose
-    // record the STR does not have yet is announced all the same, and a later
-    // STR that brings it republishes the night (D4).
-    announcing_ = true;
-    processSessionSummary();
-    announcing_ = false;
+    // SDD-099 H6: SleepHQ keeps its own quiet window (sleephq.quiet_minutes),
+    // not tied to the close: a night is queued once, and the export waits for
+    // its folder to be quiet that long, completed or partial. Not a night whose
+    // transfer never finished (SDD-046 D3): its files are still arriving.
+    if (app_config_ && app_config_->sleephq.auto_on_session) {
+        for (const auto& n : pending) {
+            if (n.announced > 0) continue;
+            const std::chrono::system_clock::time_point start{std::chrono::seconds(n.newest_start)};
+            if (!isNightPartial(start))
+                SleepHqExportService::getInstance().markDirtyIfNotExported(n.date_folder);
+        }
+    }
+
+    // SDD-099 H1: a night ends when the machine says so: the STR's last
+    // mask-off is the stored end of its newest session (utils/NightEnd.h).
+    struct Judged { QuietNight n; NightTail tail; bool ended = false; };
+    const auto judge = [&] {
+        std::vector<Judged> out;
+        for (const auto& n : pending) {
+            Judged j{n, {}, false};
+            const std::chrono::system_clock::time_point start{std::chrono::seconds(n.newest_start)};
+            j.tail = nightTail(*db_service_, device_id_, start);
+            const STRDailyRecord* rec = j.tail.found ? strRecordForNight(start) : nullptr;
+            j.ended = rec && strEndsNight(*rec, j.tail.end);
+            out.push_back(std::move(j));
+        }
+        return out;
+    };
+    auto judged = judge();
+
+    // The STR is read when a session closes (SDD-053). A night whose newest
+    // session has closed and that the STR held does not end yet is read once
+    // more, once per growth: the machine may have written the STR after that
+    // read. No clock decides this.
+    bool reread = false;
+    for (const auto& j : judged) {
+        if (j.ended || !j.tail.found || !j.tail.closed) continue;
+        auto& seen = str_reread_growth_[j.n.date_folder];
+        if (seen != j.n.last_growth) {
+            seen   = j.n.last_growth;
+            reread = true;
+        }
+    }
+    if (reread) {
+        // D2 still holds: read before anything is published, without
+        // republishing the previous night on the way.
+        announcing_ = true;
+        processSessionSummary();
+        announcing_ = false;
+        judged = judge();
+    }
+
+    std::vector<Judged> ended;
+    const long long hour_ago = night_quiet::epochOf(now - kNightQuiet);
+    for (const auto& j : judged) {
+        if (j.ended) { ended.push_back(j); continue; }
+        if (j.n.announced > 0 || j.n.last_growth > hour_ago) continue;
+        if (!j.tail.found) {
+            // Removed since its growth was recorded (SDD-029): nothing to wait for.
+            markNightAnnounced(*db_service_, device_id_, j.n.date_folder, now, "");
+            continue;
+        }
+        // H4: an hour quiet and no word from the machine. Partial: its hour has
+        // passed and its exports may run, but it is not a completed night, and
+        // an STR that ends it later completes it then.
+        markNightAnnounced(*db_service_, device_id_, j.n.date_folder, now, kNightPartialSig);
+        {
+            // SDD-078 D2: its Garmin SpO2 is data, asked for as at a close.
+            std::lock_guard<std::mutex> lk(night_closed_mu_);
+            for (const auto& f : night_closed_) f(j.n.date_folder);
+        }
+        std::cout << "CPAP: night " << j.n.date_folder << " had no growth for "
+                  << kNightQuiet.count()
+                  << " min and the machine has not ended it (no STR mask-off at its end): partial"
+                  << std::endl;
+    }
+    if (ended.empty()) return 0;
 
     int announced = 0;
-    for (std::size_t i = 0; i < nights.size(); ++i) {
-        const auto& n = nights[i];
-        const std::chrono::system_clock::time_point start{std::chrono::seconds(n.newest_start)};
-        if (!announceNight(n.date_folder, start, now, i == 0)) continue;
+    for (std::size_t i = 0; i < ended.size(); ++i) {
+        const auto& j = ended[i];
+        const std::chrono::system_clock::time_point start{std::chrono::seconds(j.n.newest_start)};
+        // The outcome once, for the newest night ended (pending is newest first).
+        if (!announceNight(j.n.date_folder, start, now, i == 0,
+                           /*garmin_asked=*/j.n.announced > 0))
+            continue;
+        str_reread_growth_.erase(j.n.date_folder);
         ++announced;
-        std::cout << "CPAP: night " << n.date_folder << " had no growth for "
-                  << kNightQuiet.count() << " min, it is over"
-                  << (strRecordForNight(start) ? "" : " (the STR has no record for it yet)") << std::endl;
+        std::cout << "CPAP: night " << j.n.date_folder
+                  << " is over: the STR's mask-off is the end of its data"
+                  << (j.n.announced > 0 ? " (it was partial)" : "") << std::endl;
     }
     return announced;
 }
 
 bool BurstCollectorService::announceNight(const std::string& date_folder,
                                           std::chrono::system_clock::time_point start,
-                                          std::chrono::system_clock::time_point now, bool with_outcome) {
+                                          std::chrono::system_clock::time_point now, bool with_outcome,
+                                          bool garmin_asked) {
     // A night removed since its growth was recorded (SDD-029) has nothing
     // to announce; it is still marked, so it is not asked about again.
     const bool exists = db_service_->sessionExists(device_id_, start);
@@ -5367,21 +5445,24 @@ bool BurstCollectorService::announceNight(const std::string& date_folder,
     markNightAnnounced(*db_service_, device_id_, date_folder, now, rec ? strSignature(*rec) : "");
     if (!exists) return false;
 
-    // SDD-078 D2: the night's close is when its Garmin SpO2 is asked for.
+    // SDD-078 D2: the night's close is when its Garmin SpO2 is asked for
+    // (already asked when the night went partial, SDD-099 H4).
     {
         std::lock_guard<std::mutex> lk(night_closed_mu_);
-        for (const auto& f : night_closed_) f(date_folder);
+        if (!garmin_asked)
+            for (const auto& f : night_closed_) f(date_folder);
+        // SDD-099 H5: the machine ended it: a Sleep Bridge stops recording now.
+        for (const auto& f : night_ended_) f(local_source_dir_, date_folder);
     }
     // SDD-013 D-701-3: and it landed, with its STR row, which the local
     // sleep model writes its summary from.
     night_landed::announce(date_folder, strRecordForDay(date_folder));
 
-    // D5: SleepHQ gets it now, with no second quiet window. Not a night
-    // whose transfer never finished (D3): its files are still arriving,
-    // and the landing that completes them is growth, which announces the
-    // night again an hour later, whole.
+    // SDD-099 H6: SleepHQ keeps its own quiet window and is not sent on the
+    // close; queued here only if nothing queued it yet. Not a night whose
+    // transfer never finished (SDD-046 D3): its files are still arriving.
     if (app_config_ && app_config_->sleephq.auto_on_session && !isNightPartial(start))
-        SleepHqExportService::getInstance().markSettled(date_folder);
+        SleepHqExportService::getInstance().markDirtyIfNotExported(date_folder);
 
     if (with_outcome && data_publisher_) {
         const bool full = publishNightOutcome(start);
@@ -5595,6 +5676,19 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
 
         const long long key =
             std::chrono::duration_cast<std::chrono::seconds>(start.time_since_epoch()).count();
+
+        // A DreamStation 2's Bluetooth night stays the night (Ds2BluetoothNight.h):
+        // hms-cpap cannot decrypt its card, so the night it decoded from the
+        // machine's Bluetooth is never replaced by a card copy. The card's files
+        // stay beside it in the archive, for OSCAR and the backups.
+        if (std::strcmp(what, "Philips") == 0 &&
+            bluetoothNightHolds(*db_service_, device_id_, start,
+                                std::max(start, dataEndOf(s).value_or(start)))) {
+            if (ds2_kept_beside_.insert(key).second)
+                std::cout << "CPAP: Philips card session at " << wall::text(start)
+                          << " kept beside the Bluetooth night, which stays the night" << std::endl;
+            continue;
+        }
         CardSeen seen_value{s.duration_seconds.value_or(0) * 2 + (closed == 1 ? 1 : 0),
                             s.events.size()};
         const bool is_newest = i + 1 == sessions.size();

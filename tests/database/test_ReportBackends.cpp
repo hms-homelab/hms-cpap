@@ -365,6 +365,19 @@ TEST_P(ReportBackend, TheReportsOximetryIsNamedAfterItsSourceAndFillsTheNight) {
     ASSERT_EQ(nightly.count("2097-04-02"), 1u);
     EXPECT_NEAR(nightly.at("2097-04-02"), 97.0, 1e-6);
 
+    // Issue #216, the follow-up: the SpO2 chart plots the per-night table's own
+    // figures. A range with a night that has no oximetry (04-03: the watch was
+    // charging) gets no point for it, and no night shows a neighbour's reading.
+    const auto table = report_oximetry::nightlyIn(db(), "2097-04-01", "2097-04-03");
+    EXPECT_EQ(table.count("2097-04-03"), 0u) << "no oximetry that night";
+    const auto chart = report_oximetry::spo2ChartPoints(table);
+    ASSERT_EQ(chart.size(), table.size());
+    ASSERT_EQ(chart.size(), 2u);
+    EXPECT_EQ(chart[0].label, "04-01");
+    EXPECT_NEAR(chart[0].value, table.at("2097-04-01"), 1e-9);
+    EXPECT_EQ(chart[1].label, "04-02");
+    EXPECT_NEAR(chart[1].value, table.at("2097-04-02"), 1e-9);
+
     const std::string mine = "filename LIKE " + sql::param(1, dt());
     db().executeQuery("DELETE FROM oximetry_samples WHERE oximetry_session_id IN"
                       " (SELECT id FROM oximetry_sessions WHERE " + mine + ")", {tag + "%"});

@@ -1,4 +1,5 @@
 #include "services/reports/RangeReportGenerator.h"
+#include "services/reports/figures/OximetrySources.h"
 #include "utils/OximetryDevice.h"
 #include "utils/TherapyPressure.h"
 #include <filesystem>
@@ -17,8 +18,8 @@ std::string RangeReportGenerator::sectionSummaryHeading() const {
 }
 
 void RangeReportGenerator::buildCharts(const std::string& tmpDir,
-                                        const std::string& /*start*/,
-                                        const std::string& /*end*/,
+                                        const std::string& start,
+                                        const std::string& end,
                                         const Json::Value& daily,
                                         ChartPaths& out) {
     out.slot_a    = tmpDir + "/ahi.png";
@@ -71,18 +72,10 @@ void RangeReportGenerator::buildCharts(const std::string& tmpDir,
     GnuplotService::renderLineChart(pressPts,
         out.pressure, "Pressure 95th Percentile (cmH2O)",       "cmH2O",     "#8b5cf6", 4.0);
 
-    // The night's oximetry SpO2, whatever took it (issue #216).
-    auto oxiNightly = db_->getOximetryNightlySpo2(kOximetryDeviceId,
-        toOxiDate(js(daily[0], "record_date")),
-        toOxiDate(js(daily[static_cast<int>(daily.size())-1], "record_date")));
-
-    std::vector<ChartPoint> spo2Pts;
-    for (const auto& p : oxiNightly) {
-        if (p.avg_spo2 <= 0) continue;
-        std::string lbl = p.date.size() == 8
-            ? p.date.substr(4,2) + "-" + p.date.substr(6,2) : p.date;
-        spo2Pts.push_back({lbl, p.avg_spo2});
-    }
+    // The night's oximetry SpO2, whatever took it (issue #216), from the same
+    // per-sleep-day figures as the per-night table, so the two always agree.
+    const std::vector<ChartPoint> spo2Pts =
+        report_oximetry::spo2ChartPoints(oximetryNightly(start, end));
     if (!spo2Pts.empty())
         GnuplotService::renderLineChart(spo2Pts, out.spo2,
             oximetryTitle("SpO2, average per night"), "SpO2 %", "#10b981", 88.0, 100.0);

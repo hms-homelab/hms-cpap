@@ -2497,6 +2497,19 @@ int main(int argc, char** argv) {
                     sleep_bridge->setReleaseFeed(release_feed.get());
                     hms_cpap::sleepbridge::installRoutes(sleep_bridge.get(), release_feed.get());
                     sleep_bridge->start();
+                    // SDD-099 H5: the machine ended the night on a bridge's
+                    // card: that bridge stops reading as recording at once.
+                    if (burst_service) {
+                        burst_service->addNightEndedListener(
+                            [svc = sleep_bridge.get(), sb_root](const std::string& card_root,
+                                                                const std::string&) {
+                                std::error_code ec;
+                                const auto root = std::filesystem::weakly_canonical(sb_root, ec);
+                                const auto dir  = std::filesystem::weakly_canonical(card_root, ec);
+                                if (dir.parent_path() == root)
+                                    svc->nightEnded(dir.filename().string());
+                            });
+                    }
                     // CpapDash support may ask for a bridge's diagnostics file
                     // under the owner's log setting: the file the Devices page
                     // downloads, its log masked, never with the batches.
