@@ -157,6 +157,8 @@ PhilipsCardIngestion::Read PhilipsCardIngestion::readSessions(const std::string&
         one.number = number;
         one.closed = !summary.empty();
         one.parsed = std::move(s);
+        for (const auto* list : {&files.summary, &files.events, &files.waveform})
+            one.files.insert(one.files.end(), list->begin(), list->end());
         out.sessions.push_back(std::move(one));
     }
     std::sort(out.sessions.begin(), out.sessions.end(), [](const Session& a, const Session& b) {

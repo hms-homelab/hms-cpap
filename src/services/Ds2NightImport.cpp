@@ -1,4 +1,5 @@
 #include "services/Ds2NightImport.h"
+#include "services/As11NightImport.h"
 
 #include "services/RemovedNights.h"
 #include "utils/SessionEnd.h"
@@ -13,6 +14,7 @@
 #endif
 #endif
 
+#include <algorithm>
 #include <iostream>
 #include <iterator>
 
@@ -132,6 +134,24 @@ Ds2NightImport::Result Ds2NightImport::run(const std::set<std::string>& removed)
                 auto it = seen_.find(key);
                 if (it == seen_.end() || it->second == bytes) {
                     seen_[key] = bytes;
+                    continue;
+                }
+            }
+            // SDD-077 D2: the card wins. A card row already covering this
+            // stretch is never overwritten or duplicated by the Bluetooth copy;
+            // this session's own earlier Bluetooth row (same start, constructed
+            // files) goes, as As11NightImport does.
+            {
+                const auto end = std::max(start, dataEndOf(s).value_or(start));
+                const auto spans = As11NightImport::storedSpansOverlapping(*db_, device_id_, start, end);
+                if (As11NightImport::cardHolds(start, end, spans)) {
+                    const bool own_row = std::any_of(spans.begin(), spans.end(),
+                        [&](const As11NightImport::StoredSpan& sp) { return sp.constructed && sp.start == start; });
+                    if (exists && own_row) As11NightImport::deleteSessionAt(*db_, device_id_, start);
+                    std::cout << kTag << "session " << number
+                              << " is on the card: the card's copy is the session" << std::endl;
+                    seen_[key] = bytes;
+                    ++r.skipped;
                     continue;
                 }
             }

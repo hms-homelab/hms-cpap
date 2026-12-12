@@ -608,6 +608,9 @@ private:
         bool computed = false;
         /// SDD-058 D4: the card carries the machine's event file.
         bool card_has_event_file = true;
+        /// The card files this session was read from, recorded with source
+        /// "card" when it is saved (empty: none recorded).
+        std::vector<SessionFileRef> file_refs;
     };
 
     /// Save what changed, keep the session being written open, close the
