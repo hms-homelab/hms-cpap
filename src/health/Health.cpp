@@ -703,6 +703,17 @@ void Health::night(const std::optional<Night>& n) {
     if (changed) notify();
 }
 
+void Health::sleephqSends(bool on) {
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (st_.sleephq_sends == on) return;
+        st_.sleephq_sends = on;
+        changed = settle(now());   // it is in what the cloud carries
+    }
+    if (changed) notify();
+}
+
 void Health::uiReady(bool ready) {
     std::lock_guard<std::mutex> lk(mu_);
     st_.ui = ready;
@@ -776,6 +787,7 @@ Snapshot Health::snapshotLocked(long long t) const {
     s.machine      = st_.machine;
     s.device_list  = st_.devices;
     s.night        = st_.night;
+    s.sleephq_sends = st_.sleephq_sends;
     s.ui           = st_.ui;
     s.changed_at   = st_.changed_at;
     bool degraded = false;
@@ -826,6 +838,14 @@ Json::Value cloudJson(const Snapshot& s) {
     h["components"] = c;
 
     h["night"] = nightJson(s.night);
+
+    // cpapdash-sleephq SDD-005 D2: whether this install sends SleepHQ its
+    // nights itself, so CpapDash sends them only when it does not.
+    if (s.sleephq_sends) {
+        Json::Value ex(Json::objectValue);
+        ex["sleephq"] = *s.sleephq_sends;
+        h["exports"] = ex;
+    }
 
     Json::Value devs(Json::arrayValue);
     for (const auto& d : s.device_list) {
@@ -890,6 +910,7 @@ Json::Value detailsJson(const Snapshot& s) {
     v["components"] = c;
 
     v["night"] = nightJson(s.night);
+    if (s.sleephq_sends) v["exports"]["sleephq"] = *s.sleephq_sends;   // SDD-005 D2, as the cloud has it
     Json::Value devs(Json::arrayValue);
     for (const auto& d : s.device_list) devs.append(deviceJson(d));
     v["devices"] = devs;

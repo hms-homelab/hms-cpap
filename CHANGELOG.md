@@ -5,6 +5,29 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.2] - 2026-12-12
+
+### Fixed
+- **SleepHQ uploads keep working after the source is changed while hms-cpap
+  runs.** Choosing a Sleep Bridge on the Devices page, or a new folder in
+  Settings, moved the collector to the new folder at once, but the SleepHQ
+  export kept looking in the folder from when hms-cpap started, so every night
+  failed with "no files to export" until a restart. The export now reads the
+  current settings, and the new folder is also passed on to the reports.
+- **The PDF report's Oximetry Summary counts nights, as its chart and table
+  do.** "Nights with O2 Data" counted recordings, so a night a Garmin
+  recorded in two pieces (before and after midnight) counted twice, and the
+  summary picked nights by a different date than the chart. It now uses the
+  same nights as the chart and the per-night table: Average SpO2 is their
+  mean, and ODI, heart rate and time below 90% are taken per night. (#216)
+
+### Changed
+- **CpapDash knows whether hms-cpap sends your nights to SleepHQ itself.** The
+  health this install reports to CpapDash says whether its own SleepHQ upload
+  is on. When it is, CpapDash does not send the same nights again; when it is
+  off, CpapDash can send them for you. Nothing else about the settings leaves
+  this computer.
+
 ## [8.4.1] - 2026-12-11
 
 ### Changed

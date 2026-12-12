@@ -63,7 +63,7 @@ void SleepHqExportService::markDirty(const std::string& date_folder) {
 
 void SleepHqExportService::markSettled(const std::string& date_folder) {
     if (!sleephqReady(config_) || date_folder.empty()) return;
-    const std::string archive_base = exportCardRoot();
+    const std::string archive_base = exportCardRoot(config_);
     auto snap = archive_base.empty() ? std::map<std::string, std::uintmax_t>{}
                                      : scanFolder(archive_base, date_folder);
     std::lock_guard<std::mutex> lock(mu_);
@@ -82,7 +82,7 @@ bool SleepHqExportService::markDirtyIfNotExported(const std::string& date_folder
     // pins it). This variant is for the sessionless disk-walk, which re-offers the
     // same folders every burst cycle and would otherwise re-upload an unchanged
     // night forever. Content that genuinely changed still queues.
-    const std::string archive_base = exportCardRoot();
+    const std::string archive_base = exportCardRoot(config_);
     if (!archive_base.empty()) {
         auto current = scanFolder(archive_base, date_folder);
         std::lock_guard<std::mutex> lock(mu_);
@@ -100,7 +100,7 @@ bool SleepHqExportService::markDirtyIfNotExported(const std::string& date_folder
 void SleepHqExportService::sweep(std::chrono::steady_clock::time_point now) {
     if (!sleephqReady(config_)) return;
 
-    std::string archive_base = exportCardRoot();
+    std::string archive_base = exportCardRoot(config_);
     if (archive_base.empty()) {
         std::lock_guard<std::mutex> lock(mu_);
         if (!dirty_.empty())
@@ -156,7 +156,7 @@ void SleepHqExportService::finishExport(
     const std::string& folder, bool ok,
     std::map<std::string, std::uintmax_t> pre_snapshot,
     std::chrono::steady_clock::time_point now) {
-    std::string archive_base = exportCardRoot();
+    std::string archive_base = exportCardRoot(config_);
     // A Bluetooth-only night keeps its skip and reason; every other night its result.
     if (!prisma_tree::bluetoothOnlyNight(archive_base, folder))
         recordOutcome(folder, ok ? "exported" : "failed", "");
@@ -213,6 +213,10 @@ void SleepHqExportService::resetForTest() {
     export_hook_ = nullptr;
     outcomes_.clear();
     exported_.clear();
+    // A test's AppConfig and database go out of scope after its TearDown;
+    // kept here they dangle into the next test that reaches exportCardRoot.
+    config_ = nullptr;
+    db_     = nullptr;
 }
 
 bool SleepHqExportService::isDirtyForTest(const std::string& date_folder) {
@@ -227,7 +231,7 @@ void SleepHqExportService::exportDateAsync(const std::string& date_folder) {
 }
 
 bool SleepHqExportService::exportDate(const std::string& date_folder) {
-    std::string archive_base = exportCardRoot();
+    std::string archive_base = exportCardRoot(config_);
     // Parser SDD-015: SleepHQ refuses a night written from Bluetooth. Not a
     // failure (no retry): the night is skipped and says why.
     if (prisma_tree::bluetoothOnlyNight(archive_base, date_folder)) {
@@ -251,10 +255,20 @@ void SleepHqExportService::exportFolderAsync(const std::string& date_folder,
     std::thread([this, d, dl, rd]() { exportFolder(d, dl, rd); }).detach();
 }
 
-std::string SleepHqExportService::exportCardRoot() {
+std::string SleepHqExportService::exportCardRoot(const AppConfig* cfg) {
     // Ticket 210: a local source's files are already where the archive would
     // put them (LocalDataSource::filesAreInPlace) and are never copied there,
     // so the night is read from the card root itself.
+    //
+    // The live configuration first: the collector follows a source changed in
+    // Settings or by "use this bridge" at once, and so must the export. The
+    // environment is written at start only (see the header).
+    if (cfg) {
+        if (AppConfig::collectorSource(cfg->transport, cfg->format) == "local" &&
+            !cfg->local_dir.empty())
+            return cfg->local_dir;
+        if (!cfg->archive_dir.empty()) return cfg->archive_dir;
+    }
     if (ConfigManager::get("CPAP_SOURCE", "") == "local") {
         const std::string local = ConfigManager::get("CPAP_LOCAL_DIR", "");
         if (!local.empty()) return local;

@@ -257,6 +257,38 @@ TEST_F(SleepHqLocalSourceTest, TheExportReadsTheCardRootNotTheArchive) {
     EXPECT_TRUE(has("STR.edf"));
 }
 
+// Ticket 210, again: the source switched to a Sleep Bridge while hms-cpap ran
+// (Settings, or the Devices page's "use this bridge"). The collector read the
+// bridge's folder at once, but the environment still named the folder from
+// start, so every night exported "no files to export". The live configuration
+// decides.
+TEST_F(SleepHqLocalSourceTest, ASourceChangedWhileRunningExportsFromItsNewFolder) {
+    const fs::path before = fs::temp_directory_path() / "sleephq_test_folder_before_switch";
+    fs::remove_all(before);
+    fs::create_directories(before);
+    setenv("CPAP_LOCAL_DIR", before.string().c_str(), 1);   // what start wrote
+
+    AppConfig cfg;
+    cfg.transport = "local";
+    cfg.format    = "resmed";
+    cfg.local_dir = card_.string();   // what the switch wrote
+    EXPECT_EQ(SleepHqExportService::exportCardRoot(&cfg), card_.string());
+
+    writeCardFile("20260711_220000_BRP.edf", 10);
+    const auto root  = SleepHqExportService::exportCardRoot(&cfg);
+    const auto files = SleepHqExportService::collectExportFiles(
+        kFolder, root + "/DATALOG/" + kFolder, root, {});
+    EXPECT_FALSE(files.empty()) << "the night is in the bridge's folder";
+
+    // A card source exports from the archive the configuration names.
+    cfg.transport   = "ezshare";
+    cfg.archive_dir = "/some/archive";
+    EXPECT_EQ(SleepHqExportService::exportCardRoot(&cfg), "/some/archive");
+
+    std::error_code ec;
+    fs::remove_all(before, ec);
+}
+
 TEST_F(SleepHqLocalSourceTest, ACardSourceStillReadsTheArchive) {
     setenv("CPAP_SOURCE", "ezshare", 1);
     EXPECT_EQ(SleepHqExportService::exportCardRoot(), archive_.string());

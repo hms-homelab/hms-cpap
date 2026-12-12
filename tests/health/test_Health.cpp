@@ -492,6 +492,30 @@ TEST(Health, ListenersAreToldOnlyWhenWhatTheCloudCarriesChanges) {
     EXPECT_GT(h.snapshot().changed_at, changed);
 }
 
+// cpapdash-sleephq SDD-005 D2: the cloud learns whether this install uploads
+// its nights to SleepHQ itself, so CpapDash does not send them a second time.
+// Absent until the settings have said; a change is told, a repeat is not.
+TEST(Health, TheCloudCarriesWhetherThisInstallSendsSleepHq) {
+    Clock c;
+    health::Health h(c.fn());
+    int told = 0;
+    h.listen([&] { ++told; });
+    EXPECT_FALSE(health::cloudJson(h.snapshot()).isMember("exports")) << "not told yet";
+
+    h.sleephqSends(true);
+    EXPECT_EQ(told, 1);
+    EXPECT_TRUE(health::cloudJson(h.snapshot())["exports"]["sleephq"].asBool());
+    EXPECT_TRUE(health::detailsJson(h.snapshot())["exports"]["sleephq"].asBool());
+    h.sleephqSends(true);
+    EXPECT_EQ(told, 1) << "the same word is not a change";
+
+    h.sleephqSends(false);
+    EXPECT_EQ(told, 2);
+    const Json::Value cloud = health::cloudJson(h.snapshot());
+    ASSERT_TRUE(cloud["exports"].isMember("sleephq")) << "false is a word, not absence";
+    EXPECT_FALSE(cloud["exports"]["sleephq"].asBool());
+}
+
 TEST(Health, EveryReasonIsAWordOfTheFixedList) {
     const std::set<std::string> parts_ok = {"not_answering",  "not_writable",     "no_space",
                                             "low_space",      "data_dir_fallback", "near_limit",
