@@ -74,14 +74,17 @@ export type WatchFrame =
   | { t: 'sleepbridge'; event: string; sender?: string; status?: WatchedStatus }
   | { t: 'cpapdash'; event: string; stream?: { state?: string; [k: string]: unknown } }
   | { t: 'night'; event: 'live' | 'settled' | string }
-  | { t: 'localmodel'; event: string; status?: { state?: string; [k: string]: unknown } };
+  | { t: 'localmodel'; event: string; status?: { state?: string; [k: string]: unknown } }
+  // hms-cpap SDD-100: remote access changed; status is GET /api/remote's body.
+  | { t: 'remote'; event: string; status?: { state?: string; [k: string]: unknown } };
 
 /** A text frame, read; null for anything that is not one of ours. */
 export function parseWatchFrame(text: string): WatchFrame | null {
   try {
     const v = JSON.parse(text);
     if (!v || typeof v !== 'object') return null;
-    if (v.t === 'sleepbridge' || v.t === 'cpapdash' || v.t === 'night' || v.t === 'localmodel') return v as WatchFrame;
+    if (v.t === 'sleepbridge' || v.t === 'cpapdash' || v.t === 'night' || v.t === 'localmodel' || v.t === 'remote')
+      return v as WatchFrame;
     return null;
   } catch {
     return null;
@@ -240,6 +243,14 @@ export function streamOfFrame<T = { state?: string; [k: string]: unknown }>(f: W
  */
 export function localModelOfFrame(f: WatchFrame): { state?: string; [k: string]: unknown } | null {
   return f.t === 'localmodel' && f.status && typeof f.status.state === 'string' ? f.status : null;
+}
+
+/**
+ * hms-cpap SDD-100: remote access as it changed (a phone asking to pair, the
+ * relay's state, a channel), for the Settings card; null for any other frame.
+ */
+export function remoteOfFrame<T = { state?: string; [k: string]: unknown }>(f: WatchFrame): T | null {
+  return f.t === 'remote' && f.status && typeof f.status.state === 'string' ? (f.status as unknown as T) : null;
 }
 
 /** One dark module of a QR code, as an SVG rect. */

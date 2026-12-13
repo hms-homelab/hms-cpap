@@ -225,6 +225,29 @@
         "unavailable": "Cette version de hms-cpap ne peut pas envoyer de nuits à CpapDash."
       }
     },
+    "remote": {
+      "switch": "Permettre à mes téléphones associés d'accéder à cette installation de n'importe où",
+      "hint": "Utilise le même jeton hms-cpap. Un téléphone associé ici peut alors utiliser l'app CpapDash sur cette installation de n'importe où, via le relais de CpapDash. L'app et hms-cpap chiffrent tout entre eux : le relais transmet ce qu'il ne peut pas lire, et rien n'est conservé dans le cloud. Nécessite l'offre Remote ou Pro sur votre compte CpapDash. Le désactiver déconnecte tous les téléphones d'un coup. La collecte et ce tableau de bord continuent dans tous les cas.",
+      "state": {
+        "connected": "Activé. L'adresse de cette installation :",
+        "connecting": "Connexion au relais de CpapDash.",
+        "noToken": "Collez ci-dessus le jeton hms-cpap de cpapdash.com pour l'activer.",
+        "tokenRefused": "CpapDash a refusé le jeton. Collez un nouveau jeton de cpapdash.com et enregistrez pour recommencer.",
+        "otherAccount": "CpapDash a répondu : {{message}}",
+        "replaced": "Une autre copie de cette installation s'est connectée avec le même dossier de données. Une seule peut être jointe à la fois."
+      },
+      "pairing": "{{name}} veut s'associer à cette installation.",
+      "pairingHint": "Confirmez seulement si l'app CpapDash affiche le même code.",
+      "confirm": "Confirmer",
+      "decline": "Refuser",
+      "phones": "Téléphones associés",
+      "pairedAt": "Associé {{at}}",
+      "lastUsed": "dernière utilisation {{at}}",
+      "remove": "Retirer",
+      "noPhones": "Aucun téléphone n'est encore associé. Sur ce réseau, ouvrez l'app CpapDash et choisissez de l'associer à votre hms-cpap.",
+      "qrLabel": "Code QR de l'adresse de cette page",
+      "qrHint": "Ou scannez-le avec l'app CpapDash pour l'associer."
+    },
     "sleepStage": {
       "heading": "Inférence des stades du sommeil",
       "enabled": "Activé",

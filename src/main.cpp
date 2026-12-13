@@ -17,6 +17,9 @@
 #include "controllers/LiveController.h"
 #include "services/LiveHub.h"
 #include "controllers/HaWatchSocket.h"
+#include "controllers/RemoteRoutes.h"
+#include "remote/Channel.h"
+#include "remote/RemoteService.h"
 #include "controllers/LocalModelRoutes.h"
 #include "model/LocalModelService.h"
 #include "sleepbridge/ReleaseFeed.h"
@@ -2184,6 +2187,27 @@ int main(int argc, char** argv) {
                 ha_mdns_advertiser->start();
             }
 
+            // hms-cpap SDD-100: a paired phone reaches this install through
+            // cpapdash-relay. Built even when the switch is off, so turning it
+            // on in Settings needs no restart; off, it holds no socket. Each
+            // phone's request is answered by this same listener (R9).
+            auto remote_service = std::make_shared<hms_cpap::remote::RemoteService>(
+                data_dir,
+                [](const hms_cpap::CpapDashEndpoint& ep) { return hms_cpap::makeCpapDashLink(ep); },
+                hms_cpap::CpapDashStreamer::loadOrCreateInstallId(data_dir), HMS_CPAP_VERSION,
+                hms_cpap::remote::makeLocalForwarder(static_cast<uint16_t>(web_port),
+                                                     hms_cpap::remote::requestSecret()));
+            // The Settings card follows it on the watch socket, as it changes.
+            remote_service->setListener([](const Json::Value& s) { hms_cpap::SetupWatch::remoteEvent(s); });
+            hms_cpap::installRemoteRoutes(remote_service);
+            hms_cpap::CpapController::setRemoteApply(
+                [w = std::weak_ptr<hms_cpap::remote::RemoteService>(remote_service)](bool enabled,
+                                                                                    const std::string& token) {
+                    if (auto s = w.lock()) s->apply(enabled, token);
+                });
+            remote_service->apply(config.cpapdash.remote, config.cpapdash.token);
+            remote_service->relay().start();
+
             drogon::app()
                 .setLogLevel(trantor::Logger::kWarn)
                 .addListener("0.0.0.0", web_port)
@@ -2741,6 +2765,10 @@ int main(int argc, char** argv) {
             }
 
             drogon::app().run();  // Blocks until quit()
+            // SDD-100: the relay socket and every phone's channel close while
+            // the link's loop is still alive.
+            hms_cpap::CpapController::setRemoteApply(nullptr);
+            remote_service->relay().stop();
             // The backfill worker first, while everything it saves through is
             // still alive. Drogon's own SIGTERM handler ends run() without
             // requestShutdown(), so nothing else stops it: it used to be

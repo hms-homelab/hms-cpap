@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import {
   BRIDGE_ANIMATIONS, BRIDGE_PICTURES, BRIDGE_STEPS, cardOutcome, cardOutcomeKey, findBridge, formatChanged, helloBridge,
   nextBridgeStep, onlineBridges, parseWatchFrame, portNote, prefillAddress, previousBridgeStep, qrRects,
-  localModelOfFrame, realtimeFrame, snapshotMark, streamOfFrame, streamStateKey, validBridgeAddress, watchUrl,
+  localModelOfFrame, realtimeFrame, remoteOfFrame, snapshotMark, streamOfFrame, streamStateKey, validBridgeAddress,
+  watchUrl,
 } from './bridge-setup.ts';
 import type { WatchFrame } from './bridge-setup.ts';
 
@@ -53,6 +54,17 @@ test('issue #98: Settings takes the stream state from the watch frames', () => {
   assert.equal(streamOfFrame(parseWatchFrame('{"t":"cpapdash","event":"snapshot","stream":{"state":"off"}}')!)?.state, 'off');
   assert.equal(streamOfFrame({ t: 'sleepbridge', event: 'hello' }), null);
   assert.equal(streamOfFrame({ t: 'cpapdash', event: 'state' }), null, 'no stream, nothing to show');
+});
+
+test('SDD-100: the remote card takes a waiting pairing from the watch frames', () => {
+  const f = parseWatchFrame(
+    '{"t":"remote","event":"state","status":{"state":"connected","pairing":[{"id":"a","name":"Pixel","code":"123456"}]}}')!;
+  assert.ok(f, 'a remote frame is one of ours');
+  const s = remoteOfFrame<{ state: string; pairing: { code: string }[] }>(f)!;
+  assert.equal(s.state, 'connected');
+  assert.equal(s.pairing[0].code, '123456');
+  assert.equal(remoteOfFrame({ t: 'cpapdash', event: 'state', stream: { state: 'connected' } }), null);
+  assert.equal(remoteOfFrame({ t: 'remote', event: 'state' }), null, 'no status, nothing to show');
 });
 
 test('Settings takes the local model\'s state from its watch frame', () => {

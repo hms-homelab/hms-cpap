@@ -225,6 +225,29 @@
         "unavailable": "A hms-cpap ezen változata nem tud éjszakákat küldeni a CpapDash-be."
       }
     },
+    "remote": {
+      "switch": "A párosított telefonjaim bárhonnan elérhessék ezt a telepítést",
+      "hint": "Ugyanazt a hms-cpap tokent használja. Az itt párosított telefon ezután bárhonnan használhatja a CpapDash alkalmazást ezen a telepítésen, a CpapDash közvetítőjén keresztül. Az alkalmazás és a hms-cpap mindent titkosít egymás között: a közvetítő csak továbbítja, amit nem tud elolvasni, és semmi sem marad a felhőben. A CpapDash fiókon Remote vagy Pro csomag kell hozzá. Kikapcsolva minden telefon egyszerre lecsatlakozik. A gyűjtés és ez az irányítópult mindkét esetben ugyanúgy működik.",
+      "state": {
+        "connected": "Bekapcsolva. A telepítés címe:",
+        "connecting": "Kapcsolódás a CpapDash közvetítőjéhez.",
+        "noToken": "A bekapcsoláshoz illessze be fent a cpapdash.com hms-cpap tokenjét.",
+        "tokenRefused": "A CpapDash elutasította a tokent. Illesszen be egy új tokent a cpapdash.com oldalról, és mentse az újrakezdéshez.",
+        "otherAccount": "A CpapDash válasza: {{message}}",
+        "replaced": "A telepítés egy másik példánya kapcsolódott ugyanazzal az adatmappával. Egyszerre csak egy érhető el."
+      },
+      "pairing": "{{name}} párosodni szeretne ezzel a telepítéssel.",
+      "pairingHint": "Csak akkor erősítse meg, ha a CpapDash alkalmazás ugyanazt a kódot mutatja.",
+      "confirm": "Megerősítés",
+      "decline": "Elutasítás",
+      "phones": "Párosított telefonok",
+      "pairedAt": "Párosítva: {{at}}",
+      "lastUsed": "utoljára használva: {{at}}",
+      "remove": "Eltávolítás",
+      "noPhones": "Még nincs párosított telefon. Ezen a hálózaton nyissa meg a CpapDash alkalmazást, és válassza a hms-cpap párosítását.",
+      "qrLabel": "Az oldal címének QR-kódja",
+      "qrHint": "Vagy olvassa be a CpapDash alkalmazással a párosításhoz."
+    },
     "sleepStage": {
       "heading": "Alvásfázis-következtetés",
       "enabled": "Bekapcsolva",

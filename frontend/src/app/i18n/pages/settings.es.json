@@ -225,6 +225,29 @@
         "unavailable": "Esta versión de hms-cpap no puede enviar noches a CpapDash."
       }
     },
+    "remote": {
+      "switch": "Permitir que mis teléfonos vinculados accedan a esta instalación desde cualquier lugar",
+      "hint": "Usa el mismo token de hms-cpap. Un teléfono vinculado aquí puede usar la app CpapDash en esta instalación desde cualquier lugar, a través del relé de CpapDash. La app y hms-cpap cifran todo entre ellos: el relé transmite lo que no puede leer y no se guarda nada en la nube. Requiere el plan Remote o Pro en tu cuenta de CpapDash. Al desactivarlo se desconectan todos los teléfonos a la vez. La recolección y este panel siguen funcionando igual.",
+      "state": {
+        "connected": "Activado. La dirección de esta instalación:",
+        "connecting": "Conectando con el relé de CpapDash.",
+        "noToken": "Pega arriba el token de hms-cpap de cpapdash.com para activarlo.",
+        "tokenRefused": "CpapDash rechazó el token. Pega un token nuevo de cpapdash.com y guarda para empezar de nuevo.",
+        "otherAccount": "CpapDash dijo: {{message}}",
+        "replaced": "Otra copia de esta instalación se conectó con la misma carpeta de datos. Solo se puede acceder a una a la vez."
+      },
+      "pairing": "{{name}} quiere vincularse con esta instalación.",
+      "pairingHint": "Confirma solo si la app CpapDash muestra el mismo código.",
+      "confirm": "Confirmar",
+      "decline": "Rechazar",
+      "phones": "Teléfonos vinculados",
+      "pairedAt": "Vinculado {{at}}",
+      "lastUsed": "último uso {{at}}",
+      "remove": "Quitar",
+      "noPhones": "Aún no hay ningún teléfono vinculado. En esta red, abre la app CpapDash y elige vincularla con tu hms-cpap.",
+      "qrLabel": "Código QR de la dirección de esta página",
+      "qrHint": "O escanéalo con la app CpapDash para vincularla."
+    },
     "sleepStage": {
       "heading": "Inferencia de fases del sueño",
       "enabled": "Activado",

@@ -42,6 +42,10 @@ public:
     /// {"t":"localmodel","event":"state","status":{GET /api/local-model/status}}.
     static void localModelEvent(const Json::Value& status);
     static std::string localModelFrame(const Json::Value& status);
+    /// hms-cpap SDD-100: remote access changed (a phone asked to pair, was
+    /// confirmed or removed, the relay's state, a channel):
+    /// {"t":"remote","event":"state","status":{GET /api/remote}}.
+    static void remoteEvent(const Json::Value& status);
 
     void handleNewMessage(const drogon::WebSocketConnectionPtr&, std::string&&,
                           const drogon::WebSocketMessageType&) override {}

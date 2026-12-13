@@ -6,9 +6,10 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Subject, Subscription, merge, of, timer } from 'rxjs';
 import { switchMap, takeUntil, takeWhile, tap } from 'rxjs/operators';
 import { RouterLink } from '@angular/router';
-import { CpapApiService, CpapDashStreamStatus, SleepBridge, UpdateStatus } from '../../services/cpap-api.service';
+import { CpapApiService, CpapDashStreamStatus, RemoteStatus, SleepBridge, UpdateStatus } from '../../services/cpap-api.service';
 import { SleepBridgeWatch } from '../../services/sleepbridge-watch';
-import { localModelOfFrame, streamOfFrame } from '../setup/bridge-setup';
+import { localModelOfFrame, remoteOfFrame, streamOfFrame } from '../setup/bridge-setup';
+import { RemoteAccessComponent } from '../../components/remote/remote-access.component';
 import { usageTargetHoursOf } from '../dashboard/card-data';
 import { BridgeSourceComponent } from '../../components/bridge-source/bridge-source.component';
 import { HaOwnerNoticeComponent } from '../../components/ha-owner/ha-owner-notice.component';
@@ -21,7 +22,8 @@ import { showLocalModelSection } from './local-model';
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, BridgeSourceComponent, HaOwnerNoticeComponent],
+  imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, BridgeSourceComponent, HaOwnerNoticeComponent,
+            RemoteAccessComponent],
   template: `
     <div class="settings">
       <h2>{{ 'settings.title' | translate }}</h2>
@@ -769,6 +771,16 @@ import { showLocalModelSection } from './local-model';
                 <span *ngSwitchCase="'unavailable'">{{ 'settings.cloud.streamState.unavailable' | translate }}</span>
               </ng-container>
             </div>
+            <!-- hms-cpap SDD-100: a paired phone reaches this install from
+                 anywhere, through CpapDash's relay. Its own switch, off by default. -->
+            <label class="toggle-row stream-toggle">
+              <input type="checkbox" [(ngModel)]="config.cpapdash.remote" name="cpapdash_remote"
+                     data-testid="remote-switch" />
+              {{ 'settings.remote.switch' | translate }}
+            </label>
+            <small class="hint stream-hint">{{ 'settings.remote.hint' | translate }}</small>
+            <app-remote-access [saved]="remoteSaved" [refresh]="remoteRefresh"
+                               [pushed]="remotePushed"></app-remote-access>
           </div>
         </div>
 
@@ -1718,6 +1730,12 @@ export class SettingsComponent implements OnInit, OnDestroy {
   /** The switch as saved, which is the one the service runs with. */
   get streamSaved(): boolean { return !!this.pristine?.cpapdash?.stream; }
 
+  // hms-cpap SDD-100: the remote card reads again after a save, and follows
+  // the watch socket's "remote" frames in between.
+  remoteRefresh = 0;
+  remotePushed: RemoteStatus | null = null;
+  get remoteSaved(): boolean { return !!this.pristine?.cpapdash?.remote; }
+
   loadStreamStatus(): void {
     this.api.getCpapDashStreamStatus().subscribe({
       next: (s) => { this.streamStatus = s; },
@@ -2033,6 +2051,9 @@ export class SettingsComponent implements OnInit, OnDestroy {
       // "off" -> "connecting" -> "connected"), not only as it was read.
       const stream = streamOfFrame<CpapDashStreamStatus>(f);
       if (stream) this.streamStatus = stream;
+      // SDD-100: a phone asking to pair, the relay's state, a channel.
+      const remote = remoteOfFrame<RemoteStatus>(f);
+      if (remote) this.remotePushed = remote;
       // The model loaded from a file (or downloaded) is in place, or refused.
       const model = localModelOfFrame(f);
       if (model) {
@@ -2161,6 +2182,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
         this.evaluateRestart(submitted);
         this.pristine = submitted;
         this.loadStreamStatus();   // the switch and the token reach the service on save
+        this.remoteRefresh++;      // SDD-100: and the remote switch
         this.loadCaptureStatus();
       },
       error: () => {

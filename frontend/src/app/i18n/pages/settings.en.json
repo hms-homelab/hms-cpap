@@ -225,6 +225,29 @@
         "unavailable": "This build of hms-cpap cannot send nights to CpapDash."
       }
     },
+    "remote": {
+      "switch": "Let my paired phones reach this install from anywhere",
+      "hint": "Uses the same hms-cpap token. A phone paired here can then use the CpapDash app on this install from anywhere, through CpapDash's relay. The app and hms-cpap encrypt everything between them: the relay passes along what it cannot read, and nothing is kept in the cloud. Needs the Remote plan or Pro on your CpapDash account. Turning it off disconnects every phone at once. Collection and this dashboard carry on either way.",
+      "state": {
+        "connected": "On. This install's address:",
+        "connecting": "Connecting to CpapDash's relay.",
+        "noToken": "Paste the hms-cpap token from cpapdash.com above to turn this on.",
+        "tokenRefused": "CpapDash refused the token. Paste a new token from cpapdash.com and save to start again.",
+        "otherAccount": "CpapDash said: {{message}}",
+        "replaced": "Another copy of this install connected with the same data folder. Only one can be reached at a time."
+      },
+      "pairing": "{{name}} wants to pair with this install.",
+      "pairingHint": "Confirm only if the CpapDash app shows the same code.",
+      "confirm": "Confirm",
+      "decline": "Decline",
+      "phones": "Paired phones",
+      "pairedAt": "Paired {{at}}",
+      "lastUsed": "last used {{at}}",
+      "remove": "Remove",
+      "noPhones": "No phone is paired yet. On this network, open the CpapDash app and choose to pair it with your hms-cpap.",
+      "qrLabel": "QR code of this page's address",
+      "qrHint": "Or scan this with the CpapDash app to pair it."
+    },
     "sleepStage": {
       "heading": "Sleep Stage Inference",
       "enabled": "Enabled",
