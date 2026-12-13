@@ -611,9 +611,9 @@ TEST(RemoteForwarder, OnlyTheRightSecretCountsAsTheTunnel) {
     EXPECT_TRUE(cameThroughTunnel(requestSecret()));
     EXPECT_FALSE(cameThroughTunnel(""));
     EXPECT_FALSE(cameThroughTunnel("forged"));
-    std::string near = requestSecret();
-    near.back() = near.back() == 'a' ? 'b' : 'a';
-    EXPECT_FALSE(cameThroughTunnel(near));
+    std::string almost = requestSecret();
+    almost.back() = almost.back() == 'a' ? 'b' : 'a';
+    EXPECT_FALSE(cameThroughTunnel(almost));
 }
 
 // ---- R1, R2, R3: the control socket against an in-memory relay --------------------
