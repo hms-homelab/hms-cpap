@@ -233,10 +233,12 @@ json columnsToData(const json& m, const std::string& name) {
 }  // namespace
 
 const char* stageOf(const std::string& value) {
-    if (value == "Core")   return kStageCore;
-    if (value == "Deep")   return kStageDeep;
+    // Health Auto Export names a stage in the phone's language. German, from a
+    // German iPhone: Kern, Tief, Wach ("REM" is the same word).
+    if (value == "Core"  || value == "Kern") return kStageCore;
+    if (value == "Deep"  || value == "Tief") return kStageDeep;
     if (value == "REM")    return kStageRem;
-    if (value == "Awake")  return kStageAwake;
+    if (value == "Awake" || value == "Wach") return kStageAwake;
     if (value == "In Bed") return kStageInBed;
     if (value == "Asleep" || value == "Unspecified") return kStageAsleep;
     return nullptr;

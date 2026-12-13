@@ -85,6 +85,25 @@ TEST(AppleHealthReader, EachStageMapsAndPlainAsleepIsKeptAsAsleep) {
     EXPECT_EQ(b->sleep.skipped, 1);   // "Dozing": not a stage this knows
 }
 
+TEST(AppleHealthReader, AGermanPhonesStageNamesMapLikeTheEnglishOnes) {
+    // A German iPhone's export names the stages Kern, Tief, Wach; REM is REM.
+    const auto b = readHealthAutoExport(body({metric("sleep_analysis", {
+        segment("Kern", "2026-12-08 22:10:00 +0100", "2026-12-08 23:00:00 +0100"),
+        segment("Tief", "2026-12-08 23:00:00 +0100", "2026-12-08 23:40:00 +0100"),
+        segment("REM",  "2026-12-08 23:40:00 +0100", "2026-12-09 00:10:00 +0100"),
+        segment("Wach", "2026-12-09 00:10:00 +0100", "2026-12-09 00:15:00 +0100"),
+    })}));
+    ASSERT_TRUE(b);
+    ASSERT_EQ(b->stages.size(), 4u);
+    EXPECT_EQ(b->stages[0].stage, kStageCore);
+    EXPECT_EQ(b->stages[1].stage, kStageDeep);
+    EXPECT_EQ(b->stages[2].stage, kStageRem);
+    EXPECT_EQ(b->stages[3].stage, kStageAwake);
+    EXPECT_EQ(b->sleep.kept, 4);
+    EXPECT_EQ(b->sleep.skipped, 0);
+    EXPECT_EQ(b->no_stage, 0);
+}
+
 TEST(AppleHealthReader, ASegmentTakesStartDateWhenItHasNoStart) {
     json seg = {{"value", "Core"}, {"startDate", "2026-12-08 22:10:00 -0500"},
                 {"endDate", "2026-12-08 23:00:00 -0500"}, {"source", "W"}};
