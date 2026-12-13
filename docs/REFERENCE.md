@@ -26,7 +26,7 @@
 > This project is independent and is **not affiliated with or endorsed by** ResMed,
 > Philips, Löwenstein, SleepHQ, or any other company named here. See [NOTICE](../NOTICE).
 
-Automatically extracts sleep therapy data from ResMed and Lowenstein Prisma CPAP machines, parses EDF/WMEDF files with its own signal-analysis engine, and publishes 47+ metrics to Home Assistant via MQTT discovery. Includes a full Angular web UI with detailed waveform charting, PDF report generation, O2Ring pulse oximetry, automatic SleepHQ export, LLM-powered session summaries, and ML intelligence. Supports two data sources: ezShare WiFi SD with bridge, or local filesystem.
+Automatically extracts sleep therapy data from ResMed, Löwenstein Prisma, BMC / React Health Luna, Philips DreamStation 2 (through your own OSCAR), Sefam and Resvent machines (the [README](../README.md#what-it-is) has the table of what works from which source), parses EDF/WMEDF files with its own signal-analysis engine, and publishes 47+ metrics to Home Assistant via MQTT discovery. Includes a full Angular web UI with detailed waveform charting, PDF report generation, O2Ring pulse oximetry, automatic SleepHQ export, LLM-powered session summaries, and ML intelligence. Data comes from a Sleep Bridge Lite streaming to this computer, Bluetooth from this computer (AirSense 11, AirCurve 11, DreamStation 2), a Mule & Miner, an ezShare or FlashAir WiFi SD card, a local folder, or the upload page. With Remote on (9.0.0), a paired phone reads it from anywhere through CpapDash's relay.
 
 ## Screenshots
 
@@ -54,7 +54,7 @@ Automatically extracts sleep therapy data from ResMed and Lowenstein Prisma CPAP
 
 ![Settings](screenshots/settings.png)
 
-**Upload** -- Bring data in by hand from any browser -- no shared network or WiFi SD required. Drop a CPAP `.zip` (ResMed or Lowenstein) and it merges into the archive and reparses; drop a Wellue O2 Ring `.csv` export and it parses server-side into an oximetry session. The O2 Ring path is a simple, OSCAR-free way to actually view your pulse-oximetry data.
+**Upload** -- Bring data in by hand from any browser -- no shared network or WiFi SD required. Drop a CPAP `.zip` (ResMed, Löwenstein Prisma, BMC / React Health Luna, Sefam, Resvent, or a DreamStation 2 through your own OSCAR; see [UPLOAD.md](UPLOAD.md)) and it merges into the archive and reparses; drop a Wellue O2 Ring `.csv` export and it parses server-side into an oximetry session. The O2 Ring path is a simple, OSCAR-free way to actually view your pulse-oximetry data.
 
 ![Upload](screenshots/upload.png)
 
@@ -62,15 +62,17 @@ Automatically extracts sleep therapy data from ResMed and Lowenstein Prisma CPAP
 
 | Manufacturer | Models | Live Sessions | Data Import |
 |---|---|---|---|
-| **ResMed** | AirSense 10, AirSense 11 | Yes -- EDF files grow during therapy, real-time charts with 65s refresh | Yes |
+| **ResMed** | AirSense 10, AirSense 11, AirCurve 10, AirCurve 11 | Yes -- EDF files grow during therapy, real-time charts with 65s refresh | Yes |
+| **Philips** | DreamStation 2 | Yes, through a Sleep Bridge Lite and your own OSCAR (its files are encrypted); over Bluetooth, after the night | Yes, through your own OSCAR |
 | **Lowenstein** | Prisma SMART max | Yes, through a Sleep Bridge Lite -- the run's signal file grows during therapy (SDD-086) | Yes |
 | **Lowenstein** | Prisma Line (20A, 20C, 25S, 25ST), Prisma Smart (Plus, Soft) | No -- files written post-session | Yes |
 | **Sefam** | S.Box AUTO (1263R), SleepBox AUTO (1200R) | No -- the card is read after the night | Yes |
-| **BMC / React Health** | Luna | No -- the card is read after the night | Yes |
+| **BMC / React Health** | Luna | Yes, through a Sleep Bridge Lite (flow and pressure per minute, growing live); from a card or an ezShare, after the night | Yes |
 | **Resvent** | iBreeze 20A | No -- the machine writes a session when it ends | Yes |
 
-An ezShare WiFi SD card works with a ResMed, Löwenstein or Sefam machine, and
-a Luna. A Toshiba FlashAir works with a ResMed machine; a Luna or Sefam card in
+An ezShare WiFi SD card works with a ResMed machine and a Luna; a Sefam card
+in one is not tested yet, and a Löwenstein Prisma does not work with one (the
+ez Share fails with error 601). A Toshiba FlashAir works with a ResMed machine; a Luna or Sefam card in
 one is read the same way as in an ezShare, through a copy of the card in
 `archive_dir`, and is not tested yet on a real machine. A Luna or Sefam card
 is also read from a local folder or the upload page.
@@ -207,7 +209,25 @@ supported: the wizard only writes the same `config.json` you can edit yourself.
 
 ## Data Sources
 
-One wireless hardware path plus a local filesystem option. Both work with ResMed and Lowenstein machines -- the WiFi SD adapter sits in any standard SD card slot:
+Which machine works from which source is in the [README](../README.md#what-it-is)'s table. The sources:
+
+### Sleep Bridge Lite
+
+**How it works:** the Sleep Bridge Lite sits between the machine and its SD card, reads the card bus, and streams what the machine writes to this computer; hms-cpap rebuilds the card in the machine's own layout and reads it live (ResMed, Luna, Prisma SMART max; a DreamStation 2 through your own OSCAR). Setup, the protocol and the live topics: [SLEEP_BRIDGE_LOCAL_STREAM.md](SLEEP_BRIDGE_LOCAL_STREAM.md).
+
+### Bluetooth from this computer
+
+An AirSense 11 or AirCurve 11, paired from the Devices page, is read live over Bluetooth; a DreamStation 2 gives its night after therapy. No card or bridge needed.
+
+### Mule & Miner
+
+In Bluetooth mode a Mule & Miner streams the machine's night to this computer ([MULE_LOCAL_STREAM.md](MULE_LOCAL_STREAM.md)); with an ezShare card it is the WiFi bridge described under ezShare below.
+
+### Remote (9.0.0)
+
+Not a source: with "Let my paired phones reach this install from anywhere" on in Settings, a phone paired at home reads this hms-cpap from anywhere through CpapDash's relay, encrypted from the phone to hms-cpap (SDD-100). Needs the Remote plan or Pro on the CpapDash account; at most 3 hms-cpaps per account.
+
+The two sources below are the older ones; the WiFi SD adapter sits in any standard SD card slot:
 
 ### ezShare WiFi SD (Recommended)
 

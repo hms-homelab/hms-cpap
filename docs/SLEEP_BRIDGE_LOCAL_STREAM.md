@@ -12,9 +12,22 @@ component, a prebuilt library that hms-cpap links when it is built with
 `BUILD_WITH_SLEEPBRIDGE=ON` (see [Licence](#licence)); that part is not
 described here.
 
-The machine can be a ResMed AirSense or a BMC / React Health Luna. The stream
-is the same for both. The rebuilt folder is in that machine's own card layout,
-and hms-cpap reads it with the matching card format (`resmed` or `bmc`).
+The stream is the same for every machine. The rebuilt folder is in that
+machine's own card layout, and hms-cpap reads it with the matching card format:
+
+| Machine | Card format | On the Sleep Bridge Lite |
+|---|---|---|
+| ResMed AirSense 10, AirSense 11, AirCurve 10, AirCurve 11 | `resmed` | live |
+| BMC / React Health Luna | `bmc` | live |
+| Löwenstein Prisma SMART max | `lowenstein` | live (SDD-086) |
+| Philips DreamStation 2 | `philips` | live, through your own OSCAR (its files are encrypted) |
+| Löwenstein prisma20A and other Prisma models | `lowenstein` | not tested yet |
+| Resvent iBreeze 20A | `resvent` | not tested yet |
+| Sefam S.Box, SleepBox | `sefam` | not tested yet |
+
+"Not tested yet": the code reads that card, but it has not been shown on a
+real machine. The format is recognised from the rebuilt card's own files, so
+there is nothing to pick for any of them.
 
 ## Setting it up
 
