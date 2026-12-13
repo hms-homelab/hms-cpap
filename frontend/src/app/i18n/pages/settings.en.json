@@ -246,7 +246,8 @@
       "remove": "Remove",
       "noPhones": "No phone is paired yet. On this network, open the CpapDash app and choose to pair it with your hms-cpap.",
       "qrLabel": "QR code of this page's address",
-      "qrHint": "Or scan this with the CpapDash app to pair it."
+      "qrHint": "Or scan this with the CpapDash app to pair it.",
+      "notAvailable": "This feature is not available yet"
     },
     "sleepStage": {
       "heading": "Sleep Stage Inference",

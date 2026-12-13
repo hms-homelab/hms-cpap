@@ -246,7 +246,8 @@
       "remove": "Retirer",
       "noPhones": "Aucun téléphone n'est encore associé. Sur ce réseau, ouvrez l'app CpapDash et choisissez de l'associer à votre hms-cpap.",
       "qrLabel": "Code QR de l'adresse de cette page",
-      "qrHint": "Ou scannez-le avec l'app CpapDash pour l'associer."
+      "qrHint": "Ou scannez-le avec l'app CpapDash pour l'associer.",
+      "notAvailable": "Cette fonctionnalité n'est pas encore disponible"
     },
     "sleepStage": {
       "heading": "Inférence des stades du sommeil",

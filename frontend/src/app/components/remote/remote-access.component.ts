@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnInit, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslatePipe } from '@ngx-translate/core';
 import { CpapApiService, RemoteStatus } from '../../services/cpap-api.service';
@@ -19,12 +19,18 @@ import { QrRect, qrRects } from '../../pages/setup/bridge-setup';
   standalone: true,
   imports: [CommonModule, TranslatePipe],
   template: `
-    @if (status) {
+    @if (status && notAvailable) {
+      <!-- platform SDD-080 D10: the relay does not answer, or Remote is dark. -->
+      <div class="remote-status warn" data-testid="remote-not-available">
+        <span>{{ 'settings.remote.notAvailable' | translate }}</span>
+      </div>
+    }
+    @if (status && !notAvailable) {
       @if (saved) {
         <div class="remote-status" data-testid="remote-state"
              [class.ok]="status.state === 'connected'"
              [class.warn]="status.state === 'connecting' || status.state === 'no_token' || status.state === 'off'"
-             [class.err]="status.state === 'token_refused' || status.state === 'other_account' || status.state === 'replaced' || status.state === 'no_plan'">
+             [class.err]="status.state === 'token_refused' || status.state === 'other_account' || status.state === 'replaced' || status.state === 'no_plan' || status.state === 'install_limit'">
           @switch (status.state) {
             @case ('connected') {
               <span>{{ 'settings.remote.state.connected' | translate }}</span>
@@ -42,6 +48,10 @@ import { QrRect, qrRects } from '../../pages/setup/bridge-setup';
             @case ('replaced') { <span>{{ 'settings.remote.state.replaced' | translate }}</span> }
             <!-- 402: the relay's own words (the account has no Remote access). -->
             @case ('no_plan') {
+              <span>{{ 'settings.remote.state.otherAccount' | translate:{ message: status.message || '' } }}</span>
+            }
+            <!-- identity SDD-004 D10: the account has its 3 hms-cpaps; the relay's words. -->
+            @case ('install_limit') {
               <span>{{ 'settings.remote.state.otherAccount' | translate:{ message: status.message || '' } }}</span>
             }
           }
@@ -130,8 +140,15 @@ export class RemoteAccessComponent implements OnInit, OnChanges {
   @Input() refresh = 0;
   /** The latest "remote" frame of the watch socket, as the page got it. */
   @Input() pushed: RemoteStatus | null = null;
+  /** platform SDD-080 D10: whether Remote can be used now, for the page's switch. */
+  @Output() available = new EventEmitter<boolean>();
 
   status: RemoteStatus | null = null;
+
+  /** The relay does not answer (as last asked by the page), or Remote is dark. */
+  get notAvailable(): boolean {
+    return !!this.status && (this.status.relay_available === false || this.status.state === 'not_available');
+  }
   qr: { side: number; rects: QrRect[] } | null = null;
   busy = false;
   error = '';
@@ -146,6 +163,7 @@ export class RemoteAccessComponent implements OnInit, OnChanges {
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['pushed'] && this.pushed) {
       this.status = this.pushed;
+      this.available.emit(!this.notAvailable);
       return;
     }
     if (changes['refresh'] && this.status) this.load();
@@ -153,7 +171,7 @@ export class RemoteAccessComponent implements OnInit, OnChanges {
 
   load(): void {
     this.api.getRemote().subscribe({
-      next: s => { this.status = s; this.error = ''; },
+      next: s => { this.status = s; this.error = ''; this.available.emit(!this.notAvailable); },
       error: e => { this.error = this.words(e); },
     });
   }

@@ -871,8 +871,11 @@ export interface CpapDashStreamStatus {
 /** hms-cpap SDD-100: GET /api/remote. */
 export interface RemoteStatus {
   enabled: boolean;
-  /** off | no_token | connecting | connected | token_refused | other_account | replaced | no_plan */
+  /** off | no_token | connecting | connected | token_refused | other_account | replaced | no_plan
+   *  | not_available | install_limit */
   state: string;
+  /** platform SDD-080 D10: the relay answered when the page last asked. */
+  relay_available?: boolean;
   message?: string;
   name?: string;
   address?: string;

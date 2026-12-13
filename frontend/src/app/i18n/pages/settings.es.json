@@ -246,7 +246,8 @@
       "remove": "Quitar",
       "noPhones": "Aún no hay ningún teléfono vinculado. En esta red, abre la app CpapDash y elige vincularla con tu hms-cpap.",
       "qrLabel": "Código QR de la dirección de esta página",
-      "qrHint": "O escanéalo con la app CpapDash para vincularla."
+      "qrHint": "O escanéalo con la app CpapDash para vincularla.",
+      "notAvailable": "Esta función aún no está disponible"
     },
     "sleepStage": {
       "heading": "Inferencia de fases del sueño",

@@ -1,7 +1,10 @@
 #include "remote/RemoteService.h"
 
+#include <curl/curl.h>
+
 #include <filesystem>
 #include <iostream>
+#include <sstream>
 
 namespace hms_cpap::remote {
 
@@ -62,9 +65,52 @@ Answer RemoteService::refusedThroughTunnel() {
     return err(403, "pair_at_home", "Pair a phone at home, on the same network as this hms-cpap.");
 }
 
+namespace {
+size_t keepBody(char* p, size_t s, size_t n, void* out) {
+    auto* b = static_cast<std::string*>(out);
+    if (b->size() < 4096) b->append(p, s * n);
+    return s * n;
+}
+}  // namespace
+
+bool RemoteService::probeRelay(const std::string& host) {
+    CURL* curl = curl_easy_init();
+    if (!curl) return false;
+    std::string body;
+    const std::string url = "https://" + host + "/v1/status";
+    curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 5L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, keepBody);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
+    const CURLcode rc = curl_easy_perform(curl);
+    long code = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+    curl_easy_cleanup(curl);
+    if (rc != CURLE_OK || code != 200) return false;
+    Json::Value v;
+    Json::CharReaderBuilder b;
+    std::string errs;
+    std::istringstream in(body);
+    return Json::parseFromStream(b, in, &v, &errs) && v.isObject() &&
+           v["service"].isString() && v["service"].asString() == "cpapdash-relay";
+}
+
+Answer RemoteService::getForPage() {
+    // platform SDD-080 D10: the relay asked when the page asks. Connected
+    // already says it answers.
+    const bool connected = relay_->status()["state"].asString() == "connected";
+    relay_available_ = connected || (probe_ && probe_());
+    return get();
+}
+
 Answer RemoteService::get() {
     Answer a;
     a.body = relay_->status();
+    // platform SDD-080 D10: "This feature is not available yet" when the
+    // relay does not answer (as last asked by the page).
+    a.body["relay_available"] = relay_available_.load();
     a.body["install_id"] = install_id_;
     a.body["phones"] = Json::Value(Json::arrayValue);
     for (const auto& p : phones_.list()) a.body["phones"].append(p.toJson());

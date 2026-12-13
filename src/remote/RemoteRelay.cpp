@@ -26,6 +26,12 @@ std::string messageOf(const std::string& body) {
     return {};
 }
 
+std::string errorOf(const std::string& body) {
+    const Json::Value v = parseJson(body);
+    if (v.isObject() && v["error"].isString()) return v["error"].asString();
+    return {};
+}
+
 bool isTunnelId(const std::string& s) {
     if (s.size() != 32) return false;
     for (char c : s)
@@ -277,13 +283,20 @@ void RemoteRelay::run() {
             if (c.http_status == 401) {
                 setState("token_refused", msg);
                 refused_gen = gen;
+            } else if (c.http_status == 409 && errorOf(c.http_body) == "install_limit") {
+                // identity SDD-004 D10: the account has its 3 installs. Asked
+                // again slowly: removing one in the app frees the slot.
+                setState("install_limit", msg);
+                waitOrChange(gen, timing.no_plan_wait);
             } else if (c.http_status == 409) {
                 setState("other_account", msg);
                 refused_gen = gen;
             } else if (c.http_status == 402) {
                 // The account has no Remote access: the relay's words, and a
                 // slow retry (the plan may start, or Remote open, any time).
-                setState("no_plan", msg);
+                // platform SDD-080 D10: while Remote is dark the relay says
+                // not_available, "This feature is not available yet".
+                setState(errorOf(c.http_body) == "not_available" ? "not_available" : "no_plan", msg);
                 waitOrChange(gen, timing.no_plan_wait);
             } else {
                 setState("connecting", msg.empty() ? c.error : msg);

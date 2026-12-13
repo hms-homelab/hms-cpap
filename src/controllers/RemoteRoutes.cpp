@@ -6,6 +6,8 @@
 
 #include <drogon/drogon.h>
 
+#include <thread>
+
 namespace hms_cpap {
 
 namespace {
@@ -29,7 +31,11 @@ void installRemoteRoutes(std::shared_ptr<remote::RemoteService> service) {
 
     app.registerHandler(
         "/api/remote",
-        [service](const drogon::HttpRequestPtr&, Callback&& cb) { reply(cb, service->get()); },
+        [service](const drogon::HttpRequestPtr&, Callback&& cb) {
+            // platform SDD-080 D10: the relay is asked (up to 5 s) off the
+            // event loop.
+            std::thread([service, cb = std::move(cb)] { reply(cb, service->getForPage()); }).detach();
+        },
         {drogon::Get});
 
     app.registerHandler(

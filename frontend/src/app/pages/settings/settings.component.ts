@@ -774,13 +774,17 @@ import { showLocalModelSection } from './local-model';
             <!-- hms-cpap SDD-100: a paired phone reaches this install from
                  anywhere, through CpapDash's relay. Its own switch, off by default. -->
             <label class="toggle-row stream-toggle">
+              <!-- platform SDD-080 D10: not offered while the relay is not
+                   available; one already on can still be turned off. -->
               <input type="checkbox" [(ngModel)]="config.cpapdash.remote" name="cpapdash_remote"
+                     [disabled]="!remoteAvailable && !config.cpapdash.remote"
                      data-testid="remote-switch" />
               {{ 'settings.remote.switch' | translate }}
             </label>
             <small class="hint stream-hint">{{ 'settings.remote.hint' | translate }}</small>
             <app-remote-access [saved]="remoteSaved" [refresh]="remoteRefresh"
-                               [pushed]="remotePushed"></app-remote-access>
+                               [pushed]="remotePushed"
+                               (available)="remoteAvailable = $event"></app-remote-access>
           </div>
         </div>
 
@@ -1734,6 +1738,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
   // the watch socket's "remote" frames in between.
   remoteRefresh = 0;
   remotePushed: RemoteStatus | null = null;
+  /** platform SDD-080 D10: the card's answer; true until it has one. */
+  remoteAvailable = true;
   get remoteSaved(): boolean { return !!this.pristine?.cpapdash?.remote; }
 
   loadStreamStatus(): void {

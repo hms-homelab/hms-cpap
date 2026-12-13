@@ -246,7 +246,8 @@
       "remove": "Eltávolítás",
       "noPhones": "Még nincs párosított telefon. Ezen a hálózaton nyissa meg a CpapDash alkalmazást, és válassza a hms-cpap párosítását.",
       "qrLabel": "Az oldal címének QR-kódja",
-      "qrHint": "Vagy olvassa be a CpapDash alkalmazással a párosításhoz."
+      "qrHint": "Vagy olvassa be a CpapDash alkalmazással a párosításhoz.",
+      "notAvailable": "Ez a funkció még nem érhető el"
     },
     "sleepStage": {
       "heading": "Alvásfázis-következtetés",

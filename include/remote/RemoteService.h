@@ -10,6 +10,7 @@
 
 #include <json/json.h>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -38,8 +39,19 @@ public:
     /// The Settings card follows it on the watch socket. Set before start.
     void setListener(std::function<void(const Json::Value&)> l);
 
-    /// GET /api/remote
+    /// The state, as the watch socket's `remote` frames carry it.
+    /// `relay_available` (platform SDD-080 D10) is the page's last answer.
     Answer get();
+    /// GET /api/remote: asks the relay first (the page opening is the event,
+    /// not a timer), then get().
+    Answer getForPage();
+
+    /// Whether the relay answers (GET https://hms.cpapdash.com/v1/status is a
+    /// 200 naming cpapdash-relay). Tests set their own.
+    using RelayProbe = std::function<bool()>;
+    void setRelayProbe(RelayProbe p) { probe_ = std::move(p); }
+    /// The real probe, 5 s at most.
+    static bool probeRelay(const std::string& host = "hms.cpapdash.com");
     /// POST /api/remote/pair {phone_key, name}. [through_tunnel]: R5 refuses.
     Answer pair(const Json::Value& body, bool through_tunnel);
     /// GET /api/remote/pair/{id}
@@ -58,6 +70,8 @@ private:
     void changed();
 
     std::function<void(const Json::Value&)> listener_;
+    RelayProbe                              probe_ = [] { return probeRelay(); };
+    std::atomic<bool>                       relay_available_{true};
 
     std::string                  data_dir_;
     std::string                  install_id_;

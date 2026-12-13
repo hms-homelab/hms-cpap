@@ -743,6 +743,63 @@ TEST(RemoteRelay, A402SaysTheRelaysWordsAndWaitsLong) {
     r.stop();
 }
 
+// platform SDD-080 D10: while Remote is dark the relay says not_available;
+// asked again slowly, so the day it opens a switched-on install connects.
+TEST(RemoteRelay, NotAvailableYetIsItsOwnStateAndWaitsLong) {
+    remotefake::FakeRelay relay;
+    relay.next_control.ok          = false;
+    relay.next_control.http_status = 402;
+    relay.next_control.http_body   = R"({"error":"not_available","message":"This feature is not available yet"})";
+    RemoteRelay r(relay.factory(), "inst", "test", nullptr);
+    auto t = fastTiming();
+    t.no_plan_wait = 400ms;
+    r.setTiming(t);
+    r.start();
+    r.apply({true, "t"});
+    EXPECT_TRUE(eventually([&] { return stateOf(r) == "not_available"; }));
+    EXPECT_EQ(r.status()["message"].asString(), "This feature is not available yet");
+    std::this_thread::sleep_for(200ms);
+    EXPECT_EQ(relay.count("/v1/install"), 1u) << "not the 1 s backoff";
+    EXPECT_TRUE(eventually([&] { return relay.count("/v1/install") >= 2; }, 2000)) << "asked again later";
+    r.stop();
+}
+
+// identity SDD-004 D10: the fourth install is told so, and asks again slowly
+// (removing one in the app frees the slot), unlike another account's 409.
+TEST(RemoteRelay, TheInstallLimitWaitsLongAndAsksAgain) {
+    remotefake::FakeRelay relay;
+    relay.next_control.ok          = false;
+    relay.next_control.http_status = 409;
+    relay.next_control.http_body =
+        R"({"error":"install_limit","message":"This CpapDash account already has 3 hms-cpaps with Remote on."})";
+    RemoteRelay r(relay.factory(), "inst", "test", nullptr);
+    auto t = fastTiming();
+    t.no_plan_wait = 400ms;
+    r.setTiming(t);
+    r.start();
+    r.apply({true, "t"});
+    EXPECT_TRUE(eventually([&] { return stateOf(r) == "install_limit"; }));
+    EXPECT_TRUE(eventually([&] { return relay.count("/v1/install") >= 2; }, 2000)) << "asked again later";
+    r.stop();
+}
+
+// platform SDD-080 D10: the page's GET asks the relay; the watch frames carry
+// the last answer and never ask themselves.
+TEST(RemoteService, ThePageAsksWhetherTheRelayAnswers) {
+    const fs::path d = tempDir("probe");
+    RemoteService svc(d.string(), nullptr, "install-1", "test", nullptr);
+    int asked = 0;
+    bool up   = false;
+    svc.setRelayProbe([&] { ++asked; return up; });
+    EXPECT_FALSE(svc.getForPage().body["relay_available"].asBool());
+    EXPECT_EQ(asked, 1);
+    EXPECT_FALSE(svc.get().body["relay_available"].asBool()) << "the last answer";
+    EXPECT_EQ(asked, 1) << "get() never asks";
+    up = true;
+    EXPECT_TRUE(svc.getForPage().body["relay_available"].asBool());
+    fs::remove_all(d);
+}
+
 TEST(RemoteRelay, A503TriesAgainWithBackoff) {
     remotefake::FakeRelay relay;
     relay.next_control.ok          = false;

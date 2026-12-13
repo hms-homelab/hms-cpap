@@ -246,7 +246,8 @@
       "remove": "Remover",
       "noPhones": "Ainda não há nenhum telefone emparelhado. Nesta rede, abra a app CpapDash e escolha emparelhá-la com o seu hms-cpap.",
       "qrLabel": "Código QR do endereço desta página",
-      "qrHint": "Ou leia-o com a app CpapDash para emparelhar."
+      "qrHint": "Ou leia-o com a app CpapDash para emparelhar.",
+      "notAvailable": "Este recurso ainda não está disponível"
     },
     "sleepStage": {
       "heading": "Inferência de estágios do sono",
