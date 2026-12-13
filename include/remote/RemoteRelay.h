@@ -40,6 +40,9 @@ public:
         std::chrono::milliseconds backoff_min{1000};
         std::chrono::milliseconds backoff_max{60000};
         std::chrono::milliseconds replaced_wait{60000};
+        /// 402: the account has no Remote access (yet). Asked again this
+        /// often, or at once when the settings change.
+        std::chrono::milliseconds no_plan_wait{3600000};
         double                    ping_every_s = 30.0;
     };
 
@@ -59,7 +62,7 @@ public:
     void setListener(std::function<void()> l) { listener_ = std::move(l); }
 
     /// R10: the card's state. `state` is one of off, no_token, connecting,
-    /// connected, token_refused, other_account, replaced.
+    /// connected, token_refused, other_account, replaced, no_plan.
     Json::Value status() const;
     /// R10: Remove. Closes that phone's open channels at once.
     void closePhone(const std::string& id);

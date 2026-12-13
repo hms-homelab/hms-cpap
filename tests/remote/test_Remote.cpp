@@ -724,6 +724,25 @@ TEST(RemoteRelay, A409SaysTheOtherAccountAndStops) {
     r.stop();
 }
 
+TEST(RemoteRelay, A402SaysTheRelaysWordsAndWaitsLong) {
+    remotefake::FakeRelay relay;
+    relay.next_control.ok          = false;
+    relay.next_control.http_status = 402;
+    relay.next_control.http_body   = R"({"error":"no_plan","message":"Remote access needs the Remote plan or Pro."})";
+    RemoteRelay r(relay.factory(), "inst", "test", nullptr);
+    auto t = fastTiming();
+    t.no_plan_wait = 400ms;
+    r.setTiming(t);
+    r.start();
+    r.apply({true, "t"});
+    EXPECT_TRUE(eventually([&] { return stateOf(r) == "no_plan"; }));
+    EXPECT_EQ(r.status()["message"].asString(), "Remote access needs the Remote plan or Pro.");
+    std::this_thread::sleep_for(200ms);
+    EXPECT_EQ(relay.count("/v1/install"), 1u) << "not the 1 s backoff";
+    EXPECT_TRUE(eventually([&] { return relay.count("/v1/install") >= 2; }, 2000)) << "asked again later";
+    r.stop();
+}
+
 TEST(RemoteRelay, A503TriesAgainWithBackoff) {
     remotefake::FakeRelay relay;
     relay.next_control.ok          = false;

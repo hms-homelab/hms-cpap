@@ -280,6 +280,11 @@ void RemoteRelay::run() {
             } else if (c.http_status == 409) {
                 setState("other_account", msg);
                 refused_gen = gen;
+            } else if (c.http_status == 402) {
+                // The account has no Remote access: the relay's words, and a
+                // slow retry (the plan may start, or Remote open, any time).
+                setState("no_plan", msg);
+                waitOrChange(gen, timing.no_plan_wait);
             } else {
                 setState("connecting", msg.empty() ? c.error : msg);
                 std::uniform_int_distribution<int> jitter(0, static_cast<int>(backoff.count() / 4) + 1);

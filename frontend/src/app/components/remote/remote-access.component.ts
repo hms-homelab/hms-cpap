@@ -24,7 +24,7 @@ import { QrRect, qrRects } from '../../pages/setup/bridge-setup';
         <div class="remote-status" data-testid="remote-state"
              [class.ok]="status.state === 'connected'"
              [class.warn]="status.state === 'connecting' || status.state === 'no_token' || status.state === 'off'"
-             [class.err]="status.state === 'token_refused' || status.state === 'other_account' || status.state === 'replaced'">
+             [class.err]="status.state === 'token_refused' || status.state === 'other_account' || status.state === 'replaced' || status.state === 'no_plan'">
           @switch (status.state) {
             @case ('connected') {
               <span>{{ 'settings.remote.state.connected' | translate }}</span>
@@ -40,6 +40,10 @@ import { QrRect, qrRects } from '../../pages/setup/bridge-setup';
               <span>{{ 'settings.remote.state.otherAccount' | translate:{ message: status.message || '' } }}</span>
             }
             @case ('replaced') { <span>{{ 'settings.remote.state.replaced' | translate }}</span> }
+            <!-- 402: the relay's own words (the account has no Remote access). -->
+            @case ('no_plan') {
+              <span>{{ 'settings.remote.state.otherAccount' | translate:{ message: status.message || '' } }}</span>
+            }
           }
         </div>
       }

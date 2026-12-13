@@ -871,7 +871,7 @@ export interface CpapDashStreamStatus {
 /** hms-cpap SDD-100: GET /api/remote. */
 export interface RemoteStatus {
   enabled: boolean;
-  /** off | no_token | connecting | connected | token_refused | other_account | replaced */
+  /** off | no_token | connecting | connected | token_refused | other_account | replaced | no_plan */
   state: string;
   message?: string;
   name?: string;
