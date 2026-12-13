@@ -4,6 +4,7 @@
 #include "services/As11StrWriter.h"
 #include "services/CardFileFeed.h"
 #include "utils/KeepAwake.h"
+#include "utils/MachineClocks.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -818,7 +819,12 @@ void AirSense11BleClient::afterPull(const std::string& serial, const std::string
     // The machine's own offset, from its noon: the night's files are named on
     // its clock, as its card's are.
     int off = 0;
-    if (machineOffsetFromSummaries(root, &off)) writer_->setClock(serial, fixedOffsetClock(off));
+    if (machineOffsetFromSummaries(root, &off)) {
+        writer_->setClock(serial, fixedOffsetClock(off));
+        // SDD-101 D2: the card's nights of this machine are stored on it too.
+        const std::string device = machine_clocks::primaryDevice();
+        if (!device.empty()) machine_clocks::setReported(device, static_cast<long long>(off) * 60);
+    }
     const auto str = writeStrFromSummaries(root, strLayoutDir(data_dir_));
     if (str.written && str.created)
         std::cout << kTag << "STR.edf created: " << str.total << " day(s)" << std::endl;

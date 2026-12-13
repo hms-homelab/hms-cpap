@@ -130,6 +130,21 @@ inline long long machineOffset(const MachineClock& c, const MachineZone& setting
 /// Issue #95: the full offset a learning says, machine_now - UTC.
 inline long long learnedOffset(const MachineClock& c) { return c.drift_s + c.zone_s; }
 
+namespace machine_clock {
+/// Issue #95: a learned clock is believed (offered as "Use this", and since
+/// SDD-101 read with when there is no setting) only when the machine's own
+/// card stamps said it on this many separate nights.
+constexpr int kNightsTrusted = 2;
+}  // namespace machine_clock
+
+/// SDD-101 D2: the offset the machine's own card stamps have shown on
+/// kNightsTrusted separate nights; nullopt for anything less sure.
+inline std::optional<long long> trustedLearnedOffset(const MachineClock& c) {
+    if (!c.zone_known || c.from != machine_clock::kFromCardStamps || c.nights < machine_clock::kNightsTrusted)
+        return std::nullopt;
+    return learnedOffset(c);
+}
+
 /// Issue #95: [learned] as learned from [from] in night folder [night], with
 /// the count of separate nights the same full offset was learned on carried
 /// over from [prev]. A different offset, or a different source, starts at one.
