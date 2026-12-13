@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (for example a machine on UTC+10 and a ring on Sydney time), set the Ring
   clock to the ring's time zone on the Devices page. Otherwise its
   recordings sit an hour off the CPAP during daylight saving.
+- **The CpapDash index is centred in its ring.** Since 8.4.0 the Dashboard's
+  7-night score and last night's sat a few pixels low in their circles.
 
 ## [9.0.2] - 2026-12-13
 
