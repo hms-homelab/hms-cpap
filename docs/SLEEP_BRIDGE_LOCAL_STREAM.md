@@ -22,7 +22,7 @@ machine's own card layout, and hms-cpap reads it with the matching card format:
 | Löwenstein Prisma SMART max | `lowenstein` | live (SDD-086) |
 | Philips DreamStation 2 | `philips` | live, through your own OSCAR (its files are encrypted) |
 | Löwenstein prisma20A and other Prisma models | `lowenstein` | not tested yet |
-| Resvent iBreeze 20A | `resvent` | not tested yet |
+| Resvent iBreeze 20A | `resvent` | after the night (the machine writes the card once the session is over) |
 | Sefam S.Box, SleepBox | `sefam` | not tested yet |
 
 "Not tested yet": the code reads that card, but it has not been shown on a
