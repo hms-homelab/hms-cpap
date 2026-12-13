@@ -5,6 +5,20 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [9.0.1] - 2026-12-13
+
+### Fixed
+- **Apple Health: a German phone's sleep stages are read.** Health Auto
+  Export names each stage in the phone's language, and only the English
+  names were known, so on a German iPhone "Kern", "Tief" and "Wach" were
+  skipped and the night showed REM alone. They now map to core, deep and
+  awake. Send the nights again from Health Auto Export to fill them in.
+
+### Changed
+- **Docs: the Resvent iBreeze on the Sleep Bridge Lite arrives after the
+  night.** The machine writes nothing to the card during therapy and writes
+  the session once it ends. Shown on a real iBreeze 20A.
+
 ## [9.0.0] - 2026-12-13
 
 ### Added
