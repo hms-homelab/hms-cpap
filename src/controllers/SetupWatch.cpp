@@ -94,6 +94,20 @@ void SetupWatch::localModelEvent(const Json::Value& status) {
     sendAll(localModelFrame(status));
 }
 
+void SetupWatch::remoteEvent(const Json::Value& status) {
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (g_watchers.empty()) return;
+    }
+    Json::Value v(Json::objectValue);
+    v["t"]      = "remote";
+    v["event"]  = "state";
+    v["status"] = status;
+    Json::StreamWriterBuilder w;
+    w["indentation"] = "";
+    sendAll(Json::writeString(w, v));
+}
+
 void SetupWatch::handleNewConnection(const drogon::HttpRequestPtr&, const drogon::WebSocketConnectionPtr& conn) {
     // Keeps the connection open through proxies; never news.
     conn->setPingMessage("", std::chrono::seconds(30));

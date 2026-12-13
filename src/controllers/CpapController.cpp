@@ -86,6 +86,7 @@ void CpapController::setBurstService(BurstCollectorService* svc) { burst_service
 // platform-specific.
 std::shared_ptr<CpapDashSyncService> CpapController::sync_;
 std::shared_ptr<CpapDashStreamer> CpapController::stream_;
+std::function<void(bool, const std::string&)> CpapController::remote_apply_;
 std::shared_ptr<GarminService> CpapController::garmin_;
 std::shared_ptr<hms_cpap::MyAirService> CpapController::myair_;
 
@@ -651,6 +652,7 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
         if (cd.isMember("auto_sync")) config_->cpapdash.auto_sync = cd["auto_sync"].asBool();
         if (cd.isMember("stream"))    config_->cpapdash.stream = cd["stream"].asBool();
         if (cd.isMember("support_logs")) config_->cpapdash.support_logs = cd["support_logs"].asBool();
+        if (cd.isMember("remote"))    config_->cpapdash.remote = cd["remote"].asBool();
     }
 
     // SDD-078 D1/D4: the Garmin account, masked as the token is. A changed
@@ -724,6 +726,8 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
     // the switch changing clears its index (D5).
     if (stream_) stream_->apply({config_->cpapdash.stream, config_->cpapdash.token,
                                  config_->cpapdash.support_logs});
+    // hms-cpap SDD-100 R1: the remote switch and the token reach the relay socket.
+    if (remote_apply_) remote_apply_(config_->cpapdash.remote, config_->cpapdash.token);
     // SDD-078 D2: saved Garmin settings are an event: sign in, then fetch.
     if (garmin_ && garmin_changed) garmin_->onSettingsSaved();
     // SDD-084: a Settings save is the health model's event too: the source,
@@ -962,6 +966,7 @@ void CpapController::setupApply(const drogon::HttpRequestPtr& req,
         if (c.isMember("auto_sync")) config_->cpapdash.auto_sync = c["auto_sync"].asBool();
         if (c.isMember("stream"))    config_->cpapdash.stream    = c["stream"].asBool();
         if (c.isMember("support_logs")) config_->cpapdash.support_logs = c["support_logs"].asBool();
+        if (c.isMember("remote"))    config_->cpapdash.remote    = c["remote"].asBool();
     }
 
     config_->setup_complete = true;

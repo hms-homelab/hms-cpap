@@ -394,6 +394,12 @@ public:
     /// switch and the token to it.
     static void setStreamService(std::shared_ptr<CpapDashStreamer> stream);
 
+    /// hms-cpap SDD-100 R1: told the remote switch and the token after every
+    /// save, so the relay socket follows Settings with no restart.
+    static void setRemoteApply(std::function<void(bool enabled, const std::string& token)> apply) {
+        remote_apply_ = std::move(apply);
+    }
+
     /// SDD-078: told when the dashboard or the night list is opened and when
     /// the Garmin settings are saved (D2's events).
     static void setGarminService(std::shared_ptr<GarminService> garmin) { garmin_ = std::move(garmin); }
@@ -450,6 +456,7 @@ private:
     // which no macOS or Linux build could have caught.
     static std::shared_ptr<CpapDashSyncService>   sync_;
     static std::shared_ptr<CpapDashStreamer>      stream_;
+    static std::function<void(bool, const std::string&)> remote_apply_;
     static std::shared_ptr<GarminService>         garmin_;
     static std::shared_ptr<hms_cpap::MyAirService> myair_;
     static std::shared_ptr<UpdateService>         update_;

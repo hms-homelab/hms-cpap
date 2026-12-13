@@ -162,6 +162,8 @@ export interface AppConfig {
     stream: boolean;
     /** "Let CpapDash support read this install's logs". Off by default. */
     support_logs?: boolean;
+    /** hms-cpap SDD-100: "Let my paired phones reach this install from anywhere". */
+    remote?: boolean;
   };
   /**
    * SDD-078: Garmin SpO2 as an oximetry source. The password is masked like

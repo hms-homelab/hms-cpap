@@ -120,6 +120,20 @@ export class CpapApiService {
     return this.http.get<CpapDashStreamStatus>('/api/cpapdash/stream');
   }
 
+  /// hms-cpap SDD-100 R10: remote access, its phones and waiting pairings.
+  getRemote(): Observable<RemoteStatus> {
+    return this.http.get<RemoteStatus>('/api/remote');
+  }
+
+  answerRemotePairing(id: string, confirm: boolean): Observable<{ state: string }> {
+    return this.http.post<{ state: string }>(
+      `/api/remote/pair/${encodeURIComponent(id)}/${confirm ? 'confirm' : 'decline'}`, {});
+  }
+
+  removeRemotePhone(id: string): Observable<{ removed: string }> {
+    return this.http.delete<{ removed: string }>(`/api/remote/phones/${encodeURIComponent(id)}`);
+  }
+
   myairConnect(username: string, password: string, region: string): Observable<any> {
     return this.http.post('/api/myair/connect', { username, password, region });
   }
@@ -852,6 +866,23 @@ export interface CpapDashStreamStatus {
   files_acked?: number;
   bytes_acked?: number;
   queued?: number;
+}
+
+/** hms-cpap SDD-100: GET /api/remote. */
+export interface RemoteStatus {
+  enabled: boolean;
+  /** off | no_token | connecting | connected | token_refused | other_account | replaced | no_plan
+   *  | not_available | install_limit */
+  state: string;
+  /** platform SDD-080 D10: the relay answered when the page last asked. */
+  relay_available?: boolean;
+  message?: string;
+  name?: string;
+  address?: string;
+  channels?: number;
+  install_id?: string;
+  phones: { id: string; name: string; paired_at: string; last_used: string | null }[];
+  pairing: { id: string; name: string; code: string }[];
 }
 
 /** SDD-041: GET /api/update and POST /api/update/check. */

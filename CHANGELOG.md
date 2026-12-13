@@ -5,7 +5,35 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [8.4.4] - 2026-12-12
+## [9.0.0] - 2026-12-13
+
+### Added
+- **Remote: read this hms-cpap from anywhere with the CpapDash app.** A new
+  switch in Settings, "Let my paired phones reach this install from anywhere",
+  off by default. Turned on, hms-cpap connects out to CpapDash's relay with the
+  hms-cpap token it already uses and gets its own address
+  (`<name>.hms.cpapdash.com`), shown on the card. Nothing at home listens for
+  the outside: hms-cpap opens the only connection. (SDD-100)
+- **Pairing a phone happens at home.** The CpapDash app on the same network
+  asks to pair; the card shows the phone's name and a 6-digit code with Confirm
+  and Decline. A request lasts 5 minutes. Paired phones are listed with Remove,
+  which disconnects that phone at once. Pairing is refused when it comes
+  through the relay.
+- **Encrypted from the phone to hms-cpap.** The app and hms-cpap encrypt
+  everything between them (Noise IK); the relay passes along what it cannot
+  read, and nothing is kept in the cloud. Turning the switch off disconnects
+  every phone. Collection and this dashboard carry on either way.
+- **The card says how the connection is:** connected with the address,
+  connecting, no token, the token refused, linked to another CpapDash account,
+  replaced by another copy of this install, or the relay's own words when the
+  account has no Remote plan.
+- **"This feature is not available yet"** when the relay does not answer, or
+  while Remote is not open for the account yet; the switch is not offered then.
+  An install already switched on asks again every hour and connects by itself
+  once Remote opens.
+- **Up to 3 hms-cpaps per CpapDash account.** A fourth is told so on the card,
+  in the relay's words, and connects by itself once one is removed in the
+  CpapDash app.
 
 ### Fixed
 - **The Garmin card no longer changes the CPAP's clock.** The Devices page

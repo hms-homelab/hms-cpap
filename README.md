@@ -51,7 +51,8 @@ and shows you the data. It is a fully local-first experience.
 | Philips DreamStation 2 | ✅ after the night, through OSCAR | ✅ live, through OSCAR | ✅ after the night | ✅ after the night | ❌ | ❌ |
 | BMC / React Health Luna | ✅ after the night | ✅ live | ❌ | ❌ | ✅ after the night | Not tested yet |
 | Löwenstein prisma20A (Prisma Line) | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
-| Löwenstein Prisma Line (20C, 25S, 25ST), Prisma Smart | ✅ after the night | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Löwenstein Prisma SMART max | ✅ after the night | ✅ live | ❌ | ❌ | ❌ | ❌ |
+| Löwenstein Prisma Line (20C, 25S, 25ST), other Prisma Smart models | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
 | Resvent iBreeze 20A | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
 | Sefam S.Box, SleepBox | ✅ after the night | Not tested yet | ❌ | ❌ | Not tested yet | Not tested yet |
 
@@ -63,8 +64,9 @@ yet shown on a real machine. What each machine gives you, and why:
 ## Features
 
 - **Dashboard** laid out like the CpapDash app: the CpapDash Index as a ring (the 7-night average, last night beside it), AHI, usage and mask leak as gauges, the night's OAI, CAI, HI and RERA with their share of all events, a dot per event you can point at or tap to see its type, time and length, time in apnea, 30-day trends with tooltips, and the AI summary
-- **Session detail** with AHI, duration and events gauges (the events split by type, with the night's time in apnea), 13 zoomable signal charts, event markers, and live view while you sleep (ResMed, Luna, and a DreamStation card whose files are not encrypted); a minute the machine did not measure is left empty, never drawn as 0
+- **Session detail** with AHI, duration and events gauges (the events split by type, with the night's time in apnea), 13 zoomable signal charts, event markers, and live view while you sleep (ResMed, Luna, a Prisma SMART max through a Sleep Bridge Lite, and a DreamStation card whose files are not encrypted); a minute the machine did not measure is left empty, never drawn as 0
 - **Luna flow and pressure charts**, per minute, growing live while the night is written through a Sleep Bridge Lite
+- **Remote**: with one switch in Settings, a phone paired at home reads this hms-cpap from anywhere with the CpapDash app, through CpapDash's relay, encrypted from the phone to hms-cpap; nothing is kept in the cloud (needs the Remote plan or Pro on the CpapDash account; up to 3 hms-cpaps per account)
 - **DreamStation live flow** from a card whose files are not encrypted: flow, breathing rate and I:E while the session is open, the pressure chart saying "Pressure arrives when the session ends", and the delivered pressure after mask-off
 - **Events explorer**: every respiratory event across all nights, filterable by date, type, and duration
 - **PDF reports** for a date range, made for handing to your doctor
