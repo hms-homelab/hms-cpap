@@ -53,7 +53,7 @@ and shows you the data. It is a fully local-first experience.
 | Löwenstein prisma20A (Prisma Line) | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
 | Löwenstein Prisma SMART max | ✅ after the night | ✅ live | ❌ | ❌ | ❌ | ❌ |
 | Löwenstein Prisma Line (20C, 25S, 25ST), other Prisma Smart models | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
-| Resvent iBreeze 20A | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
+| Resvent iBreeze 20A | ✅ after the night | ✅ after the night | ❌ | ❌ | ❌ | ❌ |
 | Sefam S.Box, SleepBox | ✅ after the night | Not tested yet | ❌ | ❌ | Not tested yet | Not tested yet |
 
 ✅ live: charts update during therapy. ✅ after the night: the night arrives
