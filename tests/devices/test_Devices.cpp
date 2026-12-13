@@ -89,6 +89,14 @@ const Json::Value* find(const Json::Value& out, const std::string& kind) {
 
 // ── the aggregate ──
 
+// SDD-101 D1: Garmin's card carries no clock; the ring its own; the rest the CPAP's.
+TEST(Devices, OnlyCardsWithWallTimesCarryAClock) {
+    EXPECT_FALSE(clockDeviceFor("garmin", "cpap"));
+    EXPECT_EQ(clockDeviceFor("o2ring", "cpap"), std::optional<std::string>("o2ring"));
+    for (const char* k : {"as11_ble", "ds2_ble", "prisma_ble", "mule", "sleepbridge", "ezshare", "flashair"})
+        EXPECT_EQ(clockDeviceFor(k, "cpap"), std::optional<std::string>("cpap")) << k;
+}
+
 TEST(Devices, NothingConfiguredListsNothing) {
     DevicesStore store("");
     const auto out = buildDevices(none(), store);

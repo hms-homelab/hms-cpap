@@ -5,6 +5,32 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [8.4.4] - 2026-12-12
+
+### Fixed
+- **The Garmin card no longer changes the CPAP's clock.** The Devices page
+  showed a "Machine clock" on the Garmin card that was really the CPAP's
+  setting, so choosing a time zone there moved every CPAP night read after it.
+  Garmin's times already carry their time zone, so its card has no clock now.
+  (#79)
+- **A night that came in over Bluetooth and again from the card lands at the
+  same time.** Bluetooth named the night on the machine's own clock, while the
+  card's copy was stored on this computer's clock when no Machine clock was
+  set, so a machine not on this computer's daylight saving moved by an hour
+  when its card was imported. Both are now read on one clock: the Machine
+  clock setting; else the offset the machine itself reports (the AirSense 11's
+  Summary, or the card's own file times seen on two nights); else this
+  computer's. (#79)
+- **Garmin, Apple Health and the watch's night use the Machine clock
+  setting**, as the CPAP's nights do, so the watch lines up with therapy.
+  (#79)
+
+### Nights already stored
+- Nights read before this version keep the times they were stored with.
+  To correct them, set the machine's clock on its card on the Devices page,
+  then use "Re-read my nights" there: it backs up the machine's rows and reads
+  every archived night again on that clock.
+
 ## [8.4.3] - 2026-12-12
 
 ### Fixed

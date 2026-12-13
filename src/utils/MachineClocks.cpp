@@ -15,6 +15,7 @@ namespace {
 
 std::mutex g_mu;
 std::map<std::string, MachineZone> g_zones;
+std::map<std::string, long long> g_reported;   // SDD-101 D2
 std::string g_primary;
 
 }  // namespace
@@ -31,9 +32,24 @@ void set(const std::string& device_id, const MachineZone& zone) {
     else g_zones[device_id] = zone;
 }
 
+void setReported(const std::string& device_id, std::optional<long long> offset_s) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    if (offset_s) g_reported[device_id] = *offset_s;
+    else g_reported.erase(device_id);
+}
+
+MachineZone clockOf(const std::string& device_id) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    if (const auto it = g_zones.find(device_id); it != g_zones.end()) return it->second;
+    if (const auto it = g_reported.find(device_id); it != g_reported.end())
+        return MachineZone::fixed(static_cast<int>(it->second));
+    return MachineZone::host();
+}
+
 void clear() {
     std::lock_guard<std::mutex> lk(g_mu);
     g_zones.clear();
+    g_reported.clear();
 }
 
 void loadAll(IDatabase& db) {
@@ -61,7 +77,7 @@ bool save(IDatabase& db, const std::string& device_id, const std::string& settin
 }
 
 long long nowWall(const std::string& device_id, long long host_now) {
-    return zoneFor(device_id).toWall(host_now);
+    return clockOf(device_id).toWall(host_now);   // SDD-101 D2
 }
 
 std::chrono::system_clock::time_point nowWall(const std::string& device_id,
@@ -71,7 +87,7 @@ std::chrono::system_clock::time_point nowWall(const std::string& device_id,
 
 long long instantOf(const std::string& device_id, long long wall_label) {
     MachineZone::Resolution how = MachineZone::Resolution::Exact;
-    const auto zone = zoneFor(device_id);
+    const auto zone = clockOf(device_id);   // SDD-101 D2
     const long long u = zone.toInstant(wall_label, &how);
     if (how != MachineZone::Resolution::Exact && !zone.isHost())
         std::cout << "Clock: " << device_id << " " << wall::text(wall_label)
@@ -83,7 +99,7 @@ long long instantOf(const std::string& device_id, long long wall_label) {
 }
 
 long long offsetAtWall(const std::string& device_id, long long wall_label) {
-    const auto zone = zoneFor(device_id);
+    const auto zone = clockOf(device_id);   // SDD-101 D2
     return zone.offsetAt(zone.toInstant(wall_label));
 }
 
@@ -106,7 +122,7 @@ bool displayHost() { return g_display_host; }
 
 long long displayShift(const std::string& device_id, long long wall_label) {
     if (!displayHost()) return 0;
-    const auto zone = zoneFor(device_id);
+    const auto zone = clockOf(device_id);   // SDD-101 D2
     if (zone.isHost()) return 0;
     const long long u = zone.toInstant(wall_label);
     return MachineZone::host().offsetAt(u) - zone.offsetAt(u);

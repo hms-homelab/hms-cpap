@@ -1,4 +1,5 @@
 #include "devices/Devices.h"
+#include "utils/OximetryDevice.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -95,6 +96,12 @@ bool knownKind(const std::string& kind) {
 }
 
 bool forgettableKind(const std::string& kind) { return kind == "mule" || kind == "sleepbridge"; }
+
+std::optional<std::string> clockDeviceFor(const std::string& kind, const std::string& cpap_device_id) {
+    if (kind == "garmin") return std::nullopt;
+    if (kind == "o2ring") return std::string(kOximetryDeviceId);
+    return cpap_device_id;
+}
 
 Json::Value buildDevices(const DeviceInputs& in, DevicesStore& store) {
     std::vector<Json::Value> list;

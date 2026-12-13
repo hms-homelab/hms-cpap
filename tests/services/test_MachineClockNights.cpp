@@ -10,6 +10,7 @@
 #include "database/SQLiteDatabase.h"
 #include "services/As11NightImport.h"
 #include "services/As11NightWriter.h"
+#include "utils/MachineClock.h"
 #include "utils/MachineClocks.h"
 #include "utils/MachineZone.h"
 #include "utils/SessionEnd.h"
@@ -205,4 +206,87 @@ TEST_F(ClockNightTest, TheIssuesExampleIsStoredPublishedAndClosedOnTheMachinesCl
     EXPECT_EQ(wall::seconds(machine_now), L(2026, 1, 16, 0));
     EXPECT_TRUE(localNightHasSettled(start, machine_now, std::chrono::hours(2)));
     EXPECT_FALSE(localNightHasSettled(start, machine_now, std::chrono::hours(2) + seconds(1)));
+}
+
+// ── SDD-101 D2: one clock for a CPAP night, whichever way it came in ──
+
+TEST(MachineClockOf, TheSettingWinsOverWhatTheMachineReportsWhichWinsOverTheHost) {
+    machine_clocks::clear();
+    EXPECT_TRUE(machine_clocks::clockOf("dev101").isHost());
+    machine_clocks::setReported("dev101", 36000);
+    EXPECT_EQ(machine_clocks::clockOf("dev101").offsetAt(0), 36000);
+    machine_clocks::set("dev101", *MachineZone::parse("-05:00"));
+    EXPECT_EQ(machine_clocks::clockOf("dev101").offsetAt(0), -18000);
+    machine_clocks::set("dev101", MachineZone::host());   // the setting cleared
+    EXPECT_EQ(machine_clocks::clockOf("dev101").offsetAt(0), 36000);
+    machine_clocks::setReported("dev101", std::nullopt);
+    EXPECT_TRUE(machine_clocks::clockOf("dev101").isHost());
+    machine_clocks::clear();
+}
+
+TEST(MachineClockOf, OnlyALearningTheMachinesOwnStampsShowedOnTwoNightsIsBelieved) {
+    MachineClock c;
+    c.zone_known = true;
+    c.zone_s = 36000;
+    c.drift_s = 30;
+    c.from = machine_clock::kFromCardStamps;
+    c.nights = 1;
+    EXPECT_FALSE(trustedLearnedOffset(c));
+    c.nights = 2;
+    ASSERT_TRUE(trustedLearnedOffset(c));
+    EXPECT_EQ(*trustedLearnedOffset(c), 36030);
+    c.from = machine_clock::kFromBrpGrowth;
+    EXPECT_FALSE(trustedLearnedOffset(c));
+    c.from = machine_clock::kFromCardStamps;
+    c.zone_known = false;
+    EXPECT_FALSE(trustedLearnedOffset(c));
+}
+
+// Issue #79, 2026-12-13, with no setting: an AirCurve on UTC+10 (its Summary
+// says +600 min), hms-cpap on Australia/Sydney in daylight saving (+660). The
+// Bluetooth night is named on the machine's clock; the card's copy of it must
+// be stored on the same clock, not the host's, so both are the same instant.
+TEST_F(ClockNightTest, WithNoSettingTheCardsNightIsStoredOnTheClockTheMachineReports) {
+#ifdef _WIN32
+    HostZone tz("AEDT-11");
+#else
+    HostZone tz("Australia/Sydney");
+#endif
+    machine_clocks::setReported(kDevice, 600 * 60);   // what afterPull reports
+    const long long start_utc = L(2026, 12, 12, 12, 9, 56);
+    stream(start_utc, 60);
+    const auto names = brpNames();
+    ASSERT_EQ(names.size(), 1u);
+    EXPECT_EQ(names[0], "20261212/20261212_220956_BRP.edf");
+
+    As11NightImport imp(dir_.string(), db_, kDevice, "AirSense 11");
+    const auto r = imp.run({});
+    ASSERT_EQ(r.imported, 1);
+    const auto rows = db_->executeQuery("SELECT session_start, machine_offset_s FROM cpap_sessions", {});
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0]["session_start"].asString().substr(0, 19), "2026-12-12 22:09:56");
+    EXPECT_EQ(std::atoll(rows[0]["machine_offset_s"].asString().c_str()), 36000);
+    EXPECT_EQ(machine_clocks::instantOf(kDevice, wall::seconds(*r.saved[0].session_start)), start_utc);
+}
+
+// The same night with the setting on fixed UTC+10 (the reporter's machine) and
+// a Summary saying the same: 22:09:56, offset 36000, the real instant.
+TEST_F(ClockNightTest, TheReportersCaseWithTheSettingLandsAtTheSameInstant) {
+#ifdef _WIN32
+    HostZone tz("AEDT-11");
+#else
+    HostZone tz("Australia/Sydney");
+#endif
+    setClock("+10:00");
+    machine_clocks::setReported(kDevice, 600 * 60);
+    const long long start_utc = L(2026, 12, 12, 12, 9, 56);
+    stream(start_utc, 60);
+    As11NightImport imp(dir_.string(), db_, kDevice, "AirSense 11");
+    const auto r = imp.run({});
+    ASSERT_EQ(r.imported, 1);
+    const auto rows = db_->executeQuery("SELECT session_start, machine_offset_s FROM cpap_sessions", {});
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0]["session_start"].asString().substr(0, 19), "2026-12-12 22:09:56");
+    EXPECT_EQ(std::atoll(rows[0]["machine_offset_s"].asString().c_str()), 36000);
+    EXPECT_EQ(machine_clocks::instantOf(kDevice, wall::seconds(*r.saved[0].session_start)), start_utc);
 }

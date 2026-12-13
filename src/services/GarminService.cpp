@@ -7,6 +7,7 @@
 #include "services/RemovedNights.h"
 #include "utils/AppConfig.h"
 #include "utils/MachineClock.h"
+#include "utils/MachineClocks.h"
 #include "utils/OximetryDevice.h"
 #include "utils/TimeCompat.h"
 
@@ -84,7 +85,9 @@ long long GarminService::nowUtc() const {
 
 long long GarminService::wallOffset(long long utc) const {
     if (!deps_.db) return hostZoneOffset(utc);
-    return machineOffset(loadMachineClock(*deps_.db, deps_.cpap_device_id), utc);
+    // SDD-101 D3: on the CPAP's clock as the owner set it, as its nights are.
+    return machineOffset(loadMachineClock(*deps_.db, deps_.cpap_device_id),
+                         machine_clocks::zoneFor(deps_.cpap_device_id), utc);
 }
 
 bool GarminService::enabled() const {

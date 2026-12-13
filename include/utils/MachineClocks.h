@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace hms_cpap {
@@ -25,7 +26,18 @@ MachineZone zoneFor(const std::string& device_id);
 /// Set (or, with the host zone, clear) one device's zone in memory.
 void set(const std::string& device_id, const MachineZone& zone);
 
-/// Forget every setting (tests).
+/// SDD-101 D2: what the machine itself says its clock is, machine wall - UTC
+/// in seconds: the AirSense 11 Summary's offset, or the offset its card's
+/// stamps were learned on (trustedLearnedOffset). Read only when the owner
+/// has no setting. nullopt forgets it.
+void setReported(const std::string& device_id, std::optional<long long> offset_s);
+
+/// SDD-101 D2: the ONE clock a device's wall times are read on, whichever way
+/// they came in (card, Bluetooth, Mule): the owner's setting; else the offset
+/// the machine reports (setReported); else this host's.
+MachineZone clockOf(const std::string& device_id);
+
+/// Forget every setting and every reported offset (tests).
 void clear();
 
 /// Every stored setting into memory; a setting that no longer parses (a zone

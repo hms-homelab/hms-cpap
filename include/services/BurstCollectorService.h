@@ -31,6 +31,7 @@
 #include "services/SessionDiscoveryService.h"
 #include "services/ListingPlan.h"
 #include "utils/MachineClock.h"
+#include "utils/MachineClocks.h"
 #include "utils/CardMask.h"
 #include "utils/FolderListingStore.h"
 #include "utils/RunLock.h"
@@ -1337,6 +1338,12 @@ private:
     SettingsState settings_state_;
     MachineClock machine_clock_;
     bool machine_clock_loaded_ = false;
+    /// SDD-101 D2: a learned clock the machine's own stamps showed on enough
+    /// nights is what machine_clocks reads this machine on when the owner has
+    /// no setting. A weaker learning leaves what is there (the Summary's).
+    void reportLearnedClock() const {
+        if (const auto off = trustedLearnedOffset(machine_clock_)) machine_clocks::setReported(device_id_, off);
+    }
     /// One way to survive an ez Share, D7: failed downloads in a row, and the
     /// files parked for an hour after three, keyed "folder/name".
     std::map<std::string, int> file_failures_;

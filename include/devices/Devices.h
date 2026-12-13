@@ -27,6 +27,7 @@
 
 #include <ctime>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace hms_cpap::devices {
@@ -105,6 +106,11 @@ struct DeviceInputs {
 /// The answer above. `store` supplies the names and the forgotten marks, and
 /// has a mark cleared when a forgotten device is heard from again.
 Json::Value buildDevices(const DeviceInputs& in, DevicesStore& store);
+
+/// SDD-101 D1: the device id whose clock a card of [kind] shows and sets: the
+/// ring's own for the O2 ring, the CPAP's ([cpap_device_id]) for a CPAP-side
+/// card, and none for Garmin, whose times are instants and need no clock.
+std::optional<std::string> clockDeviceFor(const std::string& kind, const std::string& cpap_device_id);
 
 /// The kinds a device can be renamed under, and the two that can be forgotten.
 bool knownKind(const std::string& kind);

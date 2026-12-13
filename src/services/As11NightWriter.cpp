@@ -320,8 +320,10 @@ WallClockFn As11NightWriter::clockFor(const std::string& serial) const {
     // SDD-074 D6/D7: the owner's clock setting for the machine names its night
     // from the first byte, over the Summary's offset and a Mule's POSIX TZ.
     // With none, the chain as before: the clock set for the serial, else the
-    // default.
-    const MachineZone zone = machine_clocks::zoneFor(machine_clocks::primaryDevice());
+    // default. SDD-101 D2: clockOf, the one the card's stored offset is read
+    // on too (the setting, else what the machine reports), so a Bluetooth
+    // night and the card's copy of it land at the same instant.
+    const MachineZone zone = machine_clocks::clockOf(machine_clocks::primaryDevice());
     if (!zone.isHost()) return zoneClock(zone);
     auto it = clocks_.find(serial);
     return it != clocks_.end() ? it->second : default_clock_;

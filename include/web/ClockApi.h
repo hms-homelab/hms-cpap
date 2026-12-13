@@ -15,6 +15,7 @@
 // them on every engine; the routes only route.
 //
 #include "database/IDatabase.h"
+#include "utils/MachineClock.h"
 #include "utils/MachineZone.h"
 
 #include <json/json.h>
@@ -30,7 +31,7 @@ constexpr long long kWarnDifference = 15 * 60;
 
 /// Issue #95: a learned clock is offered as a one-click setting only when the
 /// machine's own card stamps said it on this many separate nights.
-constexpr int kNightsToOffer = 2;
+constexpr int kNightsToOffer = machine_clock::kNightsTrusted;
 
 /// {"device_id", "setting", "kind": "host"|"fixed"|"zone", "offset_now",
 ///  "host_zone", "host_offset_now",
