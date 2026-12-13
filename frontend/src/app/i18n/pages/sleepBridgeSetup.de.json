@@ -1,0 +1,106 @@
+{
+  "setup": {
+    "bridge": {
+      "skip": "Überspringen, mache ich später",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "tryAgain": "Erneut versuchen",
+      "closed": "Die Verbindung zu HMS-CPAP wurde geschlossen, daher kann diese Seite Ihre Bridge gerade nicht hören.",
+      "reconnect": "Neu verbinden",
+      "toDashboard": "Zur Übersicht",
+      "card": {
+        "title": "Halten Sie Ihre Karte bereit",
+        "body": "Die SD-Karte Ihres Geräts enthält die bereits aufgezeichneten Nächte und den Kartenaufbau, den Ihre Sleep Bridge kennen muss.",
+        "where": "Stecken Sie die Karte in einen Computer mit CpapDash Desktop und wählen Sie „Export for HMS CPAP“. Es wird eine .cpapcard-Datei gespeichert. Wählen Sie diese Datei hier aus.",
+        "choose": ".cpapcard-Datei wählen",
+        "picked": "{{name}} ist bereit.",
+        "later": "Sie wird beim Abschluss der Einrichtung übernommen. Sie können die Karte jetzt aus dem Computer nehmen.",
+        "sending": "Nächte und Aufbau Ihrer Karte werden gesendet...",
+        "sent": "Ihre Karte ist übernommen: Die Nächte werden gelesen, und Ihre Sleep Bridge kennt den Aufbau.",
+        "sentNoLayout": "Die Nächte Ihrer Karte sind übernommen, aber der Aufbau wurde nicht gespeichert: {{error}}",
+        "sendFailed": "Ihre Karte konnte nicht gesendet werden ({{error}}). Laden Sie sie später auf der Seite „Hochladen“ hoch."
+      },
+      "assemble": {
+        "title": "Bridge zusammenbauen",
+        "cardIntoBridge": "Schieben Sie die Karte in die Sleep Bridge.",
+        "bridgeOntoExtender": "Stecken Sie die Bridge in das Buchsenende der flachen Verlängerung.",
+        "power": "Schließen Sie die USB-C-Stromversorgung an. Die Leuchte geht an.",
+        "notYet": "Stecken Sie sie noch NICHT in das Gerät."
+      },
+      "connect": {
+        "title": "Bridge mit diesem Computer verbinden",
+        "body": "Verbinden Sie Ihr Handy mit dem WLAN, dessen Name mit CpapDash- beginnt, wählen Sie Ihr Heim-WLAN, dann „My hms-cpap“ und geben Sie ein:",
+        "askAddress": "Adresse dieses Computers in Ihrem Heimnetz",
+        "askHint": "Die Adresse, unter der Sie HMS-CPAP öffnen, zum Beispiel 192.168.1.20. Bei Docker die Adresse des Hosts, nicht die des Containers.",
+        "useAddress": "Diese Adresse verwenden",
+        "change": "Nicht diese?",
+        "port": "Tragen Sie im Feld „Port“ der Bridge {{port}} ein.",
+        "macFirewall": "Falls macOS fragt, ob HmsCpap eingehende Netzwerkverbindungen annehmen darf, klicken Sie auf „Erlauben“. Ein signiertes HmsCpap aus unserem Download wird meist ohne Nachfrage erlaubt."
+      },
+      "wait": {
+        "title": "Warte auf Ihre Bridge",
+        "waiting": "Warte darauf, dass sich Ihre Sleep Bridge verbindet...",
+        "alreadyOnline": "Es ist bereits eine Bridge verbunden. Ist es diese?",
+        "found": "{{sender}} gefunden",
+        "setting": "Der Ordner Ihrer Bridge wird als Quelle gesetzt...",
+        "sourceSet": "HMS-CPAP liest Ihre Nächte jetzt von dieser Bridge (Kartenformat {{format}}).",
+        "formatGuessed": "Die Bridge hat ihre Karte noch nicht erkannt. Stammt sie von einem anderen Gerät, wird dies korrigiert, sobald das Gerät sie liest.",
+        "sourceFailed": "Die Quelle konnte nicht gesetzt werden: {{error}}",
+        "unreachable": "Falls der Selbsttest der Bridge meldet, dass sie diesen Computer nicht erreicht, prüfen Sie, ob Port {{port}} erreichbar ist (bei Docker 8894:8894 veröffentlichen) und keine Firewall ihn blockiert."
+      },
+      "machine": {
+        "title": "Ab ins Gerät",
+        "intoMachine": "Schieben Sie das Kartenende der Verlängerung in den SD-Kartenschacht Ihres Geräts. Legen Sie die Bridge flach daneben.",
+        "powerCycle": "Schalten Sie das Gerät einmal aus und wieder ein, während Sie es nicht benutzen.",
+        "waiting": "Warte darauf, dass Ihr Gerät die Karte liest...",
+        "seen": "Ihr Gerät sieht die Karte. Sie sind startklar.",
+        "mismatch": "In Ihrem Gerät steckt eine andere Karte als die aus dem ersten Schritt. Stecken Sie jene Karte in die Bridge oder laden Sie diese Karte später erneut."
+      },
+      "online": {
+        "title": "Ihre Nächte online (optional)",
+        "body": "Möchten Sie Ihre Nächte auch auf CpapDash sehen? Öffnen Sie CpapDash, gehen Sie zu Settings > Sharing, kopieren Sie das Token und fügen Sie es hier ein.",
+        "open": "Token auf CpapDash.com erzeugen",
+        "token": "Token",
+        "send": "Meine Nächte an CpapDash senden",
+        "save": "Speichern",
+        "saveFailed": "Das Token konnte nicht gespeichert werden.",
+        "state": {
+          "off": "Das Senden ist aus.",
+          "notYet": "Es wird noch nicht gesendet: Fügen Sie das Token ein und drücken Sie „Speichern“.",
+          "connecting": "Verbindung zu CpapDash wird hergestellt...",
+          "connected": "Ihre Nächte werden an CpapDash gesendet.",
+          "unreachable": "CpapDash ist gerade nicht erreichbar.",
+          "refused": "CpapDash hat dieses Token nicht akzeptiert.",
+          "revoked": "Dieses Token wurde auf CpapDash widerrufen.",
+          "closed": "Die Verbindung zu CpapDash wurde geschlossen.",
+          "unavailable": "Das Senden an CpapDash ist in diesem Build nicht enthalten.",
+          "unknown": "Warte auf CpapDash..."
+        }
+      }
+    }
+  },
+  "bridgeSource": {
+    "folder": "Ordner",
+    "noFolder": "Noch kein Ordner",
+    "format": "Kartenformat",
+    "formatUnknown": "noch nicht bekannt",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "use": "Diese Bridge als Quelle verwenden",
+    "inUse": "Diese Bridge ist Ihre Quelle",
+    "restarting": "HMS-CPAP liest Ihre Nächte jetzt von dieser Bridge (Kartenformat {{format}}). Neustart, um mit dem Lesen zu beginnen...",
+    "saved": "Fertig (Kartenformat {{format}}).",
+    "failed": "Die Quelle konnte nicht gesetzt werden: {{error}}"
+  },
+  "settings": {
+    "source": {
+      "bridges": {
+        "title": "Ihre Sleep Bridges",
+        "online": "online",
+        "offline": "offline",
+        "closed": "Die Verbindung zu HMS-CPAP wurde geschlossen, diese Liste ist daher eventuell veraltet.",
+        "reconnect": "Neu verbinden"
+      }
+    }
+  }
+}

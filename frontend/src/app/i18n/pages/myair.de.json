@@ -1,0 +1,22 @@
+{
+  "myairCompare": {
+    "titleCompare": "CpapDash im Vergleich mit myAir",
+    "titleMyair": "ResMed myAir",
+    "subCompare": "{{compared}} von {{total}} Nächten haben Daten auf beiden Seiten",
+    "subMyair": "{{count}} von ResMed gemeldete Nächte",
+    "empty": "Noch nichts anzuzeigen. CpapDash prüft myAir einmal pro Stunde; wenn Sie sich gerade erst verbunden haben, warten Sie ein paar Minuten.",
+    "night": "Nacht",
+    "ours": "CpapDash",
+    "theirs": "myAir",
+    "difference": "Differenz",
+    "usage": "Nutzung",
+    "leak": "Leckage",
+    "maskOnOff": "Maske auf/ab",
+    "score": "myAir-Punkte",
+    "noOurs": "Keine CpapDash-Daten für diese Nacht",
+    "noTheirs": "ResMed hat keine Daten für diese Nacht",
+    "footCompare": "Die Differenzen sind CpapDash minus myAir. Beide bewerten Nächte mit unterschiedlicher Gewichtung, die Gesamtwerte müssen also nicht übereinstimmen; eine große Abweichung bei Nutzung oder AHI in einer einzelnen Nacht bedeutet meist, dass eine Seite eine Sitzung gesehen hat, die die andere nicht kennt.",
+    "footMyairPre": "Dies ist ResMeds eigene Zusammenfassung jeder Nacht, mehr liefert myAir nicht. Für eine detaillierte Nacht mit Fluss- und Druckkurven, einzelnen Ereignissen, Leckageverlauf und PDF-Berichten benötigt CpapDash den Inhalt der SD-Karte. Richten Sie das unter",
+    "footMyairPost": "in den Einstellungen ein."
+  }
+}

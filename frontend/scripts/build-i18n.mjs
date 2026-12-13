@@ -36,7 +36,7 @@ const PAGES_DIR = join(I18N_DIR, 'pages');
 // part and are paid once, so this frontend ships every language the product has
 // rather than only the one that prompted the work.
 const BASE = 'en';
-const LANGS = [BASE, 'es', 'fr', 'pt', 'hu'];
+const LANGS = [BASE, 'de', 'es', 'fr', 'pt', 'hu'];
 
 function isObj(v) {
   return v && typeof v === 'object' && !Array.isArray(v);

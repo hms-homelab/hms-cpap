@@ -76,7 +76,7 @@ inline std::optional<std::string> parseReportRequest(const Json::Value& body, do
     }
     if (body.isMember("language") && body["language"].isString()) {
         const std::string l = body["language"].asString();
-        if (l == "en" || l == "es" || l == "pt" || l == "hu" || l == "fr") out.language = l;
+        if (l == "en" || l == "es" || l == "pt" || l == "hu" || l == "fr" || l == "de") out.language = l;
     }
     if (out.kind != "compliance") return std::nullopt;
     const Json::Value rule = body.get("rule", Json::Value());

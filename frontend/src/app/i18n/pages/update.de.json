@@ -1,0 +1,41 @@
+{
+  "updateBanner": {
+    "available": "Version {{latest}} ist verfügbar (bei Ihnen läuft {{current}}).",
+    "whatsNew": "Neuigkeiten",
+    "dismiss": "Ausblenden",
+    "apply": "Jetzt aktualisieren",
+    "applyNow": "Trotzdem aktualisieren",
+    "busy": "Eine Nacht wird noch erfasst, die Aktualisierung wartet daher, bis sie fertig ist.",
+    "restarting": "{{latest}} wird installiert. CpapDash ist gleich zurück.",
+    "failed": "Die Aktualisierung wurde nicht abgeschlossen: {{error}}",
+    "step": {
+      "downloading": "{{latest}} wird heruntergeladen...",
+      "verifying": "Download wird geprüft...",
+      "handing_off": "{{latest}} wird installiert. CpapDash ist gleich zurück."
+    }
+  },
+  "settings": {
+    "updates": {
+      "heading": "Aktualisierungen",
+      "newBadge": "Neu",
+      "containerised": "Diese Installation läuft in einem Container, der mit seinem Image aktualisiert wird (Docker oder die Add-on-Updates von Home Assistant). Von hier aus gibt es nichts zu aktualisieren.",
+      "running": "Installiert: {{current}}",
+      "latest": "neueste Version {{latest}}",
+      "current": "Sie haben die neueste Version.",
+      "available": "Version {{latest}} ist verfügbar.",
+      "releasePage": "Versionsseite",
+      "lastError": "Die letzte Prüfung wurde nicht abgeschlossen: {{error}}",
+      "checkedAt": "Zuletzt geprüft: {{when}}",
+      "checkNow": "Jetzt prüfen",
+      "checking": "Wird geprüft...",
+      "apply": "Auf {{latest}} aktualisieren",
+      "lastOk": "Am {{when}} auf {{version}} aktualisiert.",
+      "lastFailed": "Die Aktualisierung auf {{version}} wurde beim Schritt {{step}} zurückgerollt: {{message}}",
+      "backupSqlite": "Ihre Datenbank wird gesichert, bevor die Aktualisierung installiert wird.",
+      "backupServer": "Ihre {{database}}-Datenbank wird bei der Aktualisierung nicht gesichert. Ändert eine neue Version sie, müssen Sie selbst für das Zurücksetzen sorgen.",
+      "manual": "Diese Installation kann sich nicht selbst aktualisieren. Laden Sie die neue Version von der Versionsseite herunter.",
+      "auto": "Aktualisierungen automatisch installieren",
+      "autoHint": "Nur wenn keine Nacht erfasst wird. Standardmäßig aus."
+    }
+  }
+}

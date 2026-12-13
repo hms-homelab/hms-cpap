@@ -28,7 +28,7 @@ test('no banner for a half answer', () => {
 });
 
 test('the banner has its text in every language, naming both directories', () => {
-  for (const lang of ['en', 'es', 'fr', 'pt', 'hu']) {
+  for (const lang of ['en', 'de', 'es', 'fr', 'pt', 'hu']) {
     const file = fileURLToPath(new URL(`../i18n/core.${lang}.json`, import.meta.url));
     const fb = JSON.parse(readFileSync(file, 'utf8')).shell?.dataDirFallback;
     assert.ok(fb?.title, `${lang}: no title`);

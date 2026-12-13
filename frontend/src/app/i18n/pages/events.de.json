@@ -1,0 +1,21 @@
+{
+  "events": {
+    "title": "Ereignisse",
+    "filters": {
+      "from": "Von",
+      "to": "Bis",
+      "minDuration": "Mindestdauer (s)",
+      "any": "beliebig"
+    },
+    "table": {
+      "night": "Nacht",
+      "time": "Zeit",
+      "type": "Art",
+      "duration": "Dauer",
+      "details": "Details",
+      "openNight": "Diese Nacht öffnen"
+    },
+    "empty": "Keine Ereignisse passen zu diesen Filtern.",
+    "loadMore": "Mehr laden"
+  }
+}

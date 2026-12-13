@@ -74,7 +74,7 @@ test('no address for loopback, a name or a malformed address', () => {
 });
 
 test('every language has the Sleep Bridge strings, with the port or target in them', () => {
-  for (const lang of ['en', 'es', 'fr', 'pt', 'hu']) {
+  for (const lang of ['en', 'de', 'es', 'fr', 'pt', 'hu']) {
     const file = fileURLToPath(new URL(`../../i18n/pages/setup.${lang}.json`, import.meta.url));
     const s = JSON.parse(readFileSync(file, 'utf8')).setup.source;
     for (const k of ['sleepbridgeTitle', 'sleepbridgeDesc', 'sleepbridgeListening',

@@ -58,7 +58,7 @@ Use throwaway databases: some tests empty whole tables.
 
 - Follow the style of the code around it.
 - A bug fix comes with a test that fails without the fix.
-- A user-facing change updates `CHANGELOG.md` under the next version, and the web UI's text in all five languages (`frontend/src/app/i18n/`; the build checks they match).
+- A user-facing change updates `CHANGELOG.md` under the next version, and the web UI's text in all six languages (`frontend/src/app/i18n/`; the build checks they match).
 - A change to the web UI includes screenshots in the pull request.
 
 ## Issues

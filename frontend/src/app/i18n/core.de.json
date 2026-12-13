@@ -1,0 +1,61 @@
+{
+  "common": {
+    "language": "Sprache",
+    "loading": "Wird geladen...",
+    "save": "Speichern",
+    "cancel": "Abbrechen"
+  },
+  "metric": {
+    "ahi": "AHI",
+    "apneaIndex": "Apnoe-Index",
+    "spo2": "SpO2",
+    "hr": "HF"
+  },
+  "signal": {
+    "flow": "Atemfluss",
+    "pressure": "Druck",
+    "therapyPressure": "Therapiedruck",
+    "pressureDelivered": "Abgegebener Druck",
+    "leak": "Leckage",
+    "respRate": "Atemfrequenz",
+    "tidalVolume": "Atemzugvolumen",
+    "minuteVentilation": "Atemminutenvolumen",
+    "flowLimitation": "Flusslimitation",
+    "snore": "Schnarchen",
+    "maskPressure": "Maskendruck",
+    "snoreIndex": "Schnarchindex",
+    "ieRatio": "I:E-Verhältnis",
+    "eprPressure": "EPR-Druck",
+    "targetVentilation": "Zielventilation",
+    "spo2": "SpO2",
+    "heartRate": "Herzfrequenz",
+    "o2ringSpo2": "Oximetrie SpO2",
+    "o2ringHeartRate": "Oximetrie Herzfrequenz",
+    "o2ringMotion": "Oximetrie Bewegung"
+  },
+  "nav": {
+    "dashboard": "Übersicht",
+    "sessions": "Sitzungen",
+    "events": "Ereignisse",
+    "reports": "Berichte",
+    "equipment": "Zubehör",
+    "devices": "Geräte",
+    "upload": "Hochladen",
+    "logs": "Protokolle",
+    "settings": "Einstellungen"
+  },
+  "shell": {
+    "configError": {
+      "title": "Es wird nichts importiert.",
+      "action": "Einstellungen öffnen"
+    },
+    "banner": {
+      "collapse": "In einer Zeile anzeigen",
+      "expand": "Vollständig anzeigen"
+    },
+    "dataDirFallback": {
+      "title": "In das Datenverzeichnis konnte nicht geschrieben werden.",
+      "body": "CpapDash konnte nicht in {{wanted}} schreiben, daher liegen die Daten dieses Laufs in {{in_use}}. Machen Sie diesen Ordner beschreibbar und starten Sie CpapDash in Home Assistant neu."
+    }
+  }
+}

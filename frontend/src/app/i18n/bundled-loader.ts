@@ -1,6 +1,7 @@
 import { TranslateLoader, TranslationObject } from '@ngx-translate/core';
 import { Observable, of } from 'rxjs';
 import en from './en.json';
+import de from './de.json';
 import es from './es.json';
 import fr from './fr.json';
 import pt from './pt.json';
@@ -18,6 +19,7 @@ import hu from './hu.json';
  */
 const DICTS: Record<string, TranslationObject> = {
   en: en as unknown as TranslationObject,
+  de: de as unknown as TranslationObject,
   es: es as unknown as TranslationObject,
   fr: fr as unknown as TranslationObject,
   pt: pt as unknown as TranslationObject,
