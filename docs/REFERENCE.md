@@ -63,7 +63,8 @@ Automatically extracts sleep therapy data from ResMed and Lowenstein Prisma CPAP
 | Manufacturer | Models | Live Sessions | Data Import |
 |---|---|---|---|
 | **ResMed** | AirSense 10, AirSense 11 | Yes -- EDF files grow during therapy, real-time charts with 65s refresh | Yes |
-| **Lowenstein** | Prisma Line (20A, 20C, 25S, 25ST), Prisma Smart (Max, Plus, Soft) | No -- files written post-session | Yes |
+| **Lowenstein** | Prisma SMART max | Yes, through a Sleep Bridge Lite -- the run's signal file grows during therapy (SDD-086) | Yes |
+| **Lowenstein** | Prisma Line (20A, 20C, 25S, 25ST), Prisma Smart (Plus, Soft) | No -- files written post-session | Yes |
 | **Sefam** | S.Box AUTO (1263R), SleepBox AUTO (1200R) | No -- the card is read after the night | Yes |
 | **BMC / React Health** | Luna | No -- the card is read after the night | Yes |
 | **Resvent** | iBreeze 20A | No -- the machine writes a session when it ends | Yes |
@@ -76,7 +77,9 @@ is also read from a local folder or the upload page.
 
 **ResMed** EDF files grow incrementally during therapy, enabling live session monitoring with pulsing LIVE badge and auto-refreshing charts.
 
-**Lowenstein Prisma** files are written atomically after each mask-on/mask-off cycle. Prisma Line machines write `therapy.pdat` (ZIP archive) to SD card. Prisma Smart machines write raw directory trees. Both formats are auto-detected. Full session parsing includes WMEDF signals, XML events, AHI/event metrics, and breathing summaries.
+**Lowenstein Prisma SMART max** grows its run's `signal_NNN.wmedf` during therapy; through a Sleep Bridge Lite, hms-cpap shows mask-on, live events and the live minute, and closes the night on the machine's own stop write (SDD-086).
+
+**Lowenstein Prisma** (other models) files are written atomically after each mask-on/mask-off cycle. Prisma Line machines write `therapy.pdat` (ZIP archive) to SD card. Prisma Smart machines write raw directory trees. Both formats are auto-detected. Full session parsing includes WMEDF signals, XML events, AHI/event metrics, and breathing summaries.
 
 A **Löwenstein prisma20A** (Prisma Line) is read after the night from a local
 folder or the upload page (its `therapy.pdat`, with `config.pcfg` beside it),
