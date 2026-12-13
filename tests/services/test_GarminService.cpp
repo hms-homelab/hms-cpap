@@ -9,6 +9,7 @@
 #include "services/OximetryOutbox.h"
 #include "utils/AppConfig.h"
 #include "utils/MachineClock.h"
+#include "utils/MachineClocks.h"
 #include "utils/OximetryDevice.h"
 
 #include <gtest/gtest.h>
@@ -159,6 +160,19 @@ TEST_F(GarminServiceTest, ANightCloseFetchesThatNight) {
     EXPECT_EQ(st["state"].asString(), "signed_in");
     EXPECT_EQ(st["last_fetch"]["stored"].asInt(), 1);
     EXPECT_TRUE(st["last_fetch"]["ok"].asBool());
+}
+
+// SDD-101 D3: the watch's night is laid on the CPAP's clock as the owner set
+// it, not the learned one: set to UTC-05:00, the same instant is 08:00 the
+// day before, not 23:00 on the learned UTC+10.
+TEST_F(GarminServiceTest, TheNightIsStoredOnTheCpapsClockSettingOverTheLearnedOne) {
+    machine_clocks::set("cpap", *MachineZone::parse("-05:00"));
+    g_.sleep_by_date["2026-11-19"] = sleepJson(kStart);
+    svc().handle(GarminService::Event::NightClosed, "20261118");
+    machine_clocks::clear();
+    const auto r = rows();
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_EQ(r[0u]["start_time"].asString(), "2026-11-18 08:00:00");
 }
 
 // SDD-079 D4: the stored night goes to CpapDash as hms-json on Garmin's own

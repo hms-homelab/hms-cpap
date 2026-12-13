@@ -13,6 +13,7 @@
 #include "services/WatchStore.h"
 #include "services/WatchView.h"
 #include "utils/MachineClock.h"
+#include "utils/MachineClocks.h"
 #include "services/OscarCardReader.h"
 #include "services/OscarHelperHost.h"
 #include "services/SetupService.h"
@@ -255,10 +256,13 @@ Json::Value currentDevices(bool fresh) {
     // carries the "Ring clock" (decision 8).
     if (g.db && g.config) {
         const long long now = static_cast<long long>(std::time(nullptr));
+        // SDD-101 D1: a card whose times are instants (Garmin) carries none,
+        // so its page shows no clock control.
         for (auto& d : out["devices"]) {
-            const bool ring = d["kind"].asString() == "o2ring";
-            d["clock"] = clockapi::view(*g.db, ring ? std::string(kOximetryDeviceId) : g.config->device_id,
-                                        now, !ring);
+            const auto clock_device = devices::clockDeviceFor(d["kind"].asString(), g.config->device_id);
+            if (!clock_device) continue;
+            const bool ring = *clock_device == kOximetryDeviceId;
+            d["clock"] = clockapi::view(*g.db, *clock_device, now, !ring);
         }
     }
     return out;
@@ -362,6 +366,9 @@ void installRoutes(const RouteDeps& deps) {
             if (!body || !(*body)["device_id"].isString() || !(*body)["setting"].isString())
                 return cb(error(400, "the body is {\"device_id\": \"...\", \"setting\": \"...\"}"));
             const std::string device = (*body)["device_id"].asString();
+            // SDD-101 D1: Garmin's times are instants; it has no clock to set.
+            if (!devices::clockDeviceFor(device, g.config->device_id))
+                return cb(error(400, "Garmin's times carry their own time zone, so it has no clock to set"));
             const bool ring = device == kOximetryDeviceId;
             if (!ring && device != g.config->device_id) return cb(error(404, "no such machine is stored here"));
             const auto r = clockapi::set(*g.db, device, (*body)["setting"].asString(),
@@ -587,8 +594,10 @@ void installRoutes(const RouteDeps& deps) {
                 return cb(error(401, "The token is missing or is not this install's"));
             }
             std::thread([token, auth, refused, body = std::string(req->body()), cb = std::move(cb)] {
+                // SDD-101 D3: on the CPAP's clock as the owner set it.
                 const MachineClock clock = loadMachineClock(*g.db, g.config->device_id);
-                const auto offset = [clock](long long utc) { return machineOffset(clock, utc); };
+                const MachineZone zone   = machine_clocks::zoneFor(g.config->device_id);
+                const auto offset = [clock, zone](long long utc) { return machineOffset(clock, zone, utc); };
                 const auto a = apple_health::takeUpload(*g.db, token, auth, body, offset);
                 if (a.status == 200) {
                     std::lock_guard<std::mutex> lk(g_health_mu);
@@ -707,7 +716,8 @@ void installRoutes(const RouteDeps& deps) {
     // the machine's wall clock like the night's charts.
     const auto watchOffset = [] {
         const MachineClock clock = loadMachineClock(*g.db, g.config->device_id);
-        return watch_night::WallOffset([clock](long long utc) { return machineOffset(clock, utc); });
+        const MachineZone zone   = machine_clocks::zoneFor(g.config->device_id);   // SDD-101 D3
+        return watch_night::WallOffset([clock, zone](long long utc) { return machineOffset(clock, zone, utc); });
     };
     drogon::app().registerHandler(
         "/api/watch/night/{1}",

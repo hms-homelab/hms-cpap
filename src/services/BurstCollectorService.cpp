@@ -3744,6 +3744,7 @@ bool BurstCollectorService::executeBurstCycle() {
                              "the machine's" << std::endl;
                 machine_clock_ = MachineClock{};
             }
+            reportLearnedClock();   // SDD-101 D2
         }
         if (!stored_listings_loaded_ && db_service_) {
             // D9: a folder with a stored listing has been looked at. Its
@@ -4096,6 +4097,7 @@ bool BurstCollectorService::executeBurstCycle() {
                         noted.nights != machine_clock_.nights) {
                         machine_clock_ = noted;
                         if (db_service_) saveMachineClock(*db_service_, device_id_, machine_clock_, now_s);
+                        reportLearnedClock();   // SDD-101 D2
                     }
                 }
             }
