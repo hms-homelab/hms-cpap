@@ -86,22 +86,27 @@ TEST(AppleHealthReader, EachStageMapsAndPlainAsleepIsKeptAsAsleep) {
 }
 
 TEST(AppleHealthReader, AGermanPhonesStageNamesMapLikeTheEnglishOnes) {
-    // A German iPhone's export names the stages Kern, Tief, Wach; REM is REM.
+    // A German iPhone's export names the stages Kern, Tief, Wach, Im Bett and
+    // Schlafend; REM is REM. These six are the names in a German user's file.
     const auto b = readHealthAutoExport(body({metric("sleep_analysis", {
-        segment("Kern", "2026-12-08 22:10:00 +0100", "2026-12-08 23:00:00 +0100"),
-        segment("Tief", "2026-12-08 23:00:00 +0100", "2026-12-08 23:40:00 +0100"),
-        segment("REM",  "2026-12-08 23:40:00 +0100", "2026-12-09 00:10:00 +0100"),
-        segment("Wach", "2026-12-09 00:10:00 +0100", "2026-12-09 00:15:00 +0100"),
+        segment("Im Bett",   "2026-12-08 22:00:00 +0100", "2026-12-08 22:10:00 +0100"),
+        segment("Kern",      "2026-12-08 22:10:00 +0100", "2026-12-08 23:00:00 +0100"),
+        segment("Tief",      "2026-12-08 23:00:00 +0100", "2026-12-08 23:40:00 +0100"),
+        segment("REM",       "2026-12-08 23:40:00 +0100", "2026-12-09 00:10:00 +0100"),
+        segment("Wach",      "2026-12-09 00:10:00 +0100", "2026-12-09 00:15:00 +0100"),
+        segment("Schlafend", "2026-12-09 00:15:00 +0100", "2026-12-09 01:00:00 +0100"),
     })}));
     ASSERT_TRUE(b);
-    ASSERT_EQ(b->stages.size(), 4u);
-    EXPECT_EQ(b->stages[0].stage, kStageCore);
-    EXPECT_EQ(b->stages[1].stage, kStageDeep);
-    EXPECT_EQ(b->stages[2].stage, kStageRem);
-    EXPECT_EQ(b->stages[3].stage, kStageAwake);
-    EXPECT_EQ(b->sleep.kept, 4);
+    ASSERT_EQ(b->stages.size(), 6u);
+    EXPECT_EQ(b->stages[0].stage, kStageInBed);
+    EXPECT_EQ(b->stages[1].stage, kStageCore);
+    EXPECT_EQ(b->stages[2].stage, kStageDeep);
+    EXPECT_EQ(b->stages[3].stage, kStageRem);
+    EXPECT_EQ(b->stages[4].stage, kStageAwake);
+    EXPECT_EQ(b->stages[5].stage, kStageAsleep);
+    EXPECT_EQ(b->sleep.kept, 6);
     EXPECT_EQ(b->sleep.skipped, 0);
-    EXPECT_EQ(b->no_stage, 0);
+    EXPECT_EQ(b->no_stage, 1);
 }
 
 TEST(AppleHealthReader, ASegmentTakesStartDateWhenItHasNoStart) {

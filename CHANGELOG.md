@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Export names each stage in the phone's language, and only the English
   names were known, so on a German iPhone "Kern", "Tief" and "Wach" were
   skipped and the night showed REM alone. They now map to core, deep and
-  awake. Send the nights again from Health Auto Export to fill them in.
+  awake, and "Im Bett" and "Schlafend" to in bed and asleep. Send the nights
+  again from Health Auto Export to fill them in.
 
 ### Changed
 - **Docs: the Resvent iBreeze on the Sleep Bridge Lite arrives after the
