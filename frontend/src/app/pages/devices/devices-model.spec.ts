@@ -10,7 +10,7 @@ import {
   groupCode, ds2PairView, ds2PairRunning, ds2RefusalKey, ds2Reads, ds2NextRead, isIsoDay, as11ResetRefusalKey,
   offsetSetting, fixedOffsets, clockChoiceOf, clockDraftOf, clockSettingOf, clockChanged, filterZones, clockDifference,
   hasDangerActions, learnedOffer, rereadLine, muleLimited, cloudSwitchState, versionAtLeast, muleAs11Forgettable,
-  muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText,
+  muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText, isRingClock,
 } from './devices-model.ts';
 import type { ClockView, Reread } from './devices-model.ts';
 
@@ -338,6 +338,23 @@ test('Save is offered for a complete change only', () => {
   assert.equal(clockSettingOf({ ...d, choice: 'host' }), '');
 });
 
+test('the Ring clock is the o2ring card\'s, and its default no longer says this computer', async () => {
+  assert.equal(isRingClock(clock({ device_id: 'o2ring' })), true);
+  assert.equal(isRingClock(clock()), false, 'a machine\'s card');
+  assert.equal(isRingClock(null), false);
+  const { readFileSync } = await import('node:fs');
+  for (const lang of ['en', 'es', 'fr', 'hu', 'pt']) {
+    const dev = JSON.parse(readFileSync(new URL(`../../i18n/pages/devices.${lang}.json`, import.meta.url), 'utf8')).devices.clock;
+    const hostWords = dev.hostNoZone.split(' (')[0];
+    assert.ok(!dev.ringHelp.includes(hostWords), `${lang} ringHelp still names "${hostWords}"`);
+    assert.ok(dev.ringHelp.includes(dev.ringDefault), `${lang} ringHelp names the ring's default`);
+    const set = JSON.parse(readFileSync(new URL(`../../i18n/pages/settings.${lang}.json`, import.meta.url), 'utf8'));
+    const hint = JSON.stringify(set);
+    assert.ok(!hint.includes(hostWords), `${lang} settings still calls the ring's default "${hostWords}"`);
+    assert.ok(hint.includes(dev.ringDefault), `${lang} settings names the ring's default`);
+  }
+});
+
 test('the zone search matches every word, any case, an underscore as a space, starts first', () => {
   const zones = ['America/New_York', 'America/Los_Angeles', 'Australia/Sydney', 'Europe/London', 'Pacific/Auckland', 'Europe/Lisbon'];
   assert.deepEqual(filterZones(zones, ''), zones);
@@ -443,7 +460,7 @@ test('every clock line exists in every language, with no em-dash', async () => {
   const { readFileSync } = await import('node:fs');
   const en = JSON.parse(readFileSync(new URL('../../i18n/pages/devices.en.json', import.meta.url), 'utf8')).devices.clock;
   const keys = Object.keys(en);
-  for (const k of ['machineLabel', 'ringLabel', 'host', 'hostNoZone', 'fixed', 'zone', 'help', 'ringHelp', 'learned', 'useThis',
+  for (const k of ['machineLabel', 'ringLabel', 'host', 'hostNoZone', 'ringDefault', 'fixed', 'zone', 'help', 'ringHelp', 'learned', 'useThis',
                    'warn', 'diffMinutes', 'diffHours', 'diffHoursMinutes', 'reread', 'rereadHint', 'rereadStarted',
                    'rereadProgress', 'rereadDone', 'rereadDoneErrors', 'rereadFailed', 'failed', 'saved'])
     assert.ok(keys.includes(k), `en devices.clock.${k}`);

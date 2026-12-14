@@ -560,14 +560,18 @@ namespace {
 // is set to the time now on the ring clock's setting (the Devices page);
 // without, it is left as the ring's own app set it. Unless the Ring clock is a
 // named time zone, only a small difference is set
-// (O2RingBleClient::kDefaultZoneLimitS): "Same as this computer" may not be the
-// ring's zone, and a fixed offset does not follow its daylight saving.
+// (O2RingBleClient::kDefaultZoneLimitS): the default (the Machine clock) may not
+// be the ring's zone, and a fixed offset does not follow its daylight saving.
+// SDD-074 (amended 2026-12-14): with no Ring clock the ring is aimed at the
+// Machine clock, as its recordings are read on it.
 std::shared_ptr<O2RingBleClient> makeO2RingBleClient(bool set_clock) {
     auto client = std::make_shared<O2RingBleClient>();
     if (set_clock)
         client->setWallNow(
             [] {
-                return machine_clocks::nowWall(kOximetryDeviceId,
+                const bool own = !machine_clocks::zoneFor(kOximetryDeviceId).isHost();
+                return machine_clocks::nowWall(own ? std::string(kOximetryDeviceId)
+                                                   : machine_clocks::primaryDevice(),
                                                static_cast<long long>(std::time(nullptr)));
             },
             [] { return machine_clocks::zoneFor(kOximetryDeviceId).isNamed(); });

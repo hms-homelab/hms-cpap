@@ -30,6 +30,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   second of a streamed night's BRP. An EDF reader that does not know the
   no-data marker may show the last fraction of a second of
   such a file as one out-of-range value.
+- **An O2 ring with no Ring clock follows the Machine clock, not this
+  computer's.** When the Machine clock was set to another zone than the
+  computer's (a Docker install runs on UTC), every ring recording was moved
+  by the difference: a CSV that printed 23:20 was stored, and sent to
+  CpapDash, as 15:20 Los Angeles time. Now a ring with no Ring clock is read
+  on the Machine clock and nothing is moved, and the O2Ring-S clock
+  correction aims an unset ring at the Machine clock too (still only up to
+  14 minutes unless the Ring clock is a time zone). On the Devices page the
+  ring's default reads "Same as the Machine clock". Nights already stored are
+  not read again: import the ring's files or CSVs again to correct them.
+- **If your CPAP keeps a fixed offset and your ring follows daylight saving**
+  (for example a machine on UTC+10 and a ring on Sydney time), set the Ring
+  clock to the ring's time zone on the Devices page. Otherwise its
+  recordings sit an hour off the CPAP during daylight saving.
 
 ## [9.0.2] - 2026-12-13
 

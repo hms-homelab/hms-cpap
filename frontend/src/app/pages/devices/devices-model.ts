@@ -446,6 +446,12 @@ export function fixedOffsets(): string[] {
   return out;
 }
 
+/** The O2 ring's "Ring clock" (stored under the ring's device id). Its default
+ *  is the Machine clock, not this computer's (SDD-074, amended 2026-12-14). */
+export function isRingClock(clock: Pick<ClockView, 'device_id'> | null | undefined): boolean {
+  return clock?.device_id === 'o2ring';
+}
+
 /** Which of the three a setting is: "" this computer, "+10:00" a fixed offset, else a zone name. */
 export function clockChoiceOf(setting: string | null | undefined): ClockChoice {
   const s = (setting ?? '').trim();

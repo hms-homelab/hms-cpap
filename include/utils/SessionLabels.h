@@ -39,7 +39,7 @@ inline void putOnMachineClock(CPAPSession& s, const MachineZone& zone) {
 /// ring's own wall clock, and a night's ring and CPAP line up by wall clock.
 /// When the "Ring clock" and the CPAP's "Machine clock" differ, the ring's
 /// times are moved onto the CPAP's clock: ring label -> instant on the ring's
-/// clock -> label on the machine's. Both unset (or equal): untouched.
+/// clock -> label on the machine's. Equal: untouched.
 inline void putRingOnMachineClock(OximetrySession& s, const MachineZone& ring,
                                   const MachineZone& machine) {
     if (ring == machine) return;
@@ -54,10 +54,13 @@ inline void putRingOnMachineClock(OximetrySession& s, const MachineZone& ring,
 }
 
 /// The same with the stored settings: the ring's, and the CPAP's this
-/// hms-cpap stores its nights under.
+/// hms-cpap stores its nights under. SDD-074 (amended 2026-12-14): with no
+/// Ring clock the ring is on the Machine clock, so nothing moves; an explicit
+/// Ring clock still wins.
 inline void putRingOnMachineClock(OximetrySession& s) {
-    putRingOnMachineClock(s, machine_clocks::zoneFor(kOximetryDeviceId),
-                          machine_clocks::zoneFor(machine_clocks::primaryDevice()));
+    const MachineZone ring = machine_clocks::zoneFor(kOximetryDeviceId);
+    if (ring.isHost()) return;   // no Ring clock: the Machine clock
+    putRingOnMachineClock(s, ring, machine_clocks::zoneFor(machine_clocks::primaryDevice()));
 }
 
 }  // namespace hms_cpap

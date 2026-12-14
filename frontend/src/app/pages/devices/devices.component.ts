@@ -15,6 +15,7 @@ import {
   errorText, groupKeys, hostOf, latestCommand, latestConfigValues, recordingWarning, releaseLine, riskyGroups,
   switchView, groupCode, ds2PairView, ds2PairRunning, ds2RefusalKey, ds2Reads, ds2NextRead, isIsoDay,
   as11ResetRefusalKey, ClockChoice, ClockDraft, ClockView, Reread, clockChanged, clockDifference, clockDraftOf,
+  isRingClock,
   clockSettingOf, filterZones, fixedOffsets, hasDangerActions, learnedOffer, rereadLine, cloudSwitchState, muleLimited,
   muleAs11Forgettable, muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText,
 } from './devices-model';
@@ -1246,8 +1247,10 @@ export class DevicesComponent implements OnInit, OnDestroy {
     return this.clockEdits[d.key];
   }
 
-  /** "Same as this computer (America/New_York, UTC-05:00 now)". */
+  /** "Same as this computer (America/New_York, UTC-05:00 now)"; on the ring's
+   *  card "Same as the Machine clock" (SDD-074, amended 2026-12-14). */
   hostLine(c: ClockView): string {
+    if (isRingClock(c)) return this.t.instant('devices.clock.ringDefault');
     return c.host_zone
       ? this.t.instant('devices.clock.host', { zone: c.host_zone, offset: c.host_offset_text })
       : this.t.instant('devices.clock.hostNoZone', { offset: c.host_offset_text });
@@ -1452,6 +1455,7 @@ export class DevicesComponent implements OnInit, OnDestroy {
   /** "Same as this computer (UTC-05:00 now)", "UTC+10:00" or a zone with its offset now. */
   clockSummary(c: ClockView): string {
     // The zone's name is in the picker; the line keeps to the offset.
+    if (c.kind === 'host' && isRingClock(c)) return this.t.instant('devices.clock.ringDefault');
     if (c.kind === 'host') return this.t.instant('devices.clock.hostNoZone', { offset: c.host_offset_text });
     if (c.kind === 'fixed') return 'UTC' + c.setting;
     return `${c.setting} (UTC${c.offset_text})`;

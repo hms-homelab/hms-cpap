@@ -121,6 +121,8 @@ set(TEST_SOURCES
     utils/test_MachineClock.cpp
     # SDD-074: each machine is read on its own clock.
     utils/test_MachineZone.cpp
+    # SDD-074 decision 8, amended 2026-12-14: no Ring clock is the Machine clock.
+    utils/test_RingOnMachineClock.cpp
     database/test_MachineClockBackends.cpp
     services/test_MachineClockNights.cpp
     utils/test_DbProbeCli.cpp
