@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.0.2] - 2026-12-13
+
 ### Fixed
 - **Pairing an AirSense 11 through a Mule & Miner says how it went.** The
   Devices page showed only that the command was sent, never the unit's
@@ -16,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   paired machine by its serial when the unit does not report a name, and a
   pairing the machine dropped now reads as dropped ("pair it again") instead
   of "Paired", with any other error the unit reports shown under it.
+
+### Changed
+- **The 32-bit Raspberry Pi build runs on its own.** It has its own workflow,
+  "Raspberry Pi (32-bit)", that can be started by hand from the Actions tab
+  on any branch to get the Pi zip without the rest of the pipeline. Releases
+  build the Pi zip through the same file, unchanged.
 
 ## [9.0.1] - 2026-12-13
 
