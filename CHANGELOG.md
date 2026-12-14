@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.0.3] - 2026-12-14
+
+### Added
+- **German (Deutsch) (#233).** Thanks to @jensmc. The web UI, the PDF
+  clinician and compliance reports and the data-move page are available in
+  German. The browser's language picks it, or the language switcher in the
+  navigation bar.
+- **A Sleep Bridge tells CpapDash when its capture overflows.** The bridge's
+  overflow counters (overflows, those during a machine's write, and torn
+  writes dropped) go to CpapDash with this install's health, only when one of
+  them moved, so a machine that writes faster than the bridge keeps up is
+  seen without a diagnostics file.
+- **A ResMed night's Cheyne-Stokes stretches show on its chart.** The
+  machine writes each stretch of Cheyne-Stokes breathing into the night's CSL
+  file as a start and an end, and hms-cpap kept the file but never read it.
+  With parser 12.12.0 each stretch becomes a Cheyne-Stokes event with its
+  length, drawn as a shaded span on the night's chart like the other events.
+  It counts toward no index and is not added to the longest event or the time
+  in apnea. An AirSense 11 read over Bluetooth gets them too, since its CSL is
+  written from the machine's own marks. Re-read a night to fill in its
+  stretches.
+- **A Löwenstein prisma through a Mule & Miner.** A Mule & Miner whose miner
+  reads a prisma SMART max over Bluetooth (hms-mm 2.1.0 or newer) now shows
+  it on its Devices card: a prisma choice under "Reads from", pairing with
+  the four digits the machine shows, typed on the page, Read last night,
+  and Forget this prisma. Its nights are
+  recorded exactly as a prisma read over this computer's own Bluetooth: the
+  live values while the blower runs (the machine's own messages, passed on
+  byte for byte), the summary-only night when therapy stops, and the
+  after-night read with the machine's statistics, in the same night list
+  and the same files for OSCAR. The miner reads the night by itself when
+  therapy stops and holds it; hms-cpap asks for it as soon as the unit says
+  it holds one, and never while therapy runs. Reached on the unit's local
+  socket as `prisma_bond`, `prisma_read`, binary kind 9 (the read) and kind
+  10 (one live message), and `config {"ble_machine": "prisma"}`.
+
+### Changed
+- **One recorder for a prisma's messages.** The direct Bluetooth read and a
+  Mule & Miner's frames go through the same code for the runs, the nights
+  and the after-night answers, so a night lands the same whichever reads it.
+- **A clearer Mule & Miner card.** "Reads from" is one choice (Card,
+  AirSense 11, DreamStation 2, Löwenstein prisma) instead of a checkbox per
+  machine, with the O2 ring as its own checkbox. The machine it reads gets
+  one highlighted block, named after it, with a status chip, its live values,
+  its facts and only its own actions; a machine not paired yet shows numbered
+  steps with the code field inline (the AirSense 11 pairing moved there from
+  More). The unit's own part follows: "Sends to" as two radios with Apply,
+  Restart and Reset Wi-Fi on the left, Remove from hms-cpap on the right.
+  Which board Restart restarts is under More. Every button sends the same
+  command as before.
+
+### Fixed
+- **The last seconds of a Bluetooth gap recovered from the machine are kept
+  (#212).** Thanks to @bigfeetneedbigboots. A BRP file holds its samples in
+  records of a fixed length (4 s for flow read back from the AirSense 11's
+  stored pages), and only whole records were written, so what came after the
+  last one was dropped: a recovered gap with 273 flow and pressure samples
+  kept 250 and lost its final 3.68 s. With parser 12.13.0 the last record is
+  written too, the samples it lacks marked as no data, and read back as
+  exactly the samples there were. The same goes for the last part of a
+  second of a streamed night's BRP. An EDF reader that does not know the
+  no-data marker may show the last fraction of a second of
+  such a file as one out-of-range value.
+- **An O2 ring with no Ring clock follows the Machine clock, not this
+  computer's.** When the Machine clock was set to another zone than the
+  computer's (a Docker install runs on UTC), every ring recording was moved
+  by the difference: a CSV that printed 23:20 was stored, and sent to
+  CpapDash, as 15:20 Los Angeles time. Now a ring with no Ring clock is read
+  on the Machine clock and nothing is moved, and the O2Ring-S clock
+  correction aims an unset ring at the Machine clock too (still only up to
+  14 minutes unless the Ring clock is a time zone). On the Devices page the
+  ring's default reads "Same as the Machine clock". Nights already stored are
+  not read again: import the ring's files or CSVs again to correct them.
+- **If your CPAP keeps a fixed offset and your ring follows daylight saving**
+  (for example a machine on UTC+10 and a ring on Sydney time), set the Ring
+  clock to the ring's time zone on the Devices page. Otherwise its
+  recordings sit an hour off the CPAP during daylight saving.
+- **The CpapDash index is centred in its ring.** Since 8.4.0 the Dashboard's
+  7-night score and last night's sat a few pixels low in their circles.
+
 ## [9.0.2] - 2026-12-13
 
 ### Fixed

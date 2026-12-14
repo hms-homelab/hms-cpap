@@ -1,0 +1,45 @@
+{
+  "logs": {
+    "title": "Protokolle",
+    "lineCount": "{{n}} Zeilen",
+    "disabled": "Protokollierung deaktiviert",
+    "lineSelectTitle": "Wie viele Zeilen angezeigt werden",
+    "lastN": "letzte {{n}}",
+    "refresh": "Aktualisieren",
+    "refreshTitle": "Neu laden",
+    "autoTitle": "Alle 5 Sekunden neu laden",
+    "autoOn": "Auto: ein",
+    "autoOff": "Auto: aus",
+    "download": "Herunterladen",
+    "downloadTitle": "Als Datei speichern",
+    "copy": "In die Zwischenablage kopieren",
+    "copied": "Kopiert",
+    "enableHint": "Schalten Sie die Protokollierung in den Einstellungen ein und starten Sie neu, dann erscheint die Datei unter",
+    "truncated": "{{shown}} Zeilen werden angezeigt. Scrollen Sie nach oben, um ältere zu laden.",
+    "empty": "Noch nichts protokolliert.",
+    "reading": "Protokoll wird gelesen…"
+  },
+  "upload": {
+    "title": "Daten hochladen",
+    "zip": {
+      "heading": "CPAP-Daten (.zip oder .cpapcard)",
+      "hint": "Laden Sie eine ZIP-Datei Ihrer SD-Karte hoch: ResMed (die DATALOG-Ordner), Sefam S.Box, Löwenstein Prisma, BMC / React Health Luna, Resvent iBreeze oder Philips DreamStation 2 (der Ordner P-SERIES; die Dateien sind verschlüsselt und werden daher über Ihr eigenes OSCAR gelesen, einzurichten unter Einstellungen, Datenquelle). Die Karte wird an ihren Dateien erkannt, und jede noch nicht gespeicherte Nacht wird automatisch hinzugefügt und ausgewertet. Eine .cpapcard-Datei aus CpapDash Desktop (Export for HMS CPAP) bringt außerdem einer hierher übertragenden Sleep Bridge den Kartenaufbau bei.",
+      "idle": ".zip oder .cpapcard hierher ziehen oder zum Auswählen klicken",
+      "uploading": "Wird hochgeladen...",
+      "imported": "{{count}} Nacht/Nächte importiert",
+      "layoutKept": "Kartenaufbau gespeichert: {{count}} Sleep Bridge(s) werden ihn verwenden.",
+      "layoutKeptNoBridge": "Kartenaufbau gespeichert. Die nächste Sleep Bridge, die sich hier verbindet, verwendet ihn.",
+      "layoutOff": "Kartenaufbau für die Sleep Bridge gespeichert, die in den Einstellungen ausgeschaltet ist.",
+      "layoutRefused": "Kartenaufbau nicht gespeichert: {{error}} Ihre Nächte werden trotzdem importiert.",
+      "layoutNotTaken": "{{sender}} verwendet ihn nicht: {{reason}}"
+    },
+    "oxi": {
+      "heading": "O2Ring-Oximetriedaten (.csv oder .vld)",
+      "hintPre": "Laden Sie einen CSV-Export des Wellue / Viatom „O2 Ring“ hoch (in der Viatom-App",
+      "hintPost": "über CSV teilen). SpO₂ und Puls werden als Oximetrie-Sitzung hinzugefügt. Eine .vld-Datei vom Ring selbst funktioniert auch.",
+      "idle": ".csv oder .vld hierher ziehen oder zum Auswählen klicken",
+      "importing": "Wird importiert...",
+      "result": "{{samples}} Messwerte, mittlerer SpO₂ {{avg}} %"
+    }
+  }
+}

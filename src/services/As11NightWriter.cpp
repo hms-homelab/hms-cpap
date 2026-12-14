@@ -91,8 +91,9 @@ bool writeFileAtomic(const fs::path& path, const std::vector<uint8_t>& bytes) {
 
 // A card file of the night, written whole and moved into place, then noted for
 // the CpapDash uploader (platform SDD-059 D3) once it is on disk. Nothing to
-// write (an EDF of no whole record, as a segment under a second makes for its
-// BRP) writes no file: a card has no empty EDF, and an empty one is not noted.
+// write (an EDF of no sample) writes no file: a card has no empty EDF, and an
+// empty one is not noted. A segment under a second has a BRP of one part
+// record, its samples then the no-data marker (issue #212).
 bool writeCardFile(const fs::path& root, const fs::path& path, const std::vector<uint8_t>& bytes,
                    const std::string& serial) {
     if (bytes.empty()) return false;

@@ -1,0 +1,83 @@
+{
+  "equipment": {
+    "title": "Zubehör",
+    "loading": "Zubehör wird geladen...",
+    "profile": {
+      "new": "Neues Profil",
+      "namePlaceholder": "Profilname",
+      "create": "Anlegen",
+      "rename": "Profil umbenennen",
+      "delete": "Profil löschen"
+    },
+    "group": {
+      "machine": "Gerät",
+      "accessories": "Zubehörteile",
+      "cleaning": "Reinigung"
+    },
+    "empty": {
+      "machine": "Noch kein Gerät in diesem Profil.",
+      "accessories": "Noch keine Zubehörteile in diesem Profil.",
+      "cleaning": "Noch kein Reinigungsplan."
+    },
+    "cleaning": {
+      "addSuggested": "Vorgeschlagene Aufgaben hinzufügen",
+      "adding": "Wird hinzugefügt...",
+      "suggestHint": "Die Vorschläge passen zum Zubehör dieser Zusammenstellung und sind zunächst alle ausgeschaltet.",
+      "switchOn": "Einschalten",
+      "switchOff": "Ausschalten",
+      "markDone": "Als erledigt markieren",
+      "remove": "Entfernen",
+      "every": "Alle (Tage)",
+      "at": "Um",
+      "starting": "Beginnt",
+      "lastDone": "Zuletzt erledigt am {{date}}"
+    },
+    "state": {
+      "off": "Aus",
+      "dueNow": "Jetzt fällig",
+      "dueLaterToday": "Heute noch fällig",
+      "overdueOne": "Seit 1 Tag überfällig",
+      "overdueMany": "Seit {{days}} Tagen überfällig",
+      "dueInOne": "In 1 Tag fällig",
+      "dueInMany": "In {{days}} Tagen fällig",
+      "untracked": "Nicht verfolgt",
+      "supplyOverdueOne": "1 Tag überfällig",
+      "supplyOverdueMany": "{{days}} Tage überfällig",
+      "supplyLeftOne": "Noch 1 Tag",
+      "supplyLeftMany": "Noch {{days}} Tage"
+    },
+    "add": {
+      "placeholder": "Zubehör hinzufügen...",
+      "button": "Hinzufügen"
+    },
+    "item": {
+      "unnamed": "Ohne Namen",
+      "edit": "Bearbeiten",
+      "remove": "Entfernen",
+      "brand": "Marke",
+      "model": "Modell",
+      "inUseSince": "In Gebrauch seit",
+      "replaceEvery": "Austausch alle (Tage)",
+      "defaultDays": "Standard {{days}}",
+      "notTracked": "Nicht verfolgt",
+      "inUseSinceLabel": "In Gebrauch seit {{date}}",
+      "replaceBy": "Austauschen bis {{date}}"
+    },
+    "confirm": {
+      "removeItem": "Diesen Eintrag ({{type}}) entfernen?",
+      "removeProfile": "Profil \"{{name}}\" mit allem Inhalt entfernen?"
+    },
+    "errors": {
+      "removeFailed": "Der Eintrag konnte nicht entfernt werden.",
+      "loadFailed": "Das Zubehör konnte nicht geladen werden.",
+      "suggestFailed": "Vorgeschlagene Aufgaben konnten nicht hinzugefügt werden.",
+      "markDoneFailed": "Konnte nicht als erledigt markiert werden.",
+      "removeTaskFailed": "Die Aufgabe konnte nicht entfernt werden.",
+      "saveFailed": "Die Änderung konnte nicht gespeichert werden.",
+      "createProfileFailed": "Das Profil konnte nicht angelegt werden.",
+      "renameProfileFailed": "Das Profil konnte nicht umbenannt werden.",
+      "removeProfileFailed": "Das Profil konnte nicht entfernt werden.",
+      "replaceEveryNotNumber": "„Austausch alle“ muss eine Anzahl von Tagen sein."
+    }
+  }
+}

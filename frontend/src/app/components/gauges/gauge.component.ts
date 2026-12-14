@@ -3,6 +3,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import Chart from 'chart.js/auto';
+import { figureTop } from './gauge-text';
 
 /** One stretch of a gauge's scale, drawn faintly along the track. */
 export interface GaugeZone { from: number; to: number; color: string; }
@@ -76,8 +77,8 @@ const tickPlugin = {
     <div class="g" [style.width.px]="size">
       <div class="box" [style.width.px]="size" [style.height.px]="arc ? size * 0.84 : size">
         <canvas #cv [width]="size" [height]="size"></canvas>
-        <div class="val" [style.color]="shownColor" [style.font-size.px]="size * (arc ? 0.21 : textScale)"
-             [style.top.px]="size / 2 - size * (unit ? 0.14 : 0.11)">
+        <div class="val" [class.alone]="!unit" [style.color]="shownColor"
+             [style.font-size.px]="size * (arc ? 0.21 : textScale)" [style.top.px]="textTop">
           {{ text }}<span class="unit" *ngIf="unit">{{ unit }}</span>
         </div>
       </div>
@@ -91,6 +92,9 @@ const tickPlugin = {
     canvas { display: block; }
     .val { position: absolute; left: 0; right: 0; text-align: center; font-weight: 700; line-height: 1.05;
            font-variant-numeric: tabular-nums; }
+    /* Centred on the digits, not on their line: a font's own space above and
+       below them is uneven. A browser without text-box centres the line. */
+    .val.alone { transform: translateY(-50%); text-box: trim-both cap alphabetic; }
     .unit { display: block; color: #888; font-size: 0.68rem; font-weight: 500; }
     .lab { color: #aaa; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 2px;
            text-align: center; white-space: nowrap; }
@@ -124,6 +128,8 @@ export class GaugeComponent implements AfterViewInit, OnChanges, OnDestroy {
     if (this.color) return this.color;
     return this.value === null ? TONE.neutral : zoneColor(this.zones, this.value);
   }
+
+  get textTop(): number { return figureTop(this.size, !!this.unit); }
 
   ngAfterViewInit(): void { this.draw(); }
   ngOnChanges(): void { if (this.cv) this.draw(); }

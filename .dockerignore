@@ -19,6 +19,7 @@ frontend/node_modules/
 frontend/dist/
 frontend/.angular/
 frontend/src/app/i18n/en.json
+frontend/src/app/i18n/de.json
 frontend/src/app/i18n/es.json
 frontend/src/app/i18n/fr.json
 frontend/src/app/i18n/pt.json

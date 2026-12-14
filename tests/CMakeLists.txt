@@ -121,6 +121,8 @@ set(TEST_SOURCES
     utils/test_MachineClock.cpp
     # SDD-074: each machine is read on its own clock.
     utils/test_MachineZone.cpp
+    # SDD-074 decision 8, amended 2026-12-14: no Ring clock is the Machine clock.
+    utils/test_RingOnMachineClock.cpp
     database/test_MachineClockBackends.cpp
     services/test_MachineClockNights.cpp
     utils/test_DbProbeCli.cpp
@@ -333,6 +335,8 @@ set(TEST_SOURCES
     mule/test_MuleFirmware.cpp
     # SDD-065: a DreamStation 2 read through a unit, a synthetic .ds2r.
     mule/test_MuleDs2.cpp
+    # SDD-085: a prisma read through a unit, its frames as kind 10 and 9.
+    mule/test_MulePrisma.cpp
     # SDD-065 D8: the card tree placed from the miner's card files.
     services/test_Ds2CardTree.cpp
     # The Devices page's one read, its names and forgotten devices, and the
@@ -511,6 +515,16 @@ if(BUILD_WITH_WEB AND NOT WIN32)
         ${CMAKE_SOURCE_DIR}/src/services/LiveHub.cpp
         # SDD-093: the live night reads the STR for the mask off.
         ${CMAKE_SOURCE_DIR}/src/utils/StrMaskOff.cpp
+        # SDD-085: a Mule & Miner's prisma is recorded as the direct read records it.
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaRecorder.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaStore.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaLiveStats.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaRuns.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaNight.cpp
+        ${CMAKE_SOURCE_DIR}/src/clients/PrismaProtocol.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaStatistics.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaIngestion.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/SyncFolderState.cpp
         ${STR_LAYOUTS_SOURCE}
     )
     # CURL::libcurl: the Mule & Miner's firmware updater (src/mule/MuleFirmware.cpp)

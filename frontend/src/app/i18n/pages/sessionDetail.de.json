@@ -1,0 +1,68 @@
+{
+  "sessionDetail": {
+    "overview": "Übersicht",
+    "gauges": {
+      "duration": "Dauer",
+      "events": "Ereignisse"
+    },
+    "stats": {
+      "night": "Nacht",
+      "view": "Im Ausschnitt",
+      "about": "Woher diese Zahlen stammen",
+      "basis": "Berechnet aus den Werten, die das Diagramm zeichnet: einer pro Minute für die Gerätesignale, alle paar Sekunden für den Ring, einer pro Atemzug für die Flusslimitation je Atemzug. OSCAR verwendet die Daten der Karte in voller Auflösung, daher stimmen die Zahlen nicht exakt überein."
+    },
+    "oximetryFrom": "Oximetrie - {{device}}",
+    "summaryOnly": "Nur Zusammenfassung: über das Bluetooth der prisma gelesen, während hms-cpap verbunden war. Über Bluetooth kommen kein AHI, keine Ereignisse und keine Kurven; die vollständige Nacht liegt auf der SD-Karte. Wird nicht nach OSCAR exportiert.",
+    "summaryPressure": "Druck (Median)",
+    "summaryLeak": "Leckage (Median)",
+    "summaryBreath": "Atemfrequenz (Median)",
+    "oximetryOnly": "Nur Oximetrie ({{device}}); für diese Nacht wurde keine CPAP-Sitzung aufgezeichnet",
+    "oximetryUpload": "Hochladen",
+    "expandHint": "(zum Aufklappen anklicken)",
+    "eventDistribution": "Ereignisverteilung",
+    "notClassified": "Dieses Gerät meldet Apnoen, ohne anzugeben, ob sie obstruktiv oder zentral waren, und markiert keine Hypopnoen. Für diese Nacht gibt es keine Aufschlüsselung.",
+    "live": "LIVE",
+    "refreshing": "Aktualisierung alle 65 s",
+    "loadingSignals": "Signaldaten werden geladen...",
+    "noSignalData": "Für diese Sitzung sind keine Signaldaten vorhanden.",
+    "resetZoom": "Zoom zurücksetzen",
+    "fullScreen": "Vollbild",
+    "closeFullScreen": "Vollbild schließen",
+    "close": "Schließen",
+    "odiTitle": "Sauerstoffentsättigungsindex: Entsättigungen von {{pct}} % oder mehr pro Stunde",
+    "desatBadge": "Entsätt.",
+    "breathFlowLimitation": "Flusslimitation je Atemzug",
+    "breathHint": "Zoomen Sie auf höchstens eine Minute (Mausrad oder zwei Finger), um jeden Atemzug zu sehen.",
+    "eventType": {
+      "obstructive": "Obstruktive Apnoe",
+      "central": "Zentrale Apnoe",
+      "hypopnea": "Hypopnoe",
+      "apnea": "Apnoe (nicht klassifiziert)",
+      "clearAirway": "Apnoe bei offenen Atemwegen",
+      "rera": "RERA",
+      "csr": "Cheyne-Stokes-Atmung",
+      "flowLimitation": "Flusslimitation",
+      "periodicBreathing": "Periodische Atmung",
+      "largeLeak": "Große Leckage",
+      "vibratorySnore": "Vibrationsschnarchen",
+      "desaturation": "Entsättigung",
+      "other": "Sonstiges"
+    },
+    "pressure": {
+      "legendTherapy": "Vom Gerät abgegeben",
+      "legendMask": "An der Maske gemessen",
+      "noteTherapy": "Die durchgezogene Linie ist der Druck, den Ihr Gerät abgegeben hat. Die gestrichelte Linie wird an der Maske gemessen; mit EPR fällt sie bei jedem Ausatmen ab.",
+      "noteTherapyOnly": "Der Druck, den Ihr Gerät abgegeben hat.",
+      "noteMask": "An der Maske gemessen. Für diese Nacht gibt es keine Aufzeichnung des Therapiedrucks.",
+      "noteTherapyMeasured": "Die durchgezogene Linie ist der Druck, den Ihr Gerät abgegeben hat. Die gestrichelte Linie ist der vom Gerät gemessene Druck; er steigt und fällt mit jedem Atemzug.",
+      "noteMeasured": "Der von Ihrem Gerät gemessene Druck. Für diese Nacht gibt es keine Aufzeichnung des Therapiedrucks."
+    },
+    "pressureLive": {
+      "chip": "am Sitzungsende",
+      "flowOnly": "Während die Sitzung läuft, zeichnet dieses Gerät nur den Atemfluss auf. Der Druck gelangt erst am Ende der Sitzung auf die Karte.",
+      "pendingTitle": "Der Druck kommt, wenn die Sitzung endet.",
+      "pendingPhilips": "Dieses Philips-Gerät schreibt den Druck erst beim Absetzen der Maske auf die Karte. Bis dahin zeigen die Diagramme, was der Atemfluss hergibt: Ihre Atmung, deren Frequenz und Rhythmus.",
+      "deliveredPhilips": "Der vom Gerät abgegebene Druck, so wie es ihn schreibt: ein 2-Minuten-Mittel, ergänzt am Ende jeder Sitzung."
+    }
+  }
+}

@@ -136,7 +136,8 @@ const char* PrismaBleReader::linkCode(LinkState s) {
 PrismaBleReader::PrismaBleReader(std::string data_dir, std::string address,
                                  std::shared_ptr<ble::ITransport> transport, Timeouts t)
     : data_dir_(std::move(data_dir)), address_(ble::lower(std::move(address))), transport_(std::move(transport)),
-      t_(t), store_(data_dir_), live_(std::make_shared<PrismaLiveStats>()) {}
+      t_(t), store_(data_dir_), live_(std::make_shared<PrismaLiveStats>()),
+      recorder_(store_, live_, [this] { return nowS(); }) {}
 
 PrismaBleReader::~PrismaBleReader() { stop(); }
 
@@ -153,8 +154,7 @@ bool PrismaBleReader::paired() const {
 std::optional<PrismaStore::Paired> PrismaBleReader::pairedMachine() const { return store_.load().paired; }
 
 void PrismaBleReader::setNightListener(std::function<void(const Json::Value&)> f) {
-    std::lock_guard<std::mutex> lk(mtx_);
-    on_night_ = std::move(f);
+    recorder_.setNightListener(std::move(f));
 }
 
 void PrismaBleReader::setTherapyListener(std::function<void(prisma::Therapy)> f) {
@@ -278,78 +278,22 @@ void PrismaBleReader::dispatch(Conn& c, const prisma::Message& m, const std::str
     }
     // An answer to one of ours reuses our id (a nack too).
     if (c.waiting.count(m.mid)) c.replies[m.mid] = m;
-    if (serial.empty()) return;   // nothing is recorded before the machine said who it is
 
-    if (m.name == "onlinevalues_set") {
-        const auto v = prisma::parseOnlineValues(m.text());
-        if (!v) return;
-        live_->values(*v);
-        // The line comes only while the blower runs; a link made mid-run
-        // has not heard therapy start.
-        if (therapy_ != prisma::Therapy::Idle) {
-            if (!run_start_) openRun(serial, now);
-            run_last_ = now;
-            store_.runSample(serial, run_start_, PrismaStore::Sample{now, *v});
-        }
-        return;
-    }
-    if (m.name == "therapy_set") {
-        const auto t = prisma::parseTherapy(m.text());
-        if (t == prisma::Therapy::Unknown || t == therapy_) return;
-        // Amendment A: the stop is the read's moment (the machine goes to
-        // standby and drops Bluetooth soon after). Done by the link loop
-        // right after this message, on this link.
-        if (t == prisma::Therapy::Idle && therapy_ == prisma::Therapy::On) stop_pull_due_ = true;
-        therapy_ = t;
-        live_->therapy(t);
-        std::function<void(prisma::Therapy)> cb;
-        {
-            std::lock_guard<std::mutex> lk(mtx_);
-            link_.therapy = prisma::therapyName(t);
-            cb = on_therapy_;
-        }
-        if (t == prisma::Therapy::On && !run_start_) openRun(serial, now);
-        if (t == prisma::Therapy::Idle && run_start_) closeRun(serial, now, "therapy_off");
-        if (cb) cb(t);
-        return;
-    }
-    if (m.name == "configuration_set") {
-        const std::string fw = prisma::firmwareOf(prisma::trimPadding(m.payload));
-        if (!fw.empty()) store_.noteFirmware(serial, fw, now);
-    }
-}
-
-void PrismaBleReader::openRun(const std::string& serial, long long at) {
-    run_start_ = at;
-    run_last_ = at;
-    store_.runStarted(serial, at);
-    std::cout << kTag << "therapy run started" << std::endl;
-}
-
-void PrismaBleReader::closeRun(const std::string& serial, long long at, const std::string& by) {
-    if (!run_start_) return;
-    const long long start = run_start_;
-    store_.runEnded(serial, start, at, by);
-    run_start_ = 0;
-    run_last_ = 0;
-    std::cout << kTag << "therapy run ended (" << by << "), " << (at - start) << " s" << std::endl;
-    rebuildNight(serial, PrismaStore::sleepDay(start));
-}
-
-void PrismaBleReader::rebuildNight(const std::string& serial, const std::string& sleep_day) {
-    const auto night = prisma_night::summarize(serial, sleep_day, store_.runs(serial, sleep_day), nowS(),
-                                               store_.statistics(serial, sleep_day));
-    if (night.isNull()) return;
-    if (!store_.writeNight(serial, night)) {
-        std::cerr << kTag << "could not write the night of " << sleep_day << std::endl;
-        return;
-    }
-    std::function<void(const Json::Value&)> cb;
+    // What the machine says is recorded the same way a Mule & Miner's frames
+    // are (PrismaRecorder): the runs, the live figures, the nights.
+    const auto h = recorder_.hear(m, serial);
+    if (!h.therapy_changed) return;
+    // Amendment A: the stop is the read's moment (the machine goes to
+    // standby and drops Bluetooth soon after). Done by the link loop right
+    // after this message, on this link.
+    if (h.stopped) stop_pull_due_ = true;
+    std::function<void(prisma::Therapy)> cb;
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        cb = on_night_;
+        link_.therapy = prisma::therapyName(h.therapy);
+        cb = on_therapy_;
     }
-    if (cb) cb(night);
+    if (cb) cb(h.therapy);
 }
 
 // ── pairing ────────────────────────────────────────────────────────────────
@@ -767,7 +711,7 @@ void PrismaBleReader::linkOnce() {
         link_.connected_since = nowS();
     }
     live_->connected(true);
-    therapy_ = prisma::Therapy::Unknown;
+    recorder_.linkUp();
     if (auto th = ask(*c, "therapy_get", t_.answer_ms, serial); th && th->name != "nack") {
         // dispatch already took it in (therapy_set under our id)
     }
@@ -776,7 +720,7 @@ void PrismaBleReader::linkOnce() {
         if (!firmware.empty()) store_.noteFirmware(serial, firmware, nowS());
     }
     health::model().deviceHeard("prisma_ble", serial, firmware);
-    std::cout << kTag << "connected to " << st.paired->name << " (therapy " << prisma::therapyName(therapy_) << ")"
+    std::cout << kTag << "connected to " << st.paired->name << " (therapy " << prisma::therapyName(recorder_.therapy()) << ")"
               << std::endl;
 
     // Held until it drops, a pairing is asked for, or the reader stops.
@@ -789,7 +733,7 @@ void PrismaBleReader::linkOnce() {
         // D2: never while therapy runs, nor while its state is not known: the
         // machine refuses sd2cloud during therapy (nack, 2026-12-01).
         // Amendment A: the stop asks by itself.
-        if ((read_requested_.load() || stop_pull_due_.load()) && therapy_ == prisma::Therapy::Idle)
+        if ((read_requested_.load() || stop_pull_due_.load()) && recorder_.therapy() == prisma::Therapy::Idle)
             doRead(*c, serial);
         if (c->lost) break;
     }
@@ -799,10 +743,9 @@ void PrismaBleReader::linkOnce() {
     // Amendment A: the link went during therapy, so its stop will not be
     // heard here. The bundle stays on the machine (read 10 min after a stop
     // once): the next link that finds it idle reads it, never during therapy.
-    if (lost && therapy_ == prisma::Therapy::On) stop_pull_due_ = true;
+    if (lost && recorder_.therapy() == prisma::Therapy::On) stop_pull_due_ = true;
     if (lost) quick_retry_ = true;
-    if (run_start_) closeRun(serial, run_last_ ? run_last_ : nowS(), "link_lost");
-    therapy_ = prisma::Therapy::Unknown;
+    recorder_.linkLost(serial);
     live_->connected(false);
     if (lost) {
         std::cout << kTag << "the link dropped (" << err_text << ")" << std::endl;
@@ -874,29 +817,13 @@ void PrismaBleReader::doRead(Conn& c, const std::string& serial) {
             continue;
         }
         if (!m->crc_ok) errors.push_back(std::string("a damaged frame in ") + m->name);
-        if (store_.writeRaw(serial, m->name, m->payload, r.at).empty()) {
+        // Stored and applied as a Mule & Miner's read is (PrismaRecorder).
+        if (!recorder_.storeAnswer(serial, *m, r.at, errors)) {
             storage_failed = true;
             errors.push_back(std::string("could not store ") + m->name);
             continue;
         }
         ++r.files;
-        if (m->name == "sd2cloud_set") {
-            // Amendment A: the machine's own days, provisional, beside the
-            // raw bundle; each day's night is written again with them.
-            if (const auto b = prisma_stats::decode(prisma::trimPadding(m->payload))) {
-                for (const auto& d : b->days) {
-                    if (d.sleep_day.empty()) continue;
-                    if (!store_.writeStatistics(serial, d.sleep_day, prisma_stats::toJson(d))) continue;
-                    rebuildNight(serial, d.sleep_day);
-                }
-            } else {
-                errors.push_back("the bundle's statistics could not be read");
-            }
-        }
-        if (m->name == "configuration_set") {
-            const std::string fw = prisma::firmwareOf(prisma::trimPadding(m->payload));
-            if (!fw.empty()) store_.noteFirmware(serial, fw, r.at);
-        }
     }
     r.ok = errors.empty() && r.files == static_cast<int>(std::size(reads));
     r.code = r.ok              ? "ok"

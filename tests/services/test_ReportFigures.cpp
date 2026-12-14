@@ -573,7 +573,7 @@ TEST(ReportRequests, ARuleOnAnotherKindIsIgnoredAndTheLanguageIsOneOfFive) {
     b["language"] = "hu";
     EXPECT_FALSE(parseReportRequest(b, 4.0, r));
     EXPECT_EQ(r.language, "hu");
-    b["language"] = "de";
+    b["language"] = "it";
     EXPECT_FALSE(parseReportRequest(b, 4.0, r));
     EXPECT_EQ(r.language, "en") << "anything else is English";
 }

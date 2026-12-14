@@ -53,6 +53,7 @@ namespace mule {
 class MuleService;
 class FirmwareUpdater;
 class MuleDs2;
+class MulePrisma;
 }  // namespace mule
 namespace sleepbridge {
 class SleepBridgeService;
@@ -72,6 +73,7 @@ struct RouteDeps {
     mule::MuleService*               mule{nullptr};
     mule::FirmwareUpdater*           updater{nullptr};
     mule::MuleDs2*                   mule_ds2{nullptr};   // SDD-065: each unit's "ds2_local"
+    mule::MulePrisma*                mule_prisma{nullptr};   // SDD-085: each unit's "prisma_local"
     sleepbridge::SleepBridgeService* bridges{nullptr};
     sleepbridge::ReleaseFeed*        feed{nullptr};
     DevicesStore*                    store{nullptr};

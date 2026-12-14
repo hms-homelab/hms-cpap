@@ -3,6 +3,7 @@
 #include "services/As11CardEdf.h"
 
 #include <cpapdash/parser/EDFFile.h>
+#include <cpapdash/parser/EDFParser.h>
 
 #include <chrono>
 #include <cmath>
@@ -504,4 +505,104 @@ TEST(As11CardEdf, TheHeaderTextIsTheCardsToo) {
     const auto sigs = decode(writeCardPLD(pld(4), 46, 3));
     EXPECT_EQ(sigs[0].pmax, 40.0);
     EXPECT_EQ(sigs[4].pmax, 90.0);
+}
+
+// ── Issue #212: the tail of a recovered gap ─────────────────────────────────
+// A recovery had 273 paired flow and pressure samples (6.25 Hz) in the stored
+// pages for a gap; the BRP kept 250, whole 4 s records of 25, and dropped 23
+// (3.68 s). The last record is now written, its 2 missing samples the no-data
+// marker, and read back as exactly the 273 there were.
+
+namespace {
+
+// `n` stored samples: flow in L/s, one breath a 4 s record, and mask pressure.
+std::pair<std::vector<double>, std::vector<double>> storedSamples(size_t n) {
+    std::vector<double> flow, mask;
+    for (size_t i = 0; i < n; i++) {
+        flow.push_back(0.5 * std::sin(2.0 * M_PI * static_cast<double>(i) / 25.0));
+        mask.push_back(9.0 + static_cast<double>(i % 7) * 0.1);
+    }
+    return {flow, mask};
+}
+
+std::unique_ptr<ParsedSession> parsedBrp(const std::vector<uint8_t>& brp) {
+    return EDFParser::parseSessionFromBuffers(brp.data(), brp.size(), nullptr, 0, nullptr, 0,
+                                              std::vector<EDFParser::ByteView>{}, "device-1",
+                                              "AirSense 11", "20261101_030000");
+}
+
+}  // namespace
+
+TEST(As11CardEdf, AStoredBrpKeepsTheTailOfARecoveredGap) {
+    const auto [flow, mask] = storedSamples(273);
+    const auto file = writeStoredBRP({2026, 11, 1, 3, 0, 0}, "23000000001", flow, mask, 46, 3);
+    ASSERT_FALSE(file.empty());
+    EXPECT_EQ(std::atoi(field(file, 236, 8).c_str()), 11) << "ten whole records and the 23 after them";
+    expectCardChecksums(file);   // the part record is sealed like any other
+
+    const auto sigs = decode(file);
+    ASSERT_EQ(sigs.size(), 3u);
+    ASSERT_EQ(sigs[0].samples.size(), 275u);
+    EXPECT_NE(sigs[0].samples[272], -32768);
+    EXPECT_EQ(sigs[0].samples[273], -32768) << "the samples it lacks are the no-data marker";
+    EXPECT_EQ(sigs[0].samples[274], -32768);
+    EXPECT_EQ(sigs[1].samples[273], -32768);
+    EXPECT_EQ(sigs[1].samples[274], -32768);
+
+    EDFFile edf;
+    ASSERT_TRUE(edf.open(file.data(), file.size()));
+    EXPECT_EQ(edf.dataRuns(), (std::vector<std::pair<int, int>>{{0, 11}}));
+    EXPECT_EQ(edf.dataSamples(edf.findSignal("Flow")), 273);
+    EXPECT_EQ(edf.dataSamples(edf.findSignalPrefix("Press")), 273);
+    std::vector<double> back;
+    edf.readSignal(edf.findSignal("Flow"), back);
+    for (size_t i = 0; i < 273; i++) EXPECT_NEAR(back[i], flow[i], 0.002) << "flow " << i;
+
+    // 273 samples at 6.25 Hz are 43.68 s: 43 whole seconds, not 40, not 44.
+    const auto session = parsedBrp(file);
+    ASSERT_TRUE(session);
+    EXPECT_EQ(session->duration_seconds.value_or(0), 43);
+    ASSERT_TRUE(session->session_start && session->session_end);
+    EXPECT_EQ(std::chrono::duration_cast<std::chrono::seconds>(*session->session_end -
+                                                               *session->session_start).count(), 43);
+}
+
+TEST(As11CardEdf, AStoredBrpOfWholeRecordsIsWrittenAsBefore) {
+    for (const size_t n : {size_t{250}, size_t{275}}) {
+        const auto [flow, mask] = storedSamples(n);
+        const auto file = writeStoredBRP({2026, 11, 1, 3, 0, 0}, "23000000001", flow, mask);
+        EXPECT_EQ(static_cast<size_t>(std::atoi(field(file, 236, 8).c_str())), n / 25);
+        expectCardChecksums(file);
+        for (const auto& s : decode(file))
+            if (s.label != "Crc16")
+                for (int v : s.samples) EXPECT_NE(v, -32768) << s.label << ": no marker in a whole record";
+        const auto session = parsedBrp(file);
+        ASSERT_TRUE(session);
+        EXPECT_EQ(session->duration_seconds.value_or(0), static_cast<int>(n / 25 * 4));
+    }
+    // The shorter of the two sets the length; none at all is no file.
+    const auto [flow, mask] = storedSamples(30);
+    const auto file = writeStoredBRP({2026, 11, 1, 3, 0, 0}, "23000000001", flow,
+                                     std::vector<double>(mask.begin(), mask.begin() + 26));
+    EXPECT_EQ(std::atoi(field(file, 236, 8).c_str()), 2);
+    EXPECT_TRUE(writeStoredBRP({2026, 11, 1, 3, 0, 0}, "23000000001", {}, {}).empty());
+}
+
+TEST(As11CardEdf, AStreamedBrpKeepsItsLastPartSecondToo) {
+    auto brp = brpOf(7);
+    brp.flow_lpm.resize(7 * 25 + 10);
+    brp.press_cmh2o.resize(7 * 25 + 10, 9.0);
+    for (size_t i = 7 * 25; i < brp.flow_lpm.size(); i++) brp.flow_lpm[i] = 20.0;
+    const auto file = writeCardBRP(brp, 46, 3);
+    EXPECT_EQ(std::atoi(field(file, 236, 8).c_str()), 8);
+    expectCardChecksums(file);
+    EDFFile edf;
+    ASSERT_TRUE(edf.open(file.data(), file.size()));
+    EXPECT_EQ(edf.dataSamples(edf.findSignal("Flow")), 185);
+    const auto session = parsedBrp(file);
+    ASSERT_TRUE(session);
+    EXPECT_EQ(session->duration_seconds.value_or(0), 7) << "7.4 s: 7 whole seconds";
+
+    const auto whole = writeCardBRP(brpOf(7), 46, 3);
+    EXPECT_EQ(std::atoi(field(whole, 236, 8).c_str()), 7) << "whole seconds as before";
 }

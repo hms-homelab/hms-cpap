@@ -15,13 +15,21 @@ import {
   errorText, groupKeys, hostOf, latestCommand, latestConfigValues, recordingWarning, releaseLine, riskyGroups,
   switchView, groupCode, ds2PairView, ds2PairRunning, ds2RefusalKey, ds2Reads, ds2NextRead, isIsoDay,
   as11ResetRefusalKey, ClockChoice, ClockDraft, ClockView, Reread, clockChanged, clockDifference, clockDraftOf,
+  isRingClock,
   clockSettingOf, filterZones, fixedOffsets, hasDangerActions, learnedOffer, rereadLine, cloudSwitchState, muleLimited,
   muleAs11Forgettable, muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText,
 } from './devices-model';
 import {
-  MuleDs2Pairing, muleDs2ErrorKey, muleDs2ModePayload, muleDs2On, muleDs2Pairing, muleDs2Reading, muleDs2RefusalKey,
-  muleDs2Switch,
+  MuleDs2Pairing, muleDs2ErrorKey, muleDs2On, muleDs2Pairing, muleDs2Reading, muleDs2RefusalKey,
 } from './mule-ds2-model';
+import {
+  MulePrismaPairing, mulePrismaCanRead, mulePrismaErrorKey, mulePrismaLinkKey, mulePrismaOn,
+  mulePrismaPairing, mulePrismaReading, mulePrismaRefusalKey,
+} from './mule-prisma-model';
+import {
+  MULE_SOURCES, MuleChip, MuleSendsTo, MuleSource, muleAs11NeedsPairing, muleMachineChip, muleMachineTitle,
+  muleReadsFrom, muleReadsFromPayload, muleReadsFromPending, muleSendsTo, muleSendsToCanApply,
+} from './mule-card-model';
 import {
   PrismaNightLine, isPrismaCode, prismaLinkKey, prismaNightLines, prismaPairRunning, prismaPairView, prismaRefusalKey,
 } from './prisma-model';
@@ -56,7 +64,7 @@ interface UpdateWarning {
   imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, OtaProgressComponent, BridgeSourceComponent,
             HaOwnerNoticeComponent, AppleWatchCardComponent],
   templateUrl: './devices.component.html',
-  styleUrls: ['./devices.component.css', './devices-clock.css', './devices-actions.css'],
+  styleUrls: ['./devices.component.css', './devices-clock.css', './devices-actions.css', './devices-mule.css'],
 })
 export class DevicesComponent implements OnInit, OnDestroy {
   answer: DevicesAnswer | null = null;
@@ -81,6 +89,9 @@ export class DevicesComponent implements OnInit, OnDestroy {
   restartTarget: Record<string, 'mule' | 'miner' | 'both'> = {};
   fileTarget: Record<string, 'mule' | 'miner'> = {};
   pairCode: Record<string, string> = {};
+  /** The Mule & Miner card: its AirSense 11 steps opened from "Pair again", and the "Sends to" pick. */
+  muleAs11Panel: Record<string, boolean> = {};
+  sendsToDraft: Record<string, MuleSendsTo> = {};
   /** The unit's printed pairing code, typed for the firmware check. */
   fwCode: Record<string, string> = {};
 
@@ -123,6 +134,9 @@ export class DevicesComponent implements OnInit, OnDestroy {
   muleDs2Panel: Record<string, boolean> = {};
   /** The import day being edited on this card; absent shows the saved one. */
   muleDs2ImportDraft: Record<string, string> = {};
+  /** SDD-085: a unit's prisma pairing panel, and the code typed from the machine's screen. */
+  mulePrismaPanel: Record<string, boolean> = {};
+  mulePrismaCode: Record<string, string> = {};
 
   // SDD-074: the Machine clock (the Ring clock on the ring's card), per card.
   readonly fixedOffsets = fixedOffsets();
@@ -461,19 +475,92 @@ export class DevicesComponent implements OnInit, OnDestroy {
     this.send(d, 'as11_pair', { cmd: 'as11_pair', cancel: true });
   }
 
+  // ── Mule & Miner card: reads from, the machine block, sends to ───────────
+
+  readonly muleSources = MULE_SOURCES;
+
+  muleSource(d: DeviceEntry): MuleSource {
+    return muleReadsFrom(d.detail);
+  }
+
+  /** One machine at a time: the one command the checkboxes sent before. */
+  muleSetSource(d: DeviceEntry, target: MuleSource): void {
+    const payload = muleReadsFromPayload(d.detail, target);
+    if (payload) this.send(d, 'switch', payload);
+  }
+
+  muleSourcePending(d: DeviceEntry): string {
+    return muleReadsFromPending(d.detail);
+  }
+
+  /** A mode change on its way: the choice waits for it (a refusal can be retried). */
+  muleSourceLocked(d: DeviceEntry): boolean {
+    const p = this.muleSourcePending(d);
+    return !!this.busy[d.key] || (!!p && p !== 'devices.mule.switchRefused') || d.present !== 'yes';
+  }
+
+  /** What this computer keeps for the machine the unit reads. */
+  private muleMachineLocal(d: DeviceEntry): any {
+    const s = this.muleSource(d);
+    return s === 'prisma' ? this.mulePrismaLocal(d) : s === 'ds2' ? this.muleDs2Local(d) : {};
+  }
+
+  muleMachineTitle(d: DeviceEntry): string {
+    const s = this.muleSource(d);
+    return s === 'card' ? this.t.instant('devices.muleCard.src.card') : muleMachineTitle(s, this.muleMachineLocal(d));
+  }
+
+  muleMachineChip(d: DeviceEntry): MuleChip | null {
+    return muleMachineChip(d.detail, this.muleMachineLocal(d), this.muleDs2Reading(d));
+  }
+
+  muleAs11NeedsPairing(d: DeviceEntry): boolean {
+    return muleAs11NeedsPairing(d.detail);
+  }
+
+  muleSendsTo(d: DeviceEntry): MuleSendsTo {
+    return muleSendsTo(this.sendsToDraft[d.key]);
+  }
+
+  muleSendsToCanApply(d: DeviceEntry): boolean {
+    return muleSendsToCanApply(this.sendsToDraft[d.key]);
+  }
+
+  /** Apply "the CpapDash cloud": the same question and command as before. */
+  muleApplySendsTo(d: DeviceEntry): void {
+    if (!this.muleSendsToCanApply(d)) return;
+    this.sendsToDraft[d.key] = 'here';
+    this.askCloud(d);
+  }
+
+  /** The unit's Firmware row: an offer, "up to date", the code ask or the release check's error. */
+  muleFwRowShown(d: DeviceEntry): boolean {
+    if (this.limited(d)) return false;
+    return !!(this.offer(d) || this.upToDate(d) || this.needsFwCode(d) || d.detail?.firmware?.manifest_error || d.detail?.ota);
+  }
+
+  /** A DreamStation 2 pairing on screen: opened, or the unit mid-pairing. */
+  muleDs2PairOpen(d: DeviceEntry): boolean {
+    const p = this.muleDs2Pair(d).phase;
+    return !!this.muleDs2Panel[d.key] || p === 'confirm' || p === 'confirming' || p === 'working';
+  }
+
+  /** A prisma pairing on screen: opened, or the unit mid-pairing. */
+  mulePrismaPairOpen(d: DeviceEntry): boolean {
+    const p = this.mulePrismaPair(d).phase;
+    return !!this.mulePrismaPanel[d.key] || p === 'code' || p === 'sending' || p === 'working';
+  }
+
+  /** The AirSense 11 steps opened again from "Pair again"; closing one asked cancels it. */
+  muleAs11ClosePanel(d: DeviceEntry): void {
+    this.muleAs11Panel[d.key] = false;
+    if (this.muleAs11Pair(d)?.key === 'devices.mule.pairWaiting') this.pairCancel(d);
+  }
+
   // ── Mule & Miner: a DreamStation 2 through the miner (SDD-065) ───────────
 
   muleDs2On(d: DeviceEntry): boolean {
     return muleDs2On(d.detail);
-  }
-
-  muleDs2Switch(d: DeviceEntry) {
-    return muleDs2Switch(d.detail);
-  }
-
-  /** The mode on or off: the miner restarts with it. */
-  muleDs2Toggle(d: DeviceEntry, on: boolean): void {
-    this.send(d, 'switch', muleDs2ModePayload(on));
   }
 
   /** What this computer keeps for the unit's DreamStation 2. */
@@ -535,6 +622,82 @@ export class DevicesComponent implements OnInit, OnDestroy {
       error: (e) => {
         this.busy[d.key] = false;
         this.note(d, this.t.instant(muleDs2RefusalKey(e?.error?.result)), true);
+      },
+    });
+  }
+
+  // ── Mule & Miner: a Löwenstein prisma through the miner (SDD-085) ───────
+
+  mulePrismaOn(d: DeviceEntry): boolean {
+    return mulePrismaOn(d.detail);
+  }
+
+  /** What this computer made of the unit's prisma. */
+  mulePrismaLocal(d: DeviceEntry): any {
+    return d.detail?.prisma_local ?? {};
+  }
+
+  mulePrismaPair(d: DeviceEntry): MulePrismaPairing {
+    return mulePrismaPairing(d.detail, this.now);
+  }
+
+  mulePrismaReading(d: DeviceEntry): boolean {
+    return mulePrismaReading(d.detail);
+  }
+
+  mulePrismaCanRead(d: DeviceEntry): boolean {
+    return mulePrismaCanRead(d.detail);
+  }
+
+  mulePrismaLinkKey(d: DeviceEntry): string {
+    return mulePrismaLinkKey(d.detail);
+  }
+
+  mulePrismaErrorText(token: string): string {
+    return this.t.instant(mulePrismaErrorKey(token), { error: token });
+  }
+
+  mulePrismaOpenPanel(d: DeviceEntry): void {
+    this.mulePrismaPanel[d.key] = true;
+  }
+
+  mulePrismaClosePanel(d: DeviceEntry): void {
+    this.mulePrismaPanel[d.key] = false;
+    if (this.mulePrismaPair(d).phase === 'code') this.send(d, 'prisma_bond', { cmd: 'prisma_bond', action: 'cancel' });
+  }
+
+  mulePrismaPairStart(d: DeviceEntry): void {
+    this.mulePrismaPanel[d.key] = true;
+    this.mulePrismaCode[d.key] = '';
+    this.send(d, 'prisma_bond', { cmd: 'prisma_bond', action: 'start' });
+  }
+
+  /** The four digits on the machine's screen. */
+  mulePrismaSendCode(d: DeviceEntry): void {
+    const code = (this.mulePrismaCode[d.key] ?? '').trim();
+    if (!/^[0-9]{4}$/.test(code)) {
+      this.note(d, this.t.instant('devices.prisma.errBadCode'), true);
+      return;
+    }
+    this.mulePrismaCode[d.key] = '';
+    this.send(d, 'prisma_bond', { cmd: 'prisma_bond', action: 'code', code });
+  }
+
+  askMulePrismaForget(d: DeviceEntry): void {
+    this.confirms.ask(d.key, 'prisma_bond', 'devices.mulePrisma.forgetConfirm', { cmd: 'prisma_bond', action: 'forget' });
+  }
+
+  mulePrismaReadNow(d: DeviceEntry): void {
+    this.busy[d.key] = true;
+    this.api.mulePrismaRead(d.id).subscribe({
+      next: () => {
+        this.busy[d.key] = false;
+        this.note(d, this.t.instant('devices.mulePrisma.readStarted'), false);
+        this.load(false);
+      },
+      error: (e) => {
+        this.busy[d.key] = false;
+        this.note(d, this.t.instant(mulePrismaRefusalKey(e?.error?.result)), true);
       },
     });
   }
@@ -1246,8 +1409,10 @@ export class DevicesComponent implements OnInit, OnDestroy {
     return this.clockEdits[d.key];
   }
 
-  /** "Same as this computer (America/New_York, UTC-05:00 now)". */
+  /** "Same as this computer (America/New_York, UTC-05:00 now)"; on the ring's
+   *  card "Same as the Machine clock" (SDD-074, amended 2026-12-14). */
   hostLine(c: ClockView): string {
+    if (isRingClock(c)) return this.t.instant('devices.clock.ringDefault');
     return c.host_zone
       ? this.t.instant('devices.clock.host', { zone: c.host_zone, offset: c.host_offset_text })
       : this.t.instant('devices.clock.hostNoZone', { offset: c.host_offset_text });
@@ -1452,6 +1617,7 @@ export class DevicesComponent implements OnInit, OnDestroy {
   /** "Same as this computer (UTC-05:00 now)", "UTC+10:00" or a zone with its offset now. */
   clockSummary(c: ClockView): string {
     // The zone's name is in the picker; the line keeps to the offset.
+    if (c.kind === 'host' && isRingClock(c)) return this.t.instant('devices.clock.ringDefault');
     if (c.kind === 'host') return this.t.instant('devices.clock.hostNoZone', { offset: c.host_offset_text });
     if (c.kind === 'fixed') return 'UTC' + c.setting;
     return `${c.setting} (UTC${c.offset_text})`;

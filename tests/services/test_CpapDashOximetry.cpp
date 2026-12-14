@@ -18,6 +18,8 @@
 #include "services/CpapDashStream.h"
 #include "services/OximetryImport.h"
 #include "services/OximetryOutbox.h"
+#include "utils/MachineClocks.h"
+#include "utils/MachineZone.h"
 #include "utils/OximetryDevice.h"
 
 #include <cpapdash/parser/O2RingSParser.h>
@@ -398,6 +400,36 @@ TEST_F(OutboxTest, ACsvUploadGoesAsHmsJsonOnTheWallClock) {
     EXPECT_EQ(body["clock"].asString(), "wall") << "a CSV carries the ring's printed clock only";
     EXPECT_EQ(body["samples"][0u][0u].asInt64(), 4076607600LL) << "2099-03-07 23:00:00 as printed";
     EXPECT_EQ(meta("export.csv.json")->source, "upload");
+}
+
+// SDD-074 decision 8, amended 2026-12-14 (ticket 210): a Machine clock on
+// another zone than this computer's, no Ring clock. The CSV's printed time is
+// what is stored and what goes to CpapDash; it used to be moved by the
+// difference between this computer and the machine.
+TEST_F(OutboxTest, ACsvWithNoRingClockKeepsItsPrintedTimeBesideAMachineOnAnotherZone) {
+    machine_clocks::clear();
+    machine_clocks::setPrimaryDevice("23243570851");
+    std::string why;
+    const auto la = MachineZone::parse("America/Los_Angeles", &why);
+    ASSERT_TRUE(la) << why;
+    machine_clocks::set("23243570851", *la);
+    const std::string csv =
+        "Time,Oxygen Level,Pulse Rate,Motion,O2 Reminder,PR Reminder\n"
+        "23:20:42 Dec 12 2099,95,60,0,,\n23:20:43 Dec 12 2099,94,61,0,,\n";
+    SQLiteDatabase db((dir_ / "hms.db").string());
+    ASSERT_TRUE(db.connect());
+    const auto r = importOximetryUpload(db, csv, "O2Ring_S__20991212232042.csv", uploadOrigin("", ""));
+    machine_clocks::clear();
+    machine_clocks::setPrimaryDevice("");
+    ASSERT_FALSE(r.isMember("error")) << r["error"].asString();
+    const auto rows = db.executeQuery(
+        "SELECT start_time FROM oximetry_sessions WHERE device_id = ? AND filename = ?",
+        {kOximetryDeviceId, "O2Ring_S__20991212232042.csv"});
+    ASSERT_EQ(rows.size(), 1u);
+    EXPECT_EQ(rows[0]["start_time"].asString().substr(0, 19), "2099-12-12 23:20:42");
+    const auto body = parse(readFile(outbox() / "O2Ring_S__20991212232042.csv.json"));
+    EXPECT_EQ(body["clock"].asString(), "wall");
+    EXPECT_EQ(body["samples"][0u][0u].asInt64(), 4100800842LL) << "2099-12-12 23:20:42 as printed";
 }
 
 TEST_F(OutboxTest, EveryRingStoreSiteWritesTheOutboxAndARemovedNightWritesNothing) {

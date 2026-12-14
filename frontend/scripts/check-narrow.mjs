@@ -37,7 +37,7 @@ import { join, extname } from 'node:path';
 const DIST = new URL('../dist/frontend/browser/', import.meta.url).pathname;
 const WIDTH = 375;
 const HEIGHT = 667;
-const LANGS = ['en', 'es', 'fr', 'pt', 'hu'];
+const LANGS = ['en', 'de', 'es', 'fr', 'pt', 'hu'];
 const SHOTS = process.argv.includes('--shots');
 
 const ROUTES = [

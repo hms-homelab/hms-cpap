@@ -12,6 +12,7 @@
 #include "services/OscarHelperDiscovery.h"
 #include "services/OscarHelperHost.h"
 #include "controllers/MuleDs2Routes.h"
+#include "controllers/MulePrismaRoutes.h"
 #include "controllers/DevicesRoutes.h"
 #include "controllers/SetupWatch.h"
 #include "controllers/LiveController.h"
@@ -2363,6 +2364,7 @@ int main(int argc, char** argv) {
             std::unique_ptr<hms_cpap::mule::FirmwareUpdater> mule_updater;
             // SDD-065: a DreamStation 2 read through a unit in that mode.
             std::unique_ptr<hms_cpap::mule::MuleDs2> mule_ds2;
+            std::unique_ptr<hms_cpap::mule::MulePrisma> mule_prisma;
             // SDD-061: a .cpapcard's layout. With the Sleep Bridge off it is
             // checked and kept for when it is turned on; with it on (below) it
             // also goes to the bridges.
@@ -2627,11 +2629,29 @@ int main(int argc, char** argv) {
                         d2.data_dir   = mo.data_dir;
                         d2.units_root = mo.root;
                         mule_ds2 = std::make_unique<hms_cpap::mule::MuleDs2>(d2, *mule_stream);
+                        // SDD-085: a prisma through the miner, recorded as the
+                        // direct read records it, into the same store.
+                        hms_cpap::mule::MulePrisma::Options pr;
+                        pr.data_dir   = mo.data_dir;
+                        pr.units_root = mo.root;
+                        mule_prisma = std::make_unique<hms_cpap::mule::MulePrisma>(pr, *mule_stream);
                         mule_stream->setAnswerHook(
-                            [m = mule_ds2.get()](const hms_cpap::mule::MuleService::Answered& a) {
+                            [m = mule_ds2.get(), p = mule_prisma.get()](
+                                const hms_cpap::mule::MuleService::Answered& a) {
                                 m->onAnswer(a);
+                                p->onAnswer(a);
                             });
+                        mule_stream->addStateHook(
+                            [p = mule_prisma.get()](const std::string& s, const Json::Value& st) { p->onState(s, st); });
+                        mule_stream->setLiveFrameHook(
+                            [p = mule_prisma.get()](const std::string& s, const std::string& f) { p->onLiveFrame(s, f); });
+                        if (auto* bs = burst_service.get())
+                            mule_prisma->setNightListener(
+                                [bs](const std::string& serial, const std::string& day) {
+                                    bs->prismaNightWritten(serial, day);
+                                });
                         hms_cpap::mule::installDs2Routes(mule_ds2.get());
+                        hms_cpap::mule::installPrismaRoutes(mule_prisma.get());
                         if (auto* bs = burst_service.get()) {
                             mule_ds2->setImportDue([bs] { bs->ds2ImportDue(); });
                             mule_ds2->setNightSources([bs] { return bs->ds2NightSources(); });
@@ -2682,6 +2702,7 @@ int main(int argc, char** argv) {
                 dd.mule        = mule_stream.get();
                 dd.updater     = mule_updater.get();
                 dd.mule_ds2    = mule_ds2.get();
+                dd.mule_prisma = mule_prisma.get();
                 dd.bridges     = sleep_bridge.get();
                 dd.feed        = release_feed.get();
                 dd.store       = &devices_store;

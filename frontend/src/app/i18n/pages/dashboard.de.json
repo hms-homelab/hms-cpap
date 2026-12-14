@@ -1,0 +1,187 @@
+{
+  "dashboard": {
+    "empty": {
+      "title": "Noch keine Nächte",
+      "body": "Laden Sie die SD-Karte Ihres Geräts hoch, um Ihre erste Nacht zu sehen, oder legen Sie in den Einstellungen fest, wie hms-cpap Ihr Gerät ausliest.",
+      "upload": "Karte hochladen",
+      "settings": "Einstellungen öffnen",
+      "hardware": "Entdecken Sie außerdem unsere Hardware zum automatischen Auslesen der Daten:"
+    },
+    "page": {
+      "heading": "{{device}} Schlaftherapie",
+      "latestNight": "Letzte Nacht: {{date}}",
+      "latestNightAge": "(vor {{count}} Tag(en))",
+      "lastNight": "Letzte Nacht",
+      "duration": "Dauer",
+      "cpapdashIndex": "CpapDash-Index",
+      "refreshSummary": "KI-Zusammenfassung neu erzeugen",
+      "regenerateTitle": "Schreibt die KI-Zusammenfassung der letzten Nacht neu. Es werden keine neuen Daten vom Gerät abgerufen.",
+      "generating": "Wird erzeugt...",
+      "queueFailed": "Zusammenfassung konnte nicht eingereiht werden",
+      "summaryFailed": "Für diese Nacht wurde keine Zusammenfassung geschrieben",
+      "summaryFailedReason": "Für diese Nacht wurde keine Zusammenfassung geschrieben: {{reason}}",
+      "unknown": "Unbekannt"
+    },
+    "chart": {
+      "ahiTrend": "AHI-Verlauf (30 Tage)",
+      "apneaIndexTrend": "Verlauf Apnoe-Index (30 Tage)",
+      "usageHours": "Nutzungsstunden (30 Tage)",
+      "pressureTrend": "Verlauf Therapiedruck (30 Tage)",
+      "maskPressureTrend": "Verlauf Maskendruck (30 Tage)",
+      "leakTrend": "Verlauf Leckage (30 Tage)",
+      "eventBreakdown": "Ereignisverteilung (30 Tage)",
+      "respiratoryTrends": "Atemtrends (30 Tage)",
+      "csr": "Cheyne-Stokes-Atmung (30 Tage)",
+      "eprLevel": "EPR-Stufe (30 Tage)",
+      "usageAxis": "Nutzung (Stunden)",
+      "respRate": "Atemfrequenz (/min)",
+      "tidalVol": "Atemzugvol. (mL)",
+      "minVent": "Minutenvol. (L/min)",
+      "rateVentAxis": "Frequenz / Volumen",
+      "csrLabel": "CSR (min)",
+      "eprLabel": "EPR-Stufe",
+      "level": "Stufe",
+      "minutes": "Minuten"
+    },
+    "band": {
+      "excellent": "Ausgezeichnet",
+      "good": "Gut",
+      "fair": "Mäßig",
+      "needsAttention": "Beachtung nötig"
+    },
+    "title": {
+      "aiSummary": "KI-Zusammenfassung der Sitzung",
+      "ml": "ML-Analyse",
+      "oximetry": "Oximetrie",
+      "realtime": "Echtzeitstatus",
+      "events": "Schlafereignisse im Überblick",
+      "str": "Tageswerte aus STR",
+      "insights": "Erkenntnisse zur Therapie",
+      "pressure": "Therapiedruck",
+      "maskPressure": "Maskendruck",
+      "respiratory": "Atemwerte"
+    },
+    "subtitle": {
+      "events": "Analyse der Apnoen und Hypopnoen",
+      "eventsUnclassified": "Nur Apnoen. Dieses Gerät klassifiziert sie nicht.",
+      "respiratory": "Atemmuster und Ventilation",
+      "oximetry": "Wellue O2Ring -- SpO2 und Herzfrequenz",
+      "oximetryFrom": "{{device}} -- SpO2 und Herzfrequenz"
+    },
+    "keyMetrics": {
+      "summaryOnly": "Nur Zusammenfassung (prisma über Bluetooth): kein AHI",
+      "title": "Kennzahlen",
+      "subtitle": "Ergebnisse der letzten Sitzung",
+      "ahiScore": "AHI-Wert",
+      "usage": "Nutzung",
+      "targetMet": "Ziel von {{h}} h+ erreicht",
+      "maskLeak": "Maskenleckage",
+      "totalEvents": "Ereignisse gesamt",
+      "events": "Ereignisse",
+      "eventsPerHr": "{{v}} Ereignisse/h",
+      "session": "Sitzungsstatus",
+      "running": "Läuft",
+      "completed": "Abgeschlossen",
+      "ahiExcellent": "Ausgezeichnet",
+      "ahiMild": "Leichte Apnoe",
+      "ahiModerate": "Mittelgradig",
+      "ahiSevere": "Schwer",
+      "leakExcellent": "Ausgezeichnet",
+      "leakAcceptable": "Akzeptabel",
+      "leakHigh": "Hohe Leckage"
+    },
+    "str": {
+      "subtitle": "Offizielle ResMed-Indizes aus STR.edf",
+      "ahi": "STR AHI",
+      "usage": "STR Nutzung",
+      "leakP95": "STR Leckage P95"
+    },
+    "events": {
+      "apneas": "Apnoen",
+      "unclassifiedNote": "Dieses Gerät erfasst Apnoen, markiert aber keine Hypopnoen und unterscheidet nicht zwischen obstruktiv und zentral. Die Arten werden nicht angezeigt, weil sie nie gemessen wurden, nicht weil es keine gab.",
+      "obstructive": "Obstruktiv",
+      "central": "Zentral",
+      "hypopneas": "Hypopnoen",
+      "reras": "RERAs",
+      "unclassified": "Nicht klassifiziert",
+      "clearAirway": "Offene Atemwege",
+      "apneaTimeTitle": "Zeit in Apnoe",
+      "apneaTimeOfNight": "{{p}} % der Nacht",
+      "maxEvent": "Längstes Ereignis",
+      "avgEvent": "Mittleres Ereignis",
+      "noneRow": "keine",
+      "noneLastNight": "Letzte Nacht keine Ereignisse",
+      "eventLength": "Ereignisdauer",
+      "pickHint": "Zeigen Sie auf einen Punkt oder tippen Sie ihn an, um das Ereignis zu sehen"
+    },
+    "pressure": {
+      "subtitleTherapy": "Der Druck, den Ihr Gerät abgegeben hat",
+      "subtitleMask": "An der Maske gemessen. Für diese Nacht gibt es keine Aufzeichnung des Therapiedrucks.",
+      "current": "Aktueller Druck",
+      "median": "Median (P50)",
+      "p95": "95. Perzentil",
+      "max": "Maximum",
+      "maskMedian": "Maskendruck (P50)",
+      "trendP50": "P50",
+      "trendP95": "P95",
+      "trendMaskP50": "Maske P50",
+      "leakRate": "Leckage (P95)"
+    },
+    "respiratory": {
+      "avgFlowRate": "Mittlerer Atemfluss",
+      "currentFlow": "Aktueller Atemfluss"
+    },
+    "realtime": {
+      "subtitle": "Angaben zur aktuellen Sitzung",
+      "sessionStatus": "Sitzungsstatus",
+      "sessionDuration": "Sitzungsdauer",
+      "lastSession": "Letzte Sitzung",
+      "minPressure": "Minimaler Druck",
+      "currentPressure": "Aktueller Druck",
+      "maxPressure": "Maximaler Druck"
+    },
+    "prismaLive": {
+      "title": "prisma, live",
+      "subtitle": "Wird etwa einmal pro Sekunde aktualisiert, solange das Gebläse läuft",
+      "pressure": "Druck",
+      "leak": "Leckage",
+      "breathRate": "Atemfrequenz",
+      "maskFit": "Maskensitz",
+      "stale": "Seit {{seconds}} s keine Aktualisierung",
+      "note": "Die eigenen Werte des Geräts über Bluetooth. Leckage und Maskensitz (1 bis 4) so, wie das Gerät sie meldet."
+    },
+    "as11Live": {
+      "title": "AirSense 11, live",
+      "subtitle": "Wird alle paar Sekunden aktualisiert, solange das Gerät in Therapie ist",
+      "leak": "Leckage",
+      "pressure": "Maskendruck",
+      "therapyPressure": "Therapiedruck",
+      "expiratoryPressure": "Ausatemdruck",
+      "respRate": "Atemfrequenz",
+      "tidalVolume": "Atemzugvolumen",
+      "minuteVent": "Atemminutenvolumen",
+      "snore": "Schnarchen",
+      "flowLimitation": "Flusslimitation",
+      "spo2": "SpO2",
+      "heartRate": "Herzfrequenz",
+      "stale": "Seit {{seconds}} s keine Aktualisierung",
+      "unitLeak": "L/min"
+    },
+    "oximetry": {
+      "odi": "ODI (3 %)",
+      "ringStatus": "Ringstatus",
+      "heartRate": "Herzfrequenz"
+    },
+    "aiSummary": {
+      "subtitle": "Von einem LLM erzeugte Auswertung der letzten Sitzung",
+      "empty": "Für diese Nacht wurde noch keine Zusammenfassung geschrieben."
+    },
+    "ml": {
+      "predictedAhi": "Vorhergesagter AHI",
+      "ahiTrend": "AHI-Tendenz",
+      "predictedHours": "Vorhergesagte Stunden",
+      "maskFitRisk": "Risiko Maskensitz",
+      "anomalyStatus": "Auffälligkeiten"
+    }
+  }
+}

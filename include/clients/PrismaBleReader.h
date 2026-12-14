@@ -3,6 +3,7 @@
 #include "clients/PrismaProtocol.h"
 #include "clients/ble/BleTransport.h"
 #include "services/PrismaLiveStats.h"
+#include "services/PrismaRecorder.h"
 #include "services/PrismaStore.h"
 
 #include <json/json.h>
@@ -195,9 +196,6 @@ private:
     void setPair(PairState s, const std::string& error = "");
     void setLink(LinkState s, const std::string& detail = "");
     void dispatch(Conn& c, const prisma::Message& m, const std::string& serial);
-    void openRun(const std::string& serial, long long at);
-    void closeRun(const std::string& serial, long long at, const std::string& by);
-    void rebuildNight(const std::string& serial, const std::string& sleep_day);
     void doRead(Conn& c, const std::string& serial);
     long long nowS() const { return now_ ? now_() : static_cast<long long>(std::time(nullptr)); }
 
@@ -207,6 +205,9 @@ private:
     Timeouts t_;
     PrismaStore store_;
     std::shared_ptr<PrismaLiveStats> live_;
+    /// The runs, the nights and the after-night answers, as a Mule & Miner's
+    /// are recorded (the reader's thread only).
+    PrismaRecorder recorder_;
     std::function<long long()> now_;
 
     mutable std::mutex mtx_;
@@ -225,7 +226,6 @@ private:
     std::chrono::steady_clock::time_point code_deadline_{};
     LinkStatus link_;
     std::optional<ReadResult> last_read_;
-    std::function<void(const Json::Value&)> on_night_;
     std::function<void(prisma::Therapy)> on_therapy_;
 
     std::atomic<bool> read_requested_{false};
@@ -242,11 +242,6 @@ private:
     static constexpr uint16_t kFullLinkMtu = 64;      // a full link had MTU 128, a weak one 23
     static constexpr int kWeakLinksRefused = 5;       // then a weak link is taken as it is
     std::string read_why_;
-
-    // The therapy run being recorded (the reader's thread only).
-    prisma::Therapy therapy_ = prisma::Therapy::Unknown;
-    long long run_start_ = 0;
-    long long run_last_ = 0;
 };
 
 }  // namespace hms_cpap

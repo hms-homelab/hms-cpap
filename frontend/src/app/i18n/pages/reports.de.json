@@ -1,0 +1,50 @@
+{
+  "reports": {
+    "form": {
+      "summary": "Übersichtsbericht",
+      "clinician": "Arztbericht",
+      "compliance": "Therapietreue-Bericht"
+    },
+    "compliance": {
+      "nights": "Nächte",
+      "hours": "Stunden",
+      "share": "Anteil der Nächte",
+      "ruleSentence": "Mindestens {{hours}} Stunden in mindestens {{share}} % der Nächte."
+    },
+    "pdf": {
+      "clinicianDesc": "Ein ausführliches PDF für Ihre Ärztin oder Ihren Arzt: Therapiestatistik nach Zeitraum und Monat, Änderungen an den Geräteeinstellungen, die CMS-Prüfung der Therapietreue sowie je eine Seite für Ihre letzte und Ihre schlechteste Nacht.",
+      "clinicianBadge": "Arzt",
+      "complianceDesc": "Ein PDF mit einem Urteil: Haben Sie Ihre Regel im Zeitraum erfüllt? Jede Nacht im Zeitraum zählt, eine Nacht ohne Nutzung gilt als verfehlt. Mit einem Kalender der Nächte und den Zahlen dahinter.",
+      "complianceBadge": "Therapietreue",
+      "ruleShort": "{{h}} h in {{p}} %"
+    },
+    "messages": {
+      "generateFailed": "Bericht konnte nicht erzeugt werden",
+      "ruleOutOfRange": "Stunden müssen zwischen 0,5 und 24 liegen, der Prozentwert zwischen 1 und 100."
+    },
+    "title": "PDF-Berichte",
+    "generate": {
+      "heading": "Bericht erstellen",
+      "startDate": "Startdatum",
+      "endDate": "Enddatum",
+      "button": "PDF erzeugen",
+      "generating": "Wird erzeugt..."
+    },
+    "table": {
+      "heading": "Erstellte Berichte",
+      "empty": "Noch keine Berichte.",
+      "period": "Zeitraum",
+      "nights": "Nächte",
+      "created": "Erstellt",
+      "status": "Status",
+      "actions": "Aktionen",
+      "download": "Herunterladen"
+    },
+    "status": {
+      "pending": "In Warteschlange",
+      "generating": "Wird erzeugt...",
+      "ready": "Fertig",
+      "error": "Fehler"
+    }
+  }
+}

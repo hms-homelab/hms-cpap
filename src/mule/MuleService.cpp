@@ -94,7 +94,9 @@ const std::vector<std::string>& localCommands() {
                                                // hms-cpap#108 (firmware 6.0.3): forget the paired machine.
                                                "as11_forget",
                                                // SDD-065: the DreamStation 2 through the miner.
-                                               "ds2_bond", "ds2_read"};
+                                               "ds2_bond", "ds2_read",
+                                               // SDD-085: a Löwenstein prisma through the miner.
+                                               "prisma_bond", "prisma_read"};
     return k;
 }
 
@@ -452,11 +454,24 @@ void MuleService::stateOf(const std::string& serial, const Json::Value& state) {
     if ((went_on || went_off) && night_changed_) night_changed_();
     if (landed) nightLanded(serial);
     std::function<void(const std::string&, bool)> observer;
+    std::vector<std::function<void(const std::string&, const Json::Value&)>> state_hooks;
     {
         std::lock_guard<std::mutex> lk(mu_);
         observer = observer_;
+        state_hooks = state_hooks_;
     }
     if (observer) observer(serial, false);
+    for (const auto& h : state_hooks) h(serial, state);
+}
+
+void MuleService::addStateHook(std::function<void(const std::string& serial, const Json::Value& state)> hook) {
+    std::lock_guard<std::mutex> lk(mu_);
+    state_hooks_.push_back(std::move(hook));
+}
+
+void MuleService::setLiveFrameHook(std::function<void(const std::string& serial, const std::string& frame)> hook) {
+    std::lock_guard<std::mutex> lk(mu_);
+    live_frame_hook_ = std::move(hook);
 }
 
 void MuleService::setObserver(std::function<void(const std::string& serial, bool hello)> observer) {
@@ -583,7 +598,19 @@ void MuleService::onBinary(uint64_t conn, const std::string& frame) {
         return;
     }
     if (h->kind == kKindBlock) return block(conn, serial, *h, frame);
-    if (h->kind == kKindAs11 || h->kind == kKindDs2) return pullBytes(serial, *h, frame);
+    if (h->kind == kKindAs11 || h->kind == kKindDs2 || h->kind == kKindPrisma) return pullBytes(serial, *h, frame);
+    if (h->kind == kKindPrismaLive) {
+        // One frame from the machine, as it came: whoever records the prisma.
+        std::function<void(const std::string&, const std::string&)> hook;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            hook = live_frame_hook_;
+            const auto it = units_.find(serial);
+            if (it != units_.end()) it->second.last_heard = std::time(nullptr);
+        }
+        if (hook) hook(serial, frame.substr(kHeaderSize));
+        return;
+    }
     std::cout << "[mule] " << serial << " binary kind " << h->kind << " ignored" << std::endl;
 }
 
@@ -731,7 +758,8 @@ void MuleService::result(const std::string& serial, const Json::Value& f) {
             }
         }
         // SDD-065: the DreamStation 2's answers go to whoever keeps its records.
-        if ((c->cmd == "ds2_read" || c->cmd == "ds2_bond") && answer_hook_) {
+        if ((c->cmd == "ds2_read" || c->cmd == "ds2_bond" || c->cmd == "prisma_read" ||
+             c->cmd == "prisma_bond") && answer_hook_) {
             Answered a;
             a.serial     = serial;
             a.req_id     = c->req_id;
@@ -917,8 +945,8 @@ CommandAnswer MuleService::queueCommand(const std::string& serial, const Json::V
     if (std::find(known.begin(), known.end(), cmd) == known.end())
         return refuse(400, "a Mule & Miner takes config (hms_url, hms_port, as11_enabled, o2_enabled, "
                            "ble_machine), reboot, logs, restate, reset, as11_pair, as11_download, as11_forget, "
-                           "ds2_bond or "
-                           "ds2_read from hms-cpap, not \"" + cmd + "\"");
+                           "ds2_bond, ds2_read, prisma_bond or "
+                           "prisma_read from hms-cpap, not \"" + cmd + "\"");
 
     Json::Value f(Json::objectValue);
     if (cmd == "config") {
@@ -941,7 +969,7 @@ CommandAnswer MuleService::queueCommand(const std::string& serial, const Json::V
             if (std::find(keys.begin(), keys.end(), k) == keys.end())
                 return refuse(400, "config takes {\"hms_url\": address, \"hms_port\": port} (one or both), "
                                    "{\"as11_enabled\": true|false}, {\"o2_enabled\": true|false} or "
-                                   "{\"ble_machine\": \"as11\"|\"ds2\"|\"\"}, and no other key");
+                                   "{\"ble_machine\": \"as11\"|\"ds2\"|\"prisma\"|\"\"}, and no other key");
         if (cfg.empty())
             return refuse(400, "config takes hms_url, hms_port or both; or as11_enabled; or o2_enabled; or ble_machine");
         const bool target = cfg.isMember("hms_url") || cfg.isMember("hms_port");
@@ -955,8 +983,8 @@ CommandAnswer MuleService::queueCommand(const std::string& serial, const Json::V
         if (o2 && !cfg["o2_enabled"].isBool()) return refuse(400, "o2_enabled is true or false");
         if (bm && !(cfg["ble_machine"].isString() &&
                     (cfg["ble_machine"].asString() == "as11" || cfg["ble_machine"].asString() == "ds2" ||
-                     cfg["ble_machine"].asString().empty())))
-            return refuse(400, "ble_machine is \"as11\", \"ds2\" or \"\" (none)");
+                     cfg["ble_machine"].asString() == "prisma" || cfg["ble_machine"].asString().empty())))
+            return refuse(400, "ble_machine is \"as11\", \"ds2\", \"prisma\" or \"\" (none)");
         if (cfg.isMember("hms_url") && (!cfg["hms_url"].isString() || !validUnitHost(cfg["hms_url"].asString())))
             return refuse(400, "hms_url is an IP address or hostname only (e.g. 192.168.1.20), with "
                                "no scheme, port or path; \"\" for the cloud. The port is hms_port");
@@ -1033,6 +1061,23 @@ CommandAnswer MuleService::queueCommand(const std::string& serial, const Json::V
             if (action != "start" || !req[k].isBool()) return refuse(400, std::string(k) + " is true or false, on start only");
             if (req[k].asBool()) f[k] = true;
         }
+    } else if (cmd == "prisma_bond") {
+        // SDD-085 through a Mule & Miner: start makes the machine show its
+        // code; code carries the four digits from its screen; cancel; forget.
+        const std::string action = req.get("action", "").asString();
+        if (action != "start" && action != "code" && action != "cancel" && action != "forget")
+            return refuse(400, "prisma_bond's action is start, code, cancel or forget");
+        f["action"] = action;
+        if (action == "code") {
+            const std::string code = req["code"].isString() ? req["code"].asString() : "";
+            if (code.size() != 4 ||
+                !std::all_of(code.begin(), code.end(), [](char ch) { return ch >= '0' && ch <= '9'; }))
+                return refuse(400, "code carries the four digits on the machine's screen");
+            f["code"] = code;
+        }
+    } else if (cmd == "prisma_read") {
+        // No arguments: the night held since the stop, or a read on the link
+        // when the machine is idle. The miner never reads during therapy.
     } else if (cmd == "ds2_read") {
         // {machine?, streams?: {"1".."4": "<20 hex>" | ""}, max_records?}:
         // the bookmarks are this host's, so the read resumes where the last
@@ -1147,7 +1192,7 @@ Json::Value MuleService::commandJson(const Command& c) {
         v["bytes"]   = static_cast<Json::UInt64>(c.bytes.size());
         v["outcome"] = c.outcome;
     }
-    if (c.cmd == "ds2_read") {
+    if (c.cmd == "ds2_read" || c.cmd == "prisma_read") {
         v["bytes"]   = static_cast<Json::UInt64>(std::max(c.bytes_kept, c.bytes.size()));
         v["outcome"] = c.outcome;
     }

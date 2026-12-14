@@ -448,6 +448,32 @@ TEST(Health, AnAlwaysOnDeviceAwayIsDegradedAndAnOnDemandOneIsNot) {
     EXPECT_EQ(h.snapshot().devices.status, Status::Degraded) << "the bridge is still away";
 }
 
+// A Sleep Bridge's capture counters (a prisma LINE's end-of-night write
+// overflowed TAP-S3-00000048's ring, 2026-12-14): carried to the cloud, and the
+// cloud told only when one of them moved.
+TEST(Health, ASleepBridgesCaptureCountersReachTheCloudOnlyWhenTheyMove) {
+    Clock c;
+    health::Health h(c.fn());
+    int told = 0;
+    h.listen([&] { ++told; });
+    h.deviceHeard("sleepbridge", "TAP-S3-00000048", "1.1.0-rate1");
+    const Json::Value before = cloudJson(h.snapshot());
+    EXPECT_FALSE(before["devices"][0].isMember("capture")) << "not until the bridge says them";
+
+    const int at_start = told;
+    h.deviceCapture("sleepbridge", "TAP-S3-00000048", 0, 0, 0);
+    EXPECT_EQ(told, at_start + 1) << "the first counters are news";
+    h.deviceCapture("sleepbridge", "TAP-S3-00000048", 0, 0, 0);
+    EXPECT_EQ(told, at_start + 1) << "the same numbers every 30 s tell nobody";
+    h.deviceCapture("sleepbridge", "TAP-S3-00000048", 1082, 980, 247);
+    EXPECT_EQ(told, at_start + 2) << "an overflow does";
+
+    const Json::Value cap = cloudJson(h.snapshot())["devices"][0]["capture"];
+    EXPECT_EQ(cap["overflows"].asInt64(), 1082);
+    EXPECT_EQ(cap["overflows_in_write"].asInt64(), 980);
+    EXPECT_EQ(cap["torn_dropped"].asInt64(), 247);
+}
+
 TEST(Health, ADeviceKeepsTheSerialItGave) {
     Clock c;
     health::Health h(c.fn());

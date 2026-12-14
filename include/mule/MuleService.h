@@ -63,6 +63,8 @@ inline constexpr size_t      kHeaderSize   = 12;
 inline constexpr uint16_t    kKindBlock    = 1;
 inline constexpr uint16_t    kKindAs11     = 6;
 inline constexpr uint16_t    kKindDs2      = 7;                // SDD-065: a ds2_read's .ds2r
+inline constexpr uint16_t    kKindPrisma   = 9;                // a prisma_read's .prsr
+inline constexpr uint16_t    kKindPrismaLive = 10;             // one live frame from a prisma, as it came
 inline constexpr size_t      kCommandsKept = 30;               // per unit, newest kept
 inline constexpr size_t      kPullMax      = 4 * 1024 * 1024;  // an as11_download's bytes
 inline constexpr std::time_t kInFlightSec  = 300;              // a command unanswered this long no longer blocks the next
@@ -196,6 +198,14 @@ public:
     /// job on these events.
     void setObserver(std::function<void(const std::string& serial, bool hello)> observer);
 
+    /// After each of a unit's state frames (its hello's included), outside
+    /// this service's lock, with the state as it came: MulePrisma reads its
+    /// `prisma` object for the held night (an event, never a timer).
+    void addStateHook(std::function<void(const std::string& serial, const Json::Value& state)> hook);
+    /// Each binary kind 10 frame: one frame from a prisma, byte for byte, as
+    /// the miner heard it. Outside this service's lock.
+    void setLiveFrameHook(std::function<void(const std::string& serial, const std::string& frame)> hook);
+
     Json::Value status() const;
 
     std::string unitDir(const std::string& serial) const;
@@ -276,6 +286,8 @@ private:
     std::shared_ptr<LivePublisher>  live_;
     std::function<void(const std::string&, bool)> observer_;
     std::function<void(const Answered&)>          answer_hook_;
+    std::vector<std::function<void(const std::string&, const Json::Value&)>> state_hooks_;
+    std::function<void(const std::string&, const std::string&)> live_frame_hook_;
 
     mutable std::mutex              mu_;
     std::map<std::string, Unit>     units_;

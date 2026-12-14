@@ -41,7 +41,7 @@ public:
                           const std::string& filepath,
                           const std::string& report_dir);
 
-    /// SDD-082 B6: the PDF's language ("en", "es", "pt", "hu", "fr"); anything
+    /// SDD-082 B6: the PDF's language ("en", "es", "pt", "hu", "fr", "de"); anything
     /// else is English. The range and daily reports stay English.
     void setLanguage(const std::string& lang) { language_ = lang; }
 
@@ -134,7 +134,7 @@ protected:
     /// clinician or compliance file is stored under.
     static std::string downloadName(const std::string& filepath);
 
-    /// 0 for English, 1 to 4 for es, pt, hu, fr: the column of a label table.
+    /// 0 for English, 1 to 5 for es, pt, hu, fr, de: the column of a label table.
     std::size_t languageIndex() const;
 
     std::string language_ = "en";
