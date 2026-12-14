@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A ResMed night's Cheyne-Stokes stretches show on its chart.** The
+  machine writes each stretch of Cheyne-Stokes breathing into the night's CSL
+  file as a start and an end, and hms-cpap kept the file but never read it.
+  With parser 12.12.0 each stretch becomes a Cheyne-Stokes event with its
+  length, drawn as a shaded span on the night's chart like the other events.
+  It counts toward no index and is not added to the longest event or the time
+  in apnea. An AirSense 11 read over Bluetooth gets them too, since its CSL is
+  written from the machine's own marks. Re-read a night to fill in its
+  stretches.
+
 ## [9.0.2] - 2026-12-13
 
 ### Fixed
