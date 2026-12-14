@@ -10,7 +10,7 @@ import {
   groupCode, ds2PairView, ds2PairRunning, ds2RefusalKey, ds2Reads, ds2NextRead, isIsoDay, as11ResetRefusalKey,
   offsetSetting, fixedOffsets, clockChoiceOf, clockDraftOf, clockSettingOf, clockChanged, filterZones, clockDifference,
   hasDangerActions, learnedOffer, rereadLine, muleLimited, cloudSwitchState, versionAtLeast, muleAs11Forgettable,
-  muleAs11ForgetOutcome, macText,
+  muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText,
 } from './devices-model.ts';
 import type { ClockView, Reread } from './devices-model.ts';
 
@@ -488,4 +488,67 @@ test('the forget reads from the unit\'s own answer, not the frame\'s ok', () => 
   const no = muleAs11ForgetOutcome(cmd('answered', { ok: true, result: { as11_forget: { ok: false, error: 'the card reader\'s Bluetooth is not up' } } }));
   assert.equal(no?.key, 'devices.mule.as11ForgetFailed');
   assert.equal(no?.error, 'the card reader\'s Bluetooth is not up');
+});
+
+// ── pairing an AirSense 11 through a Mule & Miner ──
+
+test('each pairing step says what the unit answered', () => {
+  const cmd = (state: string, result: any) => [{ req_id: 1, cmd: 'as11_pair', state, result } as any];
+  assert.equal(muleAs11PairOutcome([]), null);
+  assert.equal(muleAs11PairOutcome(cmd('queued', null))?.key, 'devices.mule.pairAsking');
+  assert.equal(muleAs11PairOutcome(cmd('sent', null))?.key, 'devices.mule.pairAsking');
+  assert.equal(muleAs11PairOutcome(cmd('answered', { ok: true, result: { as11_pair: { ok: true, result: 'waiting' } } }))?.key,
+    'devices.mule.pairWaiting');
+  // The answer a real unit (MM-C134, 2.0.0) gave on 2026-12-13.
+  const done = muleAs11PairOutcome(cmd('answered',
+    { ok: true, result: { as11_pair: { client_id: '372D18F00DFA', ok: true, result: 'paired' } } }));
+  assert.equal(done?.key, 'devices.mule.pairDone');
+  assert.equal(done?.err, false);
+  assert.equal(muleAs11PairOutcome(cmd('answered', { ok: true, result: { as11_pair: { ok: true, result: 'cancelled' } } }))?.key,
+    'devices.mule.pairCancelled');
+});
+
+test('a refused pairing says why', () => {
+  const cmd = (result: any) => [{ req_id: 1, cmd: 'as11_pair', state: 'answered', result } as any];
+  const no = muleAs11PairOutcome(cmd({ ok: false, error: 'machine refused the code', result: { as11_pair: { ok: false } } }));
+  assert.equal(no?.key, 'devices.mule.pairFailed');
+  assert.equal(no?.error, 'machine refused the code');
+  assert.equal(no?.err, true);
+});
+
+test('the newest pairing step is the one shown', () => {
+  const list = [
+    { req_id: 2, cmd: 'as11_pair', state: 'answered', queued_at: 20, result: { ok: true, result: { as11_pair: { ok: true, result: 'paired' } } } },
+    { req_id: 1, cmd: 'as11_pair', state: 'answered', queued_at: 10, result: { ok: true, result: { as11_pair: { ok: true, result: 'waiting' } } } },
+  ] as any;
+  assert.equal(muleAs11PairOutcome(list)?.key, 'devices.mule.pairDone');
+});
+
+test('a pairing the machine dropped is not shown as paired', () => {
+  // The state MM-C134 reported before it was paired again: paired is still
+  // true, with keys the machine no longer takes.
+  const l = muleAs11PairingLine({ paired: true, pairing_lost: true,
+    error: 'paired machine lost the pairing: pair again', machine_addr: '34:25:b4:8b:4b:57' });
+  assert.equal(l?.key, 'devices.mule.as11PairingLost');
+  assert.equal(l?.err, true);
+  assert.equal(l?.error, '');
+});
+
+test('a paired machine is named by its name, else its serial', () => {
+  assert.equal(muleAs11PairingLine(undefined), null);
+  assert.equal(muleAs11PairingLine({ paired: false })?.key, 'devices.mule.as11NotPaired');
+  const named = muleAs11PairingLine({ paired: true, machine: 'AirSense 11 AutoSet' });
+  assert.equal(named?.key, 'devices.mule.as11PairedWith');
+  assert.deepEqual(named?.args, { machine: 'AirSense 11 AutoSet' });
+  const bySerial = muleAs11PairingLine({ paired: true, machine: '', serial: '23223281654' });
+  assert.equal(bySerial?.key, 'devices.mule.as11PairedSerial');
+  assert.deepEqual(bySerial?.args, { serial: '23223281654' });
+  assert.equal(muleAs11PairingLine({ paired: true })?.key, 'devices.mule.as11Paired');
+});
+
+test('any other error the unit reports comes along', () => {
+  const l = muleAs11PairingLine({ paired: true, serial: '23223281654', error: 'Bluetooth not up' });
+  assert.equal(l?.key, 'devices.mule.as11PairedSerial');
+  assert.equal(l?.error, 'Bluetooth not up');
+  assert.equal(l?.err, false);
 });

@@ -5,6 +5,18 @@ All notable changes to HMS-CPAP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Pairing an AirSense 11 through a Mule & Miner says how it went.** The
+  Devices page showed only that the command was sent, never the unit's
+  answer, so a pairing that worked looked the same as one that did not. It
+  now says when the machine is waiting for its code, when it paired, when it
+  was cancelled, and why it was refused. The AirSense 11 line names the
+  paired machine by its serial when the unit does not report a name, and a
+  pairing the machine dropped now reads as dropped ("pair it again") instead
+  of "Paired", with any other error the unit reports shown under it.
+
 ## [9.0.1] - 2026-12-13
 
 ### Fixed
