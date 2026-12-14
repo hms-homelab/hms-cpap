@@ -24,6 +24,10 @@ import {
   muleDs2Switch,
 } from './mule-ds2-model';
 import {
+  MulePrismaPairing, mulePrismaCanRead, mulePrismaErrorKey, mulePrismaLinkKey, mulePrismaModePayload, mulePrismaOn,
+  mulePrismaPairing, mulePrismaReading, mulePrismaRefusalKey, mulePrismaSwitch,
+} from './mule-prisma-model';
+import {
   PrismaNightLine, isPrismaCode, prismaLinkKey, prismaNightLines, prismaPairRunning, prismaPairView, prismaRefusalKey,
 } from './prisma-model';
 import { sourceImage } from '../../utils/source-image';
@@ -124,6 +128,9 @@ export class DevicesComponent implements OnInit, OnDestroy {
   muleDs2Panel: Record<string, boolean> = {};
   /** The import day being edited on this card; absent shows the saved one. */
   muleDs2ImportDraft: Record<string, string> = {};
+  /** SDD-085: a unit's prisma pairing panel, and the code typed from the machine's screen. */
+  mulePrismaPanel: Record<string, boolean> = {};
+  mulePrismaCode: Record<string, string> = {};
 
   // SDD-074: the Machine clock (the Ring clock on the ring's card), per card.
   readonly fixedOffsets = fixedOffsets();
@@ -536,6 +543,91 @@ export class DevicesComponent implements OnInit, OnDestroy {
       error: (e) => {
         this.busy[d.key] = false;
         this.note(d, this.t.instant(muleDs2RefusalKey(e?.error?.result)), true);
+      },
+    });
+  }
+
+  // ── Mule & Miner: a Löwenstein prisma through the miner (SDD-085) ───────
+
+  mulePrismaOn(d: DeviceEntry): boolean {
+    return mulePrismaOn(d.detail);
+  }
+
+  mulePrismaSwitch(d: DeviceEntry) {
+    return mulePrismaSwitch(d.detail);
+  }
+
+  /** The mode on or off: the miner restarts with it. */
+  mulePrismaToggle(d: DeviceEntry, on: boolean): void {
+    this.send(d, 'switch', mulePrismaModePayload(on));
+  }
+
+  /** What this computer made of the unit's prisma. */
+  mulePrismaLocal(d: DeviceEntry): any {
+    return d.detail?.prisma_local ?? {};
+  }
+
+  mulePrismaPair(d: DeviceEntry): MulePrismaPairing {
+    return mulePrismaPairing(d.detail, this.now);
+  }
+
+  mulePrismaReading(d: DeviceEntry): boolean {
+    return mulePrismaReading(d.detail);
+  }
+
+  mulePrismaCanRead(d: DeviceEntry): boolean {
+    return mulePrismaCanRead(d.detail);
+  }
+
+  mulePrismaLinkKey(d: DeviceEntry): string {
+    return mulePrismaLinkKey(d.detail);
+  }
+
+  mulePrismaErrorText(token: string): string {
+    return this.t.instant(mulePrismaErrorKey(token), { error: token });
+  }
+
+  mulePrismaOpenPanel(d: DeviceEntry): void {
+    this.mulePrismaPanel[d.key] = true;
+  }
+
+  mulePrismaClosePanel(d: DeviceEntry): void {
+    this.mulePrismaPanel[d.key] = false;
+    if (this.mulePrismaPair(d).phase === 'code') this.send(d, 'prisma_bond', { cmd: 'prisma_bond', action: 'cancel' });
+  }
+
+  mulePrismaPairStart(d: DeviceEntry): void {
+    this.mulePrismaPanel[d.key] = true;
+    this.mulePrismaCode[d.key] = '';
+    this.send(d, 'prisma_bond', { cmd: 'prisma_bond', action: 'start' });
+  }
+
+  /** The four digits on the machine's screen. */
+  mulePrismaSendCode(d: DeviceEntry): void {
+    const code = (this.mulePrismaCode[d.key] ?? '').trim();
+    if (!/^[0-9]{4}$/.test(code)) {
+      this.note(d, this.t.instant('devices.prisma.errBadCode'), true);
+      return;
+    }
+    this.mulePrismaCode[d.key] = '';
+    this.send(d, 'prisma_bond', { cmd: 'prisma_bond', action: 'code', code });
+  }
+
+  askMulePrismaForget(d: DeviceEntry): void {
+    this.confirms.ask(d.key, 'prisma_bond', 'devices.mulePrisma.forgetConfirm', { cmd: 'prisma_bond', action: 'forget' });
+  }
+
+  mulePrismaReadNow(d: DeviceEntry): void {
+    this.busy[d.key] = true;
+    this.api.mulePrismaRead(d.id).subscribe({
+      next: () => {
+        this.busy[d.key] = false;
+        this.note(d, this.t.instant('devices.mulePrisma.readStarted'), false);
+        this.load(false);
+      },
+      error: (e) => {
+        this.busy[d.key] = false;
+        this.note(d, this.t.instant(mulePrismaRefusalKey(e?.error?.result)), true);
       },
     });
   }

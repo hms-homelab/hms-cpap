@@ -191,6 +191,11 @@ export class CpapApiService {
     return this.http.post(`/api/mule/${encodeURIComponent(serial)}/ds2/read`, {});
   }
 
+  /** SDD-085: read a unit's prisma now (the night it holds, or a read when the machine is idle). */
+  mulePrismaRead(serial: string): Observable<any> {
+    return this.http.post(`/api/mule/${encodeURIComponent(serial)}/prisma/read`, {});
+  }
+
   /** SDD-065: the first day whose sessions the unit's DreamStation 2 reads import. */
   muleDs2ImportFrom(serial: string, date: string): Observable<any> {
     return this.http.post(`/api/mule/${encodeURIComponent(serial)}/ds2/import-from`, { date });

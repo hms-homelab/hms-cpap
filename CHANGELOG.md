@@ -17,6 +17,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in apnea. An AirSense 11 read over Bluetooth gets them too, since its CSL is
   written from the machine's own marks. Re-read a night to fill in its
   stretches.
+- **A Löwenstein prisma through a Mule & Miner.** A Mule & Miner whose miner
+  reads a prisma SMART max over Bluetooth (hms-mm 2.1.0 or newer) now shows
+  it on its Devices card: a prisma switch beside the AirSense 11 and
+  DreamStation 2 switches, pairing with the four digits the machine shows,
+  typed on the page, Read now, and Forget the pairing. Its nights are
+  recorded exactly as a prisma read over this computer's own Bluetooth: the
+  live values while the blower runs (the machine's own messages, passed on
+  byte for byte), the summary-only night when therapy stops, and the
+  after-night read with the machine's statistics, in the same night list
+  and the same files for OSCAR. The miner reads the night by itself when
+  therapy stops and holds it; hms-cpap asks for it as soon as the unit says
+  it holds one, and never while therapy runs. Reached on the unit's local
+  socket as `prisma_bond`, `prisma_read`, binary kind 9 (the read) and kind
+  10 (one live message), and `config {"ble_machine": "prisma"}`.
+
+### Changed
+- **One recorder for a prisma's messages.** The direct Bluetooth read and a
+  Mule & Miner's frames go through the same code for the runs, the nights
+  and the after-night answers, so a night lands the same whichever reads it.
 
 ### Fixed
 - **The last seconds of a Bluetooth gap recovered from the machine are kept
