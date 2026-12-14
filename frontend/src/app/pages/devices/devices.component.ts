@@ -16,7 +16,7 @@ import {
   switchView, groupCode, ds2PairView, ds2PairRunning, ds2RefusalKey, ds2Reads, ds2NextRead, isIsoDay,
   as11ResetRefusalKey, ClockChoice, ClockDraft, ClockView, Reread, clockChanged, clockDifference, clockDraftOf,
   clockSettingOf, filterZones, fixedOffsets, hasDangerActions, learnedOffer, rereadLine, cloudSwitchState, muleLimited,
-  muleAs11Forgettable, muleAs11ForgetOutcome, macText,
+  muleAs11Forgettable, muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText,
 } from './devices-model';
 import {
   MuleDs2Pairing, muleDs2ErrorKey, muleDs2ModePayload, muleDs2On, muleDs2Pairing, muleDs2Reading, muleDs2RefusalKey,
@@ -133,6 +133,14 @@ export class DevicesComponent implements OnInit, OnDestroy {
   readonly muleAs11Forgettable = muleAs11Forgettable;   // #108
   muleAs11Forget(d: DeviceEntry) {
     return muleAs11ForgetOutcome(this.commands(d));
+  }
+  /** The last pairing step, as the unit answered it. */
+  muleAs11Pair(d: DeviceEntry) {
+    return muleAs11PairOutcome(this.commands(d));
+  }
+  /** The "AirSense 11" line, from the unit's state. */
+  muleAs11Line(d: DeviceEntry) {
+    return muleAs11PairingLine(d.detail?.state?.as11);
   }
   /** What the person changed and has not saved yet; absent shows the saved clock. */
   private clockEdits: Record<string, ClockDraft> = {};

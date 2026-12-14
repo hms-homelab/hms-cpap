@@ -588,6 +588,45 @@ export function muleAs11ForgetOutcome(list: DeviceCommand[] | undefined):
   return { key: 'devices.mule.as11ForgetFailed', error: String(r?.error || c.result?.error || '') };
 }
 
+/**
+ * The last AirSense 11 pairing step through a Mule & Miner, as the unit
+ * answered it: asking while the command waits or is out, then what the miner
+ * said. It answers "waiting" once the machine shows its code, "paired" once
+ * the code was taken, "cancelled" on a cancel, and ok false with its reason
+ * when the machine or the miner refused.
+ */
+export function muleAs11PairOutcome(list: DeviceCommand[] | undefined):
+    { key: string; error: string; err: boolean } | null {
+  const c = latestCommand(list, 'as11_pair');
+  if (!c) return null;
+  if (c.state !== 'answered') return { key: 'devices.mule.pairAsking', error: '', err: false };
+  const r = c.result?.result?.as11_pair;
+  if (c.result?.ok !== false && r?.ok !== false) {
+    if (r?.result === 'paired') return { key: 'devices.mule.pairDone', error: '', err: false };
+    if (r?.result === 'waiting') return { key: 'devices.mule.pairWaiting', error: '', err: false };
+    if (r?.result === 'cancelled') return { key: 'devices.mule.pairCancelled', error: '', err: false };
+  }
+  const error = String(c.result?.error || r?.error || r?.result || '');
+  return { key: 'devices.mule.pairFailed', error, err: true };
+}
+
+/**
+ * The "AirSense 11" line on a Mule & Miner card, from the unit's own state: a
+ * pairing the machine dropped says so (the miner keeps paired true with keys
+ * the machine no longer takes), a paired machine is named by its name or
+ * serial, and any other error the unit reports comes along.
+ */
+export function muleAs11PairingLine(a: any):
+    { key: string; args: Record<string, string>; err: boolean; error: string } | null {
+  if (!a) return null;
+  const error = a.pairing_lost ? '' : String(a.error || '');
+  if (a.pairing_lost) return { key: 'devices.mule.as11PairingLost', args: {}, err: true, error };
+  if (!a.paired) return { key: 'devices.mule.as11NotPaired', args: {}, err: false, error };
+  if (a.machine) return { key: 'devices.mule.as11PairedWith', args: { machine: String(a.machine) }, err: false, error };
+  if (a.serial) return { key: 'devices.mule.as11PairedSerial', args: { serial: String(a.serial) }, err: false, error };
+  return { key: 'devices.mule.as11Paired', args: {}, err: false, error };
+}
+
 /** hms-cpap#108: the firmware (mule and miner) that takes as11_forget. */
 export const AS11_FORGET_FW = '6.0.3';
 

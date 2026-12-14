@@ -120,9 +120,9 @@
             </dd></div>
           <!-- #108: the AirSense 11 the miner is paired with, as the unit reports it. -->
           <div *ngIf="!limited(d) && d.detail.state?.as11?.enabled && !muleDs2On(d)"><dt>{{ 'devices.mule.as11Pairing' | translate }}</dt>
-            <dd>
-              <ng-container *ngIf="d.detail.state.as11.paired">{{ (d.detail.state.as11.machine ? 'devices.mule.as11PairedWith' : 'devices.mule.as11Paired') | translate:{ machine: d.detail.state.as11.machine } }}</ng-container>
-              <ng-container *ngIf="!d.detail.state.as11.paired">{{ 'devices.mule.as11NotPaired' | translate }}</ng-container>
+            <dd *ngIf="muleAs11Line(d) as l">
+              <span [class.note]="l.err">{{ l.key | translate:l.args }}</span>
+              <div class="note" *ngIf="l.error">{{ 'devices.mule.as11Error' | translate:{ error: l.error } }}</div>
             </dd></div>
           <div *ngIf="muleAs11Forget(d) as f" class="wide">
             <dd [class.note]="f.key === 'devices.mule.as11ForgetFailed'" [class.hint]="f.key !== 'devices.mule.as11ForgetFailed'">{{ f.key | translate:{ error: f.error } }}</dd></div>
@@ -776,6 +776,7 @@
               <button type="button" class="btn btn-secondary" (click)="pairCancel(d)">{{ 'devices.mule.pairCancel' | translate }}</button>
               <button type="button" class="btn btn-primary" (click)="pairSend(d)" [disabled]="!pairCode[d.key]">{{ 'devices.mule.pairSend' | translate }}</button>
             </div>
+            <div *ngIf="muleAs11Pair(d) as p" [class.note]="p.err" [class.hint]="!p.err">{{ p.key | translate:{ error: p.error } }}</div>
           </ng-container>
 
           <!-- Sleep Bridge: its settings, every key, no further fold. -->
