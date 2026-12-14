@@ -4,6 +4,7 @@
 #include "clients/As11Session.h"
 #include "devices/Devices.h"
 #include "mule/MuleDs2.h"
+#include "mule/MulePrisma.h"
 #include "mule/MuleFirmware.h"
 #include "mule/MuleService.h"
 #include "services/BurstCollectorService.h"
@@ -207,6 +208,14 @@ Json::Value currentDevices(bool fresh) {
             for (auto& u : in.mule["units"]) {
                 const Json::Value& seen = u;   // read without adding keys
                 if (seen["state"]["ds2"].isObject()) u["ds2_local"] = g.mule_ds2->view(seen["serial"].asString());
+            }
+        // SDD-085: what this host made of a unit's prisma (its last read, its
+        // nights, the live figures from its frames).
+        if (g.mule_prisma)
+            for (auto& u : in.mule["units"]) {
+                const Json::Value& seen = u;
+                if (seen["state"]["prisma"].isObject())
+                    u["prisma_local"] = g.mule_prisma->view(seen["serial"].asString());
             }
         if (g.updater)
             for (const auto& u : in.mule["units"]) {

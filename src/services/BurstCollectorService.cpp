@@ -901,7 +901,7 @@ void BurstCollectorService::initPrismaBle() {
         prisma_import_due_ = true;   // into the night list, on the worker
         // Parser SDD-015 W10: and as card files for OSCAR and SleepHQ.
         std::lock_guard<std::mutex> lk(prisma_mtx_);
-        prisma_tree_due_.insert(night["sleep_day"].asString());
+        prisma_tree_due_.insert({std::string(), night["sleep_day"].asString()});
     });
     // Nights written before hms-cpap stopped go into the night list too.
     prisma_import_due_ = true;
@@ -960,11 +960,23 @@ void BurstCollectorService::prismaDailyCheck(long long now) {
     if (d.due && !reader->readPending()) reader->requestRead("the owner's daily read at " + in.read_at);
 }
 
+void BurstCollectorService::prismaNightWritten(const std::string& serial, const std::string& sleep_day) {
+    {
+        std::lock_guard<std::mutex> lk(prisma_mtx_);
+        if (!serial.empty() && !sleep_day.empty()) prisma_tree_due_.insert({serial, sleep_day});
+    }
+    prisma_import_due_ = true;
+}
+
 void BurstCollectorService::importPrismaNights() {
     auto reader = getPrismaReader();
-    if (!reader || !db_service_) return;
+    if (!db_service_) return;
+    // The direct reader's store, or the same directory a Mule & Miner's
+    // prisma nights are written into.
+    const PrismaStore local(AppConfig::dataDir());
+    const PrismaStore& store = reader ? reader->store() : local;
     try {
-        const auto r = prisma_import::importAll(*db_service_, device_id_, reader->store(),
+        const auto r = prisma_import::importAll(*db_service_, device_id_, store,
                                                 removedNightSet(*db_service_, device_id_));
         if (r.imported + r.updated + r.failed > 0)
             std::cout << "prisma Bluetooth: night list: " << r.imported << " summary-only night(s) added, "
@@ -978,18 +990,25 @@ void BurstCollectorService::importPrismaNights() {
 
 void BurstCollectorService::writePrismaTrees() {
     auto reader = getPrismaReader();
-    if (!reader || !app_config_) return;
-    std::set<std::string> due;
+    if (!app_config_) return;
+    std::set<std::pair<std::string, std::string>> due;
     {
         std::lock_guard<std::mutex> lk(prisma_mtx_);
         due.swap(prisma_tree_due_);
     }
     if (due.empty()) return;
-    const auto st = reader->store().load();
-    const std::string serial = st.paired ? st.paired->serial : "";
+    const PrismaStore local(AppConfig::dataDir());
+    const PrismaStore& store = reader ? reader->store() : local;
+    std::string direct;   // the machine this host pairs itself
+    if (reader) {
+        const auto st = reader->store().load();
+        if (st.paired) direct = st.paired->serial;
+    }
     const std::string root = prisma_tree::treeRoot(app_config_->archive_dir);
-    const bool therapy_on = reader->linkStatus().therapy == "therapy";
-    for (const auto& day : due) {
+    for (const auto& [who, day] : due) {
+        // A Mule & Miner's night is written at its stop: therapy is off then.
+        const std::string serial = who.empty() ? direct : who;
+        const bool therapy_on = who.empty() && reader && reader->linkStatus().therapy == "therapy";
         if (serial.empty() || day.empty()) continue;
         // The card wins: a night with card sessions, or card files of this
         // machine and day in the card or archive folder.
@@ -1000,12 +1019,12 @@ void BurstCollectorService::writePrismaTrees() {
             } catch (const std::exception&) {
             }
         }
-        const auto r = prisma_tree::writeNight(reader->store(), serial, day, root, therapy_on, card,
+        const auto r = prisma_tree::writeNight(store, serial, day, root, therapy_on, card,
                                                prisma_tree::hostOffsetMs());
         for (const auto& w : r.warnings) std::cout << "prisma files: " << day << ": " << w << std::endl;
         if (r.outcome == prisma_tree::Outcome::TherapyOn) {
             std::lock_guard<std::mutex> lk(prisma_mtx_);
-            prisma_tree_due_.insert(day);   // the stop's own night event brings it back
+            prisma_tree_due_.insert({who, day});   // the stop's own night event brings it back
             continue;
         }
         if (r.outcome != prisma_tree::Outcome::Written) {

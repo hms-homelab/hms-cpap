@@ -857,6 +857,10 @@ public:
     }
     /// D2: what starts the after-night read (the DreamStation 2's rule).
     prismaapi::Trigger prismaTrigger() const;
+    /// A prisma night was written by another reader (a Mule & Miner's, into
+    /// the same <data_dir>/prisma store): into the night list and, as card
+    /// files for OSCAR, on the worker, as the direct reader's nights are.
+    void prismaNightWritten(const std::string& serial, const std::string& sleep_day);
 
     // ── SDD-080: a DreamStation 2 card read through the user's OSCAR ──
     /// A Sleep Bridge's rebuild wrote these card-relative files under
@@ -938,7 +942,8 @@ private:
     std::atomic<bool> prisma_import_due_{false};
     /// Parser SDD-015 W10: sleep days ("YYYY-MM-DD") whose Bluetooth night is
     /// to be written as card files (OSCAR) and sent to SleepHQ. Under prisma_mtx_.
-    std::set<std::string> prisma_tree_due_;
+    /// (serial, sleep day): "" for the machine this host pairs directly.
+    std::set<std::pair<std::string, std::string>> prisma_tree_due_;
     void importPrismaNights();
     /// On the worker: the due nights written and exported; one still in
     /// therapy stays due.

@@ -335,6 +335,8 @@ set(TEST_SOURCES
     mule/test_MuleFirmware.cpp
     # SDD-065: a DreamStation 2 read through a unit, a synthetic .ds2r.
     mule/test_MuleDs2.cpp
+    # SDD-085: a prisma read through a unit, its frames as kind 10 and 9.
+    mule/test_MulePrisma.cpp
     # SDD-065 D8: the card tree placed from the miner's card files.
     services/test_Ds2CardTree.cpp
     # The Devices page's one read, its names and forgotten devices, and the
