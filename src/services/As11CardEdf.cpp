@@ -187,7 +187,10 @@ std::vector<uint8_t> writeCardBRP(const StreamedBRP& brp, int model_id, int vid)
     spec.record_duration = 1.0;
     spec.signals.push_back(signalOf("Flow.40ms", "L/s", -2.0, 3.0, -1000, 1500, 25, std::move(flow_lps)));
     spec.signals.push_back(signalOf("Press.40ms", "cmH2O", 0.0, 40.0, 0, 2000, 25, std::move(press)));
-    spec.signals.push_back(crcSignal(n / 25));
+    // One Crc16 for a last record short of 25 too: writeEDF pads its flow and
+    // pressure with the no-data marker (issue #212), and the record is sealed
+    // like any other.
+    spec.signals.push_back(crcSignal((n + 24) / 25));
     return sealed(writeEDF(spec));
 }
 
@@ -195,9 +198,13 @@ std::vector<uint8_t> writeStoredBRP(const WallClock& start, const std::string& s
                                     const std::vector<double>& flow_lps,
                                     const std::vector<double>& mask_cmh2o, int model_id, int vid) {
     constexpr int kPerRecord = 25;              // 25 samples at 6.25 Hz: one 4 s record
-    const size_t records = std::min(flow_lps.size(), mask_cmh2o.size()) / kPerRecord;
-    if (records == 0) return {};
-    const auto n = static_cast<long>(records * kPerRecord);
+    // Issue #212: every sample is written. A last record short of 25 is
+    // padded by writeEDF with the no-data marker, which the parser reads as
+    // no sample, so the tail of a recovered gap is kept (23 samples, 3.68 s,
+    // were dropped when only whole records were written).
+    const auto n = static_cast<long>(std::min(flow_lps.size(), mask_cmh2o.size()));
+    if (n == 0) return {};
+    const size_t records = (static_cast<size_t>(n) + kPerRecord - 1) / kPerRecord;
 
     EDFWriteSpec spec;
     // D4: the recording field says where it came from, after the card's own

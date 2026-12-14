@@ -269,10 +269,12 @@ else()
         # as the stretches around it (a Sleep Bridge file with a bad record).
         # v12.12.0 (df4f1ba): a ResMed night's Cheyne-Stokes stretches are read
         # from its CSL, CSR events with their duration, in no index.
+        # v12.13.0 (18b4485): a last EDF record part filled is written, its
+        # missing samples as the no-data marker, and read as no data (#212).
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        df4f1ba64296c99fe8b32b7c56e8e88740731cb3
+        GIT_TAG        18b4485e7ef1e6649ead774cdb1669e24b15d906
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)

@@ -18,6 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written from the machine's own marks. Re-read a night to fill in its
   stretches.
 
+### Fixed
+- **The last seconds of a Bluetooth gap recovered from the machine are kept
+  (#212).** Thanks to @bigfeetneedbigboots. A BRP file holds its samples in
+  records of a fixed length (4 s for flow read back from the AirSense 11's
+  stored pages), and only whole records were written, so what came after the
+  last one was dropped: a recovered gap with 273 flow and pressure samples
+  kept 250 and lost its final 3.68 s. With parser 12.13.0 the last record is
+  written too, the samples it lacks marked as no data, and read back as
+  exactly the samples there were. The same goes for the last part of a
+  second of a streamed night's BRP. An EDF reader that does not know the
+  no-data marker may show the last fraction of a second of
+  such a file as one out-of-range value.
+
 ## [9.0.2] - 2026-12-13
 
 ### Fixed

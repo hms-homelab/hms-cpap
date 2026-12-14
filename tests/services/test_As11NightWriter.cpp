@@ -123,12 +123,17 @@ TEST_F(NightTest, ASubSampleGapIsLaidToTheNearestSampleAndDoesNotDrift) {
     auto w = writer();
     // Each second starts 39 ms after the last one ended, about a sample lost
     // each time. The 51 seconds span 52.95 s of the machine's time, so the
-    // samples laid at their time come to 1324, 52 whole records. Rounding
+    // samples laid at their time come to 1323 (1275 and 48 for the 1950 ms
+    // of gaps, the last 30 ms under the slack): 52 whole records and 23
+    // samples in a 53rd (issue #212: the last part second is kept). Rounding
     // each gap down laid none of them (1275 samples, 51 records), and every
     // sample after a gap stood earlier than the card has it.
     for (int i = 0; i < 51; i++) w.onBlock(second(kT0 + i * 1039));
     w.onStreamEnd(kSerial);
-    EXPECT_EQ(records(night() / "20261016_220000_BRP.edf"), 52);
+    EXPECT_EQ(records(night() / "20261016_220000_BRP.edf"), 53);
+    cpapdash::parser::EDFFile edf;
+    ASSERT_TRUE(edf.open((night() / "20261016_220000_BRP.edf").string()));
+    EXPECT_EQ(edf.dataSamples(edf.findSignal("Flow")), 1323);
 }
 
 // The machine stamps its seconds about 1000 ms apart, a few ms either way.
@@ -816,9 +821,10 @@ TEST_F(NightTest, StrictBlocksAFewMsLateStayOneSegment) {
                            "20261016_220020_BRP.edf"));
 }
 
-// A segment under a second has no whole one-second BRP record: no BRP is
-// written for it (an empty file is not a card's), and none is noted for the
-// uploader. Its PLD still carries what the slow channels gave.
+// A segment under a second has no whole one-second BRP record. Its BRP is
+// the one part record (issue #212: its samples, then the no-data marker),
+// never an empty file, and is noted like any other. Its PLD still carries
+// what the slow channels gave.
 TEST_F(NightTest, ASegmentUnderASecondWritesNoEmptyBrp) {
     std::vector<std::string> noted;
     card_feed::setSinks([&](const std::string&, const std::string& rel, const std::string&, const std::string&) {
@@ -832,11 +838,16 @@ TEST_F(NightTest, ASegmentUnderASecondWritesNoEmptyBrp) {
     w.onStreamEnd(kSerial);
     card_feed::setSinks(nullptr, nullptr);
 
-    EXPECT_FALSE(fs::exists(night() / "20261016_220000_BRP.edf"));
+    EXPECT_EQ(records(night() / "20261016_220000_BRP.edf"), 1);
+    cpapdash::parser::EDFFile edf;
+    ASSERT_TRUE(edf.open((night() / "20261016_220000_BRP.edf").string()));
+    EXPECT_EQ(edf.dataSamples(edf.findSignal("Flow")), 15) << "600 ms at 25 Hz, nothing more";
     EXPECT_TRUE(fs::exists(night() / "20261016_220000_PLD.edf"));
     EXPECT_EQ(records(night() / "20261016_220005_BRP.edf"), 10);
     for (const auto& f : files(night())) EXPECT_GT(fs::file_size(night() / f), 0u) << f;
-    for (const auto& rel : noted) EXPECT_EQ(rel.find("20261016_220000_BRP"), std::string::npos) << rel;
+    bool brp_noted = false;
+    for (const auto& rel : noted) brp_noted = brp_noted || rel.find("20261016_220000_BRP") != std::string::npos;
+    EXPECT_TRUE(brp_noted);
 }
 
 // The strict threshold is three quarters of the block's own sample interval:
@@ -912,6 +923,7 @@ TEST_F(NightTest, ARepeatedStretchIsStillSkippedWhenTheGridIsAhead) {
     ASSERT_TRUE(edf.open((night() / "20261016_220000_BRP.edf").string()));
     std::vector<double> press;
     edf.readSignal(1, press);
+    press.resize(static_cast<size_t>(edf.dataSamples(1)));   // the marker after the last sample is none
     const auto own = std::count_if(press.begin(), press.end(), [&](double p) { return p < press.front() - 1.0; });
     EXPECT_EQ(own, 12);   // 25 less the 13 that cover 500 ms
 }

@@ -50,8 +50,10 @@ std::vector<uint8_t> writeCardBRP(const cpapdash::parser::StreamedBRP& brp, int 
 /// A BRP from the machine's stored pages (SDD-070): flow (L/s) and mask
 /// pressure (cmH2O) at 6.25 Hz, the rate the machine keeps them at. The
 /// card's labels and ranges, in 4 s records of 25 samples (EDF carries the
-/// rate per signal, and the readers take it from there); a tail short of a
-/// whole record is left out. Empty when there is not one record. Its
+/// rate per signal, and the readers take it from there). A tail short of a
+/// whole record is kept: the last record's missing samples are the no-data
+/// marker (0x8000), which the parser reads as no sample (issue #212). Empty
+/// when there is no sample. Its
 /// recording field ends with kStoredBrpNote (D4).
 inline constexpr const char* kStoredBrpNote = "STORED=6.25Hz";
 std::vector<uint8_t> writeStoredBRP(const cpapdash::parser::WallClock& start, const std::string& serial,
