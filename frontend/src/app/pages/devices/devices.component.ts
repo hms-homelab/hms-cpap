@@ -20,13 +20,16 @@ import {
   muleAs11Forgettable, muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText,
 } from './devices-model';
 import {
-  MuleDs2Pairing, muleDs2ErrorKey, muleDs2ModePayload, muleDs2On, muleDs2Pairing, muleDs2Reading, muleDs2RefusalKey,
-  muleDs2Switch,
+  MuleDs2Pairing, muleDs2ErrorKey, muleDs2On, muleDs2Pairing, muleDs2Reading, muleDs2RefusalKey,
 } from './mule-ds2-model';
 import {
-  MulePrismaPairing, mulePrismaCanRead, mulePrismaErrorKey, mulePrismaLinkKey, mulePrismaModePayload, mulePrismaOn,
-  mulePrismaPairing, mulePrismaReading, mulePrismaRefusalKey, mulePrismaSwitch,
+  MulePrismaPairing, mulePrismaCanRead, mulePrismaErrorKey, mulePrismaLinkKey, mulePrismaOn,
+  mulePrismaPairing, mulePrismaReading, mulePrismaRefusalKey,
 } from './mule-prisma-model';
+import {
+  MULE_SOURCES, MuleChip, MuleSendsTo, MuleSource, muleAs11NeedsPairing, muleMachineChip, muleMachineTitle,
+  muleReadsFrom, muleReadsFromPayload, muleReadsFromPending, muleSendsTo, muleSendsToCanApply,
+} from './mule-card-model';
 import {
   PrismaNightLine, isPrismaCode, prismaLinkKey, prismaNightLines, prismaPairRunning, prismaPairView, prismaRefusalKey,
 } from './prisma-model';
@@ -61,7 +64,7 @@ interface UpdateWarning {
   imports: [CommonModule, FormsModule, RouterLink, TranslatePipe, OtaProgressComponent, BridgeSourceComponent,
             HaOwnerNoticeComponent, AppleWatchCardComponent],
   templateUrl: './devices.component.html',
-  styleUrls: ['./devices.component.css', './devices-clock.css', './devices-actions.css'],
+  styleUrls: ['./devices.component.css', './devices-clock.css', './devices-actions.css', './devices-mule.css'],
 })
 export class DevicesComponent implements OnInit, OnDestroy {
   answer: DevicesAnswer | null = null;
@@ -86,6 +89,9 @@ export class DevicesComponent implements OnInit, OnDestroy {
   restartTarget: Record<string, 'mule' | 'miner' | 'both'> = {};
   fileTarget: Record<string, 'mule' | 'miner'> = {};
   pairCode: Record<string, string> = {};
+  /** The Mule & Miner card: its AirSense 11 steps opened from "Pair again", and the "Sends to" pick. */
+  muleAs11Panel: Record<string, boolean> = {};
+  sendsToDraft: Record<string, MuleSendsTo> = {};
   /** The unit's printed pairing code, typed for the firmware check. */
   fwCode: Record<string, string> = {};
 
@@ -469,19 +475,92 @@ export class DevicesComponent implements OnInit, OnDestroy {
     this.send(d, 'as11_pair', { cmd: 'as11_pair', cancel: true });
   }
 
+  // ── Mule & Miner card: reads from, the machine block, sends to ───────────
+
+  readonly muleSources = MULE_SOURCES;
+
+  muleSource(d: DeviceEntry): MuleSource {
+    return muleReadsFrom(d.detail);
+  }
+
+  /** One machine at a time: the one command the checkboxes sent before. */
+  muleSetSource(d: DeviceEntry, target: MuleSource): void {
+    const payload = muleReadsFromPayload(d.detail, target);
+    if (payload) this.send(d, 'switch', payload);
+  }
+
+  muleSourcePending(d: DeviceEntry): string {
+    return muleReadsFromPending(d.detail);
+  }
+
+  /** A mode change on its way: the choice waits for it (a refusal can be retried). */
+  muleSourceLocked(d: DeviceEntry): boolean {
+    const p = this.muleSourcePending(d);
+    return !!this.busy[d.key] || (!!p && p !== 'devices.mule.switchRefused') || d.present !== 'yes';
+  }
+
+  /** What this computer keeps for the machine the unit reads. */
+  private muleMachineLocal(d: DeviceEntry): any {
+    const s = this.muleSource(d);
+    return s === 'prisma' ? this.mulePrismaLocal(d) : s === 'ds2' ? this.muleDs2Local(d) : {};
+  }
+
+  muleMachineTitle(d: DeviceEntry): string {
+    const s = this.muleSource(d);
+    return s === 'card' ? this.t.instant('devices.muleCard.src.card') : muleMachineTitle(s, this.muleMachineLocal(d));
+  }
+
+  muleMachineChip(d: DeviceEntry): MuleChip | null {
+    return muleMachineChip(d.detail, this.muleMachineLocal(d), this.muleDs2Reading(d));
+  }
+
+  muleAs11NeedsPairing(d: DeviceEntry): boolean {
+    return muleAs11NeedsPairing(d.detail);
+  }
+
+  muleSendsTo(d: DeviceEntry): MuleSendsTo {
+    return muleSendsTo(this.sendsToDraft[d.key]);
+  }
+
+  muleSendsToCanApply(d: DeviceEntry): boolean {
+    return muleSendsToCanApply(this.sendsToDraft[d.key]);
+  }
+
+  /** Apply "the CpapDash cloud": the same question and command as before. */
+  muleApplySendsTo(d: DeviceEntry): void {
+    if (!this.muleSendsToCanApply(d)) return;
+    this.sendsToDraft[d.key] = 'here';
+    this.askCloud(d);
+  }
+
+  /** The unit's Firmware row: an offer, "up to date", the code ask or the release check's error. */
+  muleFwRowShown(d: DeviceEntry): boolean {
+    if (this.limited(d)) return false;
+    return !!(this.offer(d) || this.upToDate(d) || this.needsFwCode(d) || d.detail?.firmware?.manifest_error || d.detail?.ota);
+  }
+
+  /** A DreamStation 2 pairing on screen: opened, or the unit mid-pairing. */
+  muleDs2PairOpen(d: DeviceEntry): boolean {
+    const p = this.muleDs2Pair(d).phase;
+    return !!this.muleDs2Panel[d.key] || p === 'confirm' || p === 'confirming' || p === 'working';
+  }
+
+  /** A prisma pairing on screen: opened, or the unit mid-pairing. */
+  mulePrismaPairOpen(d: DeviceEntry): boolean {
+    const p = this.mulePrismaPair(d).phase;
+    return !!this.mulePrismaPanel[d.key] || p === 'code' || p === 'sending' || p === 'working';
+  }
+
+  /** The AirSense 11 steps opened again from "Pair again"; closing one asked cancels it. */
+  muleAs11ClosePanel(d: DeviceEntry): void {
+    this.muleAs11Panel[d.key] = false;
+    if (this.muleAs11Pair(d)?.key === 'devices.mule.pairWaiting') this.pairCancel(d);
+  }
+
   // ── Mule & Miner: a DreamStation 2 through the miner (SDD-065) ───────────
 
   muleDs2On(d: DeviceEntry): boolean {
     return muleDs2On(d.detail);
-  }
-
-  muleDs2Switch(d: DeviceEntry) {
-    return muleDs2Switch(d.detail);
-  }
-
-  /** The mode on or off: the miner restarts with it. */
-  muleDs2Toggle(d: DeviceEntry, on: boolean): void {
-    this.send(d, 'switch', muleDs2ModePayload(on));
   }
 
   /** What this computer keeps for the unit's DreamStation 2. */
@@ -551,15 +630,6 @@ export class DevicesComponent implements OnInit, OnDestroy {
 
   mulePrismaOn(d: DeviceEntry): boolean {
     return mulePrismaOn(d.detail);
-  }
-
-  mulePrismaSwitch(d: DeviceEntry) {
-    return mulePrismaSwitch(d.detail);
-  }
-
-  /** The mode on or off: the miner restarts with it. */
-  mulePrismaToggle(d: DeviceEntry, on: boolean): void {
-    this.send(d, 'switch', mulePrismaModePayload(on));
   }
 
   /** What this computer made of the unit's prisma. */

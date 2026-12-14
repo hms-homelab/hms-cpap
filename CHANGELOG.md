@@ -19,9 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stretches.
 - **A Löwenstein prisma through a Mule & Miner.** A Mule & Miner whose miner
   reads a prisma SMART max over Bluetooth (hms-mm 2.1.0 or newer) now shows
-  it on its Devices card: a prisma switch beside the AirSense 11 and
-  DreamStation 2 switches, pairing with the four digits the machine shows,
-  typed on the page, Read now, and Forget the pairing. Its nights are
+  it on its Devices card: a prisma choice under "Reads from", pairing with
+  the four digits the machine shows, typed on the page, Read last night,
+  and Forget this prisma. Its nights are
   recorded exactly as a prisma read over this computer's own Bluetooth: the
   live values while the blower runs (the machine's own messages, passed on
   byte for byte), the summary-only night when therapy stops, and the
@@ -36,6 +36,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **One recorder for a prisma's messages.** The direct Bluetooth read and a
   Mule & Miner's frames go through the same code for the runs, the nights
   and the after-night answers, so a night lands the same whichever reads it.
+- **A clearer Mule & Miner card.** "Reads from" is one choice (Card,
+  AirSense 11, DreamStation 2, Löwenstein prisma) instead of a checkbox per
+  machine, with the O2 ring as its own checkbox. The machine it reads gets
+  one highlighted block, named after it, with a status chip, its live values,
+  its facts and only its own actions; a machine not paired yet shows numbered
+  steps with the code field inline (the AirSense 11 pairing moved there from
+  More). The unit's own part follows: "Sends to" as two radios with Apply,
+  Restart and Reset Wi-Fi on the left, Remove from hms-cpap on the right.
+  Which board Restart restarts is under More. Every button sends the same
+  command as before.
 
 ### Fixed
 - **The last seconds of a Bluetooth gap recovered from the machine are kept

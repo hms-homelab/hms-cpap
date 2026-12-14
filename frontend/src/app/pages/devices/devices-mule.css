@@ -1,0 +1,60 @@
+/* The Mule & Miner card (Albin 2026-12-14): "Reads from" as one choice, the
+   machine it reads in ONE highlighted block with only its own actions, then
+   the unit, its "Sends to" radios inline with Apply. Its own file so each
+   stylesheet stays inside the per-stylesheet budget. */
+.mule-sec { padding: 0.2rem 0 0.7rem; }
+.mule-h { margin: 0 0 0.45rem; font-size: 0.78rem; font-weight: 600; color: var(--muted);
+          text-transform: uppercase; letter-spacing: 0.05em; }
+.mule-unit-h { margin-top: 0.2rem; }
+
+/* Reads from: a segmented control made of radios (one machine at a time). */
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; max-width: 100%; }
+.seg label { position: relative; padding: 0.35rem 0.7rem; font-size: 0.82rem; color: var(--muted); cursor: pointer;
+             border-right: 1px solid var(--line); white-space: nowrap; }
+.seg label:last-child { border-right: 0; }
+.seg label.on { background: #3b82f6; color: #fff; }
+.seg label.locked { cursor: not-allowed; opacity: 0.75; }
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--btn-blue-text); outline-offset: -2px; }
+.mule-src-hint { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; align-items: center; margin-top: 0.4rem; }
+.mule-src-hint .switch { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+
+/* The machine block: highlighted, named after the machine, its chip on the right. */
+.mule-machine { background: #1e2c47; border: 1px solid #2c4470; border-radius: 10px; margin: 0.2rem 0 0.9rem; }
+.mm-head { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.8rem; border-bottom: 1px solid #2c4470; }
+.mm-head strong { font-size: 0.95rem; }
+.chip { margin-left: auto; font-size: 0.72rem; padding: 0.1rem 0.6rem; border-radius: 999px; border: 1px solid var(--line);
+        color: var(--muted); white-space: nowrap; }
+.chip.ok { color: #4ade80; border-color: #245c3b; }
+.chip.run { color: #fbbf24; border-color: #5c4a1f; }
+.chip.warn { color: var(--amber); border-color: #5c4a1f; }
+.chip.bad { color: var(--error); border-color: #7a2f2f; }
+.mm-body { padding: 0.6rem 0.8rem 0.75rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.mm-body > .actions { margin-top: 0.2rem; }
+dl.mm-facts { margin: 0; display: grid; gap: 0.3rem; }
+dl.mm-facts > div { display: grid; grid-template-columns: minmax(7.5rem, 34%) 1fr; gap: 0.6rem; font-size: 0.85rem; align-items: baseline; }
+dl.mm-facts dd { margin: 0; }
+.mm-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+.mm-tiles .tile { background: #222834; border-radius: 8px; padding: 0.45rem 0.6rem; }
+.mm-tiles .tile b { display: block; font-size: 1.15rem; }
+.mm-tiles .tile span { color: var(--muted); font-size: 0.72rem; }
+.mm-steps { margin: 0; padding-left: 1.2rem; font-size: 0.85rem; display: grid; gap: 0.2rem; }
+.mm-warn { font-size: 0.78rem; color: #fbbf24; }
+.mm-code { width: 6.5rem; min-height: 2.15rem; }
+
+/* A row of one group: everyday on the left, its destructive one pushed right. */
+.actions.split { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.actions.split .act-danger { margin-left: auto; }
+/* A phone-width card lays a row out two to a line (devices-actions.css): the
+   destructive one still takes the right-hand column. */
+@container (max-width: 26rem) {
+  .actions.split .act-danger > :last-child { grid-column: 2; }
+  .mm-code { width: 100%; }
+}
+
+/* Sends to (and which board Restart restarts): label, radios side by side
+   and the Apply on ONE line; wrapping only when the card is narrow. */
+.sends-to { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.3rem 0 0.6rem; font-size: 0.85rem; }
+.sends-lbl { color: var(--muted); }
+.sends-to .radio { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; white-space: nowrap; }
+.sends-to .btn { min-height: 2.15rem; }
