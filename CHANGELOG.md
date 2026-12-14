@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.0.3] - 2026-12-14
+
 ### Added
 - **A ResMed night's Cheyne-Stokes stretches show on its chart.** The
   machine writes each stretch of Cheyne-Stokes breathing into the night's CSL
