@@ -1535,80 +1535,14 @@ jobs:
 
   # ── GitHub Release (on tag push) ──────────────────────────────────
   # ── Linux armhf (32-bit Raspberry Pi) ──────────────────────────────
-  # SDD-025. The Dockerfile is the build recipe; this job adds a platform and
-  # keeps the binary and the UI instead of an image. Drogon is packaged on
-  # trixie only, so the result is a trixie binary, dynamic like the Docker
-  # image, and install.sh installs the same runtime packages. Emulated under
-  # QEMU, so it is the slowest job here; it only runs for a tag or by hand, and
-  # release waits for it the same way it waits for the macOS zip.
+  # SDD-025. The recipe is pi-armhf.yml, which also runs on its own by hand
+  # ("Raspberry Pi (32-bit)" in the Actions tab). Emulated under QEMU, so it is
+  # the slowest job here; it only runs for a tag or by hand, and release waits
+  # for it the same way it waits for the macOS zip. Its artifact keeps its
+  # name, hms-cpap-linux-armhf, which release downloads.
   linux-armhf:
-    runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      # The UI is architecture-independent: the Dockerfile's own ui-builder
-      # stage, built natively, its output written to a directory.
-      - name: Build the UI
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          target: ui-builder
-          push: false
-          outputs: type=local,dest=ui-out
-          cache-from: type=gha,scope=armhf-ui
-          cache-to: type=gha,mode=max,scope=armhf-ui
-
-      # The binary is cross-compiled against a Raspberry Pi OS sysroot with
-      # that sysroot's C++ headers: Debian's armv7 headers assume a shared_ptr
-      # lock policy Raspberry Pi OS's ARMv6 libraries do not have, and the
-      # emulated debian:trixie build this replaces crashed on real Pis
-      # (heap corruption parsing a night, an abort on every stop). The script
-      # fails on that mismatch, then runs --preflight and a one-night --reparse
-      # under qemu-arm against the sysroot.
-      - name: Cache the Raspberry Pi OS sysroot
-        uses: actions/cache@v4
-        with:
-          path: armhf-work/sysroot
-          key: raspbian-sysroot-trixie-${{ hashFiles('packaging/pi/sysroot-packages.txt', 'packaging/pi/build-armhf.sh') }}
-
-      - name: Build for 32-bit Raspberry Pi OS
-        run: |
-          docker run --rm -v "$PWD":/src -w /src -e WORK=/src/armhf-work \
-            debian:trixie packaging/pi/build-armhf.sh /src/armhf-out
-          sudo chown -R "$(id -u):$(id -g)" armhf-work armhf-out
-
-      - name: Stage the zip
-        run: |
-          set -e
-          mkdir -p release/static/browser
-          cp armhf-out/hms_cpap release/
-          cp -R ui-out/ui/dist/frontend/browser/. release/static/browser/
-          # SDD-013 D-701-1: the narrator model; install.sh and Apply put it in
-          # /usr/local/share/hms-cpap/models.
-          cp -R armhf-out/models release/models
-          test -f release/models/narrator-v1/model.gguf
-          cp packaging/pi/install.sh packaging/pi/hms-cpap.service packaging/pi/README.txt release/
-          # SDD-081: the OSCAR helper role (install.sh --oscar-helper).
-          cp packaging/pi/hms-cpap-oscar-helper.service release/
-          # SDD-041 D10: the root side of Apply in the web UI.
-          cp packaging/pi/apply-update.sh packaging/pi/hms-cpap-update.path \
-             packaging/pi/hms-cpap-update.service release/
-          chmod +x release/install.sh release/hms_cpap release/apply-update.sh
-          file release/hms_cpap
-          file release/hms_cpap | grep -q 'ELF 32-bit LSB.*ARM, EABI5' \
-            || { echo "hms_cpap is not a 32-bit ARM executable"; exit 1; }
-          test -f release/static/browser/index.html
-
-      - name: Upload Linux armhf artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: hms-cpap-linux-armhf
-          path: release/
+    uses: ./.github/workflows/pi-armhf.yml
 
   # ── Linux x86_64 tarball ──────────────────────────────────────────
   #
