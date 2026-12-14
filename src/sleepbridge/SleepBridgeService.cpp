@@ -656,6 +656,17 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
     // Kept as a series, for the diagnostics file: its hello and each state.
     if (fx.state)
         diag_.note(store_.batchesDir(sender), fx.hello ? "hello" : "state", *fx.state, std::time(nullptr));
+    // Its capture counters go to the health model, which tells CpapDash only
+    // when one of them moved (an overflow, or a reboot's reset). A firmware
+    // that does not send all three says nothing.
+    if (fx.state) {
+        const Json::Value& s = *fx.state;
+        if (s["overflows"].isIntegral() && s["overflows_in_write"].isIntegral() &&
+            s["torn_dropped"].isIntegral())
+            health::model().deviceCapture("sleepbridge", sender, s["overflows"].asInt64(),
+                                          s["overflows_in_write"].asInt64(),
+                                          s["torn_dropped"].asInt64());
+    }
     std::string hello_fw;   // SDD-084: the firmware its hello says
     {
         std::lock_guard<std::mutex> lk(mu_);

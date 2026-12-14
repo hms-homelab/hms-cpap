@@ -78,6 +78,13 @@ struct Device {
     bool        not_compiled = false;  ///< read over Bluetooth by a build without it
     bool        signed_out = false;    ///< Garmin: not signed in
     bool        update_failed = false; ///< its last firmware update job ended failed
+    /// A Sleep Bridge's capture counters from its last state message, since
+    /// its last boot: ring overflows, those during a host write, and torn
+    /// writes dropped. Carried to the cloud only once heard (-1: not yet), so
+    /// CpapDash can tell when a machine writes faster than the bridge keeps up.
+    long long   overflows = -1;
+    long long   overflows_in_write = -1;
+    long long   torn_dropped = -1;
 
     Status      status() const;
     std::string reason() const;
@@ -248,6 +255,11 @@ public:
     void deviceAway(const std::string& kind, const std::string& id);
     /// A firmware update job ended.
     void deviceUpdateEnded(const std::string& kind, const std::string& id, bool ok);
+    /// A Sleep Bridge's capture counters, from each of its state messages. The
+    /// cloud is told only when one of them changed (an overflow, a reboot's
+    /// reset), never for the same numbers again.
+    void deviceCapture(const std::string& kind, const std::string& id, long long overflows,
+                       long long overflows_in_write, long long torn_dropped);
     /// Forgotten on the Devices page.
     void deviceForgotten(const std::string& kind, const std::string& id);
     /// Garmin's sign-in state.

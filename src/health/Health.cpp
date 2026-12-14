@@ -71,6 +71,13 @@ Json::Value deviceJson(const Device& d) {
     if (d.since > 0) o["since"] = isoUtc(d.since);
     if (d.present == "no" && d.last_heard > 0) o["last_heard"] = isoUtc(d.last_heard);
     if (!d.firmware.empty()) o["firmware"] = clip(d.firmware, kMaxFirmwareChars);
+    if (d.overflows >= 0 && d.overflows_in_write >= 0 && d.torn_dropped >= 0) {
+        Json::Value c(Json::objectValue);
+        c["overflows"]          = static_cast<Json::Int64>(d.overflows);
+        c["overflows_in_write"] = static_cast<Json::Int64>(d.overflows_in_write);
+        c["torn_dropped"]       = static_cast<Json::Int64>(d.torn_dropped);
+        o["capture"] = c;
+    }
     return o;
 }
 
@@ -653,6 +660,24 @@ void Health::deviceUpdateEnded(const std::string& kind, const std::string& id, b
         if (const Device* d = findDevice(kind, id); d && sameId(*d, id) && d->update_failed == !ok) return;
         Device& d       = deviceFor(kind, id);
         d.update_failed = !ok;
+        changed = settle(now());
+    }
+    if (changed) notify();
+}
+
+void Health::deviceCapture(const std::string& kind, const std::string& id, long long overflows,
+                           long long overflows_in_write, long long torn_dropped) {
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (const Device* d = findDevice(kind, id);
+            d && sameId(*d, id) && d->overflows == overflows &&
+            d->overflows_in_write == overflows_in_write && d->torn_dropped == torn_dropped)
+            return;
+        Device& d            = deviceFor(kind, id);
+        d.overflows          = overflows;
+        d.overflows_in_write = overflows_in_write;
+        d.torn_dropped       = torn_dropped;
         changed = settle(now());
     }
     if (changed) notify();
