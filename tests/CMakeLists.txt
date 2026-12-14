@@ -515,6 +515,16 @@ if(BUILD_WITH_WEB AND NOT WIN32)
         ${CMAKE_SOURCE_DIR}/src/services/LiveHub.cpp
         # SDD-093: the live night reads the STR for the mask off.
         ${CMAKE_SOURCE_DIR}/src/utils/StrMaskOff.cpp
+        # SDD-085: a Mule & Miner's prisma is recorded as the direct read records it.
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaRecorder.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaStore.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaLiveStats.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaRuns.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaNight.cpp
+        ${CMAKE_SOURCE_DIR}/src/clients/PrismaProtocol.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaStatistics.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/PrismaIngestion.cpp
+        ${CMAKE_SOURCE_DIR}/src/services/SyncFolderState.cpp
         ${STR_LAYOUTS_SOURCE}
     )
     # CURL::libcurl: the Mule & Miner's firmware updater (src/mule/MuleFirmware.cpp)
