@@ -1,0 +1,52 @@
+{
+  "sessions": {
+    "title": "Sitzungen ({{count}})",
+    "compare": {
+      "start": "Nächte vergleichen",
+      "cancel": "Abbrechen",
+      "pick": "Wählen Sie zwei Nächte zum Vergleich ({{n}}/2)",
+      "go": "Vergleichen"
+    },
+    "table": {
+      "date": "Datum",
+      "status": "Status",
+      "duration": "Dauer",
+      "indexCol": "Index",
+      "events": "Ereignisse",
+      "notClassified": "Dieses Gerät klassifiziert seine Ereignisse nicht.",
+      "indexNote": "Apnoen pro Stunde. Dieses Gerät markiert keine Hypopnoen, daher ist dies kein AHI und nicht mit einem vergleichbar.",
+      "actions": "Aktionen"
+    },
+    "badge": {
+      "summaryOnly": "Nur Zusammenfassung",
+      "summaryOnlyTitle": "Über das Bluetooth der prisma gelesen: Nutzung, Druck, Leckage und Atemfrequenz. Kein AHI, keine Ereignisse, keine Kurven. Die vollständige Nacht liegt auf der SD-Karte.",
+      "noAhi": "Kein AHI über Bluetooth",
+      "oxiOnly": "Nur O2",
+      "oxiOnlyTitle": "Nur Aufzeichnung des O2-Rings; für diese Nacht wurde keine CPAP-Sitzung aufgezeichnet.",
+      "live": "LIVE",
+      "partial": "Unvollständig",
+      "partialTitle": "Die Dateiübertragung endete ohne den Zusammenfassungsdatensatz dieser Nacht. Zur Vollständigkeit angezeigt, aber nicht in Therapietreue und Trendmittelwerte einbezogen.",
+      "partialBleTitle": "Nicht abgeschlossen: Das Gerät hat das Ende dieser Nacht noch nicht bestätigt, oder ein Teil konnte nicht über Bluetooth gelesen werden.",
+      "done": "Fertig"
+    },
+    "actions": {
+      "forceDone": "Nacht abschließen",
+      "aiSummary": "KI-Zusammenfassung",
+      "reparse": "Neu auswerten",
+      "fetchOxi": "O2-Verlauf abrufen",
+      "dayPdf": "Tages-PDF",
+      "generating": "Wird erzeugt...",
+      "uploadSleepHq": "Zu SleepHQ hochladen",
+      "removeNight": "Nacht entfernen",
+      "recover": "Vom Gerät wiederherstellen",
+      "recoverTitle": "Diese Nacht erneut über Bluetooth vom Gerät lesen: sofort, wenn es antwortet, sonst beim nächsten Mal.",
+      "recoverAsked": "Angefragt: wird wiederhergestellt, wenn das Gerät antwortet",
+      "removeConfirm": "Die Nacht vom {{date}} aus der Datenbank entfernen? Ihre Sitzungen, die Tageszusammenfassung und die O2-Ring-Daten werden gelöscht, und die Nacht wird nicht erneut importiert. Sie können sie unter „Entfernte Nächte“ unter der Liste wiederherstellen oder eine Karte hochladen, die sie enthält."
+    },
+    "loadMore": "Mehr laden",
+    "removed": {
+      "title": "Entfernte Nächte ({{count}})",
+      "restore": "Wiederherstellen"
+    }
+  }
+}

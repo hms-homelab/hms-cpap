@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [9.0.3] - 2026-12-14
 
 ### Added
+- **German (Deutsch) (#233).** Thanks to @jensmc. The web UI, the PDF
+  clinician and compliance reports and the data-move page are available in
+  German. The browser's language picks it, or the language switcher in the
+  navigation bar.
+- **A Sleep Bridge tells CpapDash when its capture overflows.** The bridge's
+  overflow counters (overflows, those during a machine's write, and torn
+  writes dropped) go to CpapDash with this install's health, only when one of
+  them moved, so a machine that writes faster than the bridge keeps up is
+  seen without a diagnostics file.
 - **A ResMed night's Cheyne-Stokes stretches show on its chart.** The
   machine writes each stretch of Cheyne-Stokes breathing into the night's CSL
   file as a start and an end, and hms-cpap kept the file but never read it.

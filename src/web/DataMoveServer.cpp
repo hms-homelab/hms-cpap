@@ -21,8 +21,8 @@ namespace hms_cpap::datamove {
 namespace {
 
 // Self-contained: the Angular bundle is not served in this mode, and the
-// static directory may be the very thing being moved. Text in en, es, fr, pt
-// and hu, the language picked as the dashboard picks it (the stored choice,
+// static directory may be the very thing being moved. Text in en, de, es, fr,
+// pt and hu, the language picked as the dashboard picks it (the stored choice,
 // then the browser's). Every path and number is filled in with textContent.
 const std::string kPage = R"HTML(<!doctype html>
 <html lang="en">
@@ -78,6 +78,14 @@ const std::string kPage = R"HTML(<!doctype html>
           ended: "The move has ended. CpapDash is starting and takes a few seconds.",
           failed: "The move did not finish: {error}. CpapDash starts anyway and shows a warning on its pages.",
           open: "Open CpapDash" },
+    de: { title: "Daten von CpapDash werden verschoben",
+          lead: "Von {from} nach {to}. Lassen Sie CpapDash laufen, bis der Umzug abgeschlossen ist.",
+          counts: "{done} von {total} Dateien, {bdone} von {btotal}",
+          current: "Aktuell: {file}",
+          done: "Der Umzug ist abgeschlossen. CpapDash startet, das dauert ein paar Sekunden.",
+          ended: "Der Umzug wurde beendet. CpapDash startet, das dauert ein paar Sekunden.",
+          failed: "Der Umzug wurde nicht abgeschlossen: {error}. CpapDash startet trotzdem und zeigt auf seinen Seiten eine Warnung.",
+          open: "CpapDash öffnen" },
     es: { title: "Moviendo los datos de CpapDash",
           lead: "De {from} a {to}. Deje CpapDash en marcha hasta que termine el traslado.",
           counts: "{done} de {total} archivos, {bdone} de {btotal}",

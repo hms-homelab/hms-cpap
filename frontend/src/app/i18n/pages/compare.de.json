@@ -1,0 +1,17 @@
+{
+  "compare": {
+    "title": "Nächte vergleichen",
+    "backToSessions": "Sitzungen",
+    "aligned": "Beide Nächte nach verstrichener Zeit ausgerichtet",
+    "loading": "Beide Nächte werden geladen…",
+    "zoomIn": "Vergrößern",
+    "zoomOut": "Verkleinern",
+    "resetZoom": "Zoom zurücksetzen",
+    "fullScreen": "Vollbild",
+    "closeFullScreen": "Schließen",
+    "panHint": "Scrollen / mit zwei Fingern zoomen, ziehen zum Verschieben",
+    "signalsTitle": "Signale",
+    "signalsHint": "(zum Vergrößern anklicken)",
+    "loadFailed": "Eine der Sitzungen konnte nicht geladen werden."
+  }
+}

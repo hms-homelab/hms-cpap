@@ -138,8 +138,8 @@ std::string BaseReportGenerator::downloadName(const std::string& filepath) {
 }
 
 std::size_t BaseReportGenerator::languageIndex() const {
-    static const char* kLangs[] = {"es", "pt", "hu", "fr"};
-    for (std::size_t i = 0; i < 4; ++i)
+    static const char* kLangs[] = {"es", "pt", "hu", "fr", "de"};
+    for (std::size_t i = 0; i < 5; ++i)
         if (language_ == kLangs[i]) return i + 1;
     return 0;
 }
