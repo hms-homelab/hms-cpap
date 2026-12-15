@@ -5654,7 +5654,11 @@ bool BurstCollectorService::executePhilipsBurst() {
     }
     philips_encrypted_logged_ = false;
     std::vector<CardSession> sessions;
-    for (auto& s : read.sessions) sessions.push_back({std::move(s.parsed), s.closed ? 1 : 0});
+    for (auto& s : read.sessions) {
+        CardSession cs{std::move(s.parsed), s.closed ? 1 : 0};
+        cs.file_refs = std::move(s.files);
+        sessions.push_back(std::move(cs));
+    }
     storeCardSessions(std::move(sessions), "Philips", cycle_start);
     return true;
 }
@@ -5757,6 +5761,10 @@ void BurstCollectorService::storeCardSessions(std::vector<CardSession> sessions,
             std::cerr << "CPAP: " << what << " session could not be saved" << std::endl;
             continue;
         }
+        // SDD-077 D1: the card files it was read from, source "card". Never
+        // over a Bluetooth night: that stretch was skipped above.
+        if (!sessions[i].file_refs.empty())
+            db_service_->replaceSessionFiles(device_id_, start, sessions[i].file_refs);
         if (sessions[i].computed &&
             !storeComputedEvents(*db_service_, device_id_, start, s.computed_events, index_from))
             std::cerr << "CPAP: " << what << " session's computed events could not be saved"

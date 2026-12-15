@@ -39,6 +39,10 @@ public:
         std::unique_ptr<CPAPSession> parsed;
         uint32_t number = 0;
         bool closed = false;   ///< its summary (.B01) is on the card
+        /// The card files it was read from, as its cpap_session_files rows
+        /// (SDD-077 D1): kind b01 / b02 / b05, the path relative to the card
+        /// root as the OSCAR path records it, source "card". Sorted by path.
+        std::vector<SessionFileRef> files;
     };
 
     struct Read {
@@ -48,6 +52,14 @@ public:
         std::string card_dir;
         std::vector<Session> sessions;   ///< oldest first
     };
+
+    /// A session's file rows from its summary, event and flow files: kinds
+    /// b01, b02, b05, each path relative to [card_root], each file once,
+    /// sorted by path.
+    static std::vector<SessionFileRef> fileRefsOf(const std::vector<std::string>& summary,
+                                                  const std::vector<std::string>& events,
+                                                  const std::vector<std::string>& waveform,
+                                                  const std::string& card_root);
 
     /// Every session on the card, oldest first.
     Read readSessions(const std::string& device_id, const std::string& device_name) const;

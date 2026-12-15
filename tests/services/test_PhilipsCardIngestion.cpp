@@ -144,6 +144,68 @@ TEST_F(PhilipsCardTest, AnEndedSessionKeepsItsStartAndBringsItsPressure) {
     EXPECT_GT(with_pressure, 0);
 }
 
+// SDD-077 D1: a card session names the files it was read from, relative to the
+// card root and of source "card", as the OSCAR path records a Philips card.
+TEST_F(PhilipsCardTest, ASessionNamesItsCardFiles) {
+    stage(root_, 2, false);
+    const auto open = PhilipsCardIngestion(root_.string()).readSessions("dev", "DreamStation 2");
+    ASSERT_TRUE(open.ok);
+    ASSERT_EQ(open.sessions.size(), 1u);
+    ASSERT_EQ(open.sessions[0].files.size(), 1u) << "being recorded: its flow file alone";
+    EXPECT_EQ(open.sessions[0].files[0].kind, "b05");
+    EXPECT_EQ(open.sessions[0].files[0].rel_path, "P-SERIES/PXLIVE01/P0/00000040.B05");
+    EXPECT_EQ(open.sessions[0].files[0].source, kSourceCard);
+
+    stage(root_, kBlocks, true);
+    const auto ended = PhilipsCardIngestion(root_.string()).readSessions("dev", "DreamStation 2");
+    ASSERT_TRUE(ended.ok);
+    ASSERT_EQ(ended.sessions.size(), 1u);
+    const auto& f = ended.sessions[0].files;
+    ASSERT_EQ(f.size(), 3u);
+    EXPECT_EQ(f[0].kind, "b01");
+    EXPECT_EQ(f[0].rel_path, "P-SERIES/PXLIVE01/P0/00000040.B01");
+    EXPECT_EQ(f[1].kind, "b02");
+    EXPECT_EQ(f[1].rel_path, "P-SERIES/PXLIVE01/P0/00000040.B02");
+    EXPECT_EQ(f[2].kind, "b05");
+    EXPECT_EQ(f[2].rel_path, "P-SERIES/PXLIVE01/P0/00000040.B05");
+    for (const auto& r : f) EXPECT_EQ(r.source, kSourceCard);
+}
+
+TEST(PhilipsCardFiles, AFileListedTwiceIsOneRow) {
+    const auto refs = PhilipsCardIngestion::fileRefsOf(
+        {"/card/P-SERIES/X/P1/00000007.B01"}, {"/card/P-SERIES/X/P1/00000007.B02"},
+        {"/card/P-SERIES/X/P0/00000007.B05", "/card/P-SERIES/X/P0/00000007.B05"}, "/card/");
+    ASSERT_EQ(refs.size(), 3u);
+    EXPECT_EQ(refs[0].rel_path, "P-SERIES/X/P0/00000007.B05");
+    EXPECT_EQ(refs[1].rel_path, "P-SERIES/X/P1/00000007.B01");
+    EXPECT_EQ(refs[2].rel_path, "P-SERIES/X/P1/00000007.B02");
+}
+
+// The burst records a stored card session's files with it.
+TEST_F(PhilipsCardTest, TheBurstRecordsACardSessionsFiles) {
+    auto db = std::make_shared<SQLiteDatabase>((root_ / "cpap.db").string());
+    ASSERT_TRUE(db->connect());
+    BurstCollectorService svc(60);
+    svc.injectDependenciesForTest(
+        db, nullptr,
+        std::make_unique<DataPublisherService>(std::shared_ptr<hms::MqttClient>{}, db));
+    const fs::path card = root_ / "card";
+    stage(card, kBlocks, true);
+    svc.usePhilipsCardForTest(card.string());
+    ASSERT_TRUE(svc.runBurstCycleForTest());
+
+    const Json::Value rows = db->executeQuery(
+        "SELECT f.kind AS kind, f.rel_path AS rel_path, f.source AS source FROM cpap_session_files f "
+        "JOIN cpap_sessions s ON s.id = f.session_id WHERE s.device_id = ? ORDER BY f.rel_path",
+        {svc.deviceIdForTest()});
+    ASSERT_TRUE(rows.isArray());
+    ASSERT_EQ(rows.size(), 3u);
+    EXPECT_EQ(rows[0]["kind"].asString(), "b01");
+    EXPECT_EQ(rows[0]["rel_path"].asString(), "P-SERIES/PXLIVE01/P0/00000040.B01");
+    EXPECT_EQ(rows[2]["rel_path"].asString(), "P-SERIES/PXLIVE01/P0/00000040.B05");
+    for (const auto& r : rows) EXPECT_EQ(r["source"].asString(), "card");
+}
+
 TEST_F(PhilipsCardTest, AnEncryptedCardGivesNothingAndSaysSo) {
     const auto read =
         PhilipsCardIngestion((src_ / "ds2_encrypted").string()).readSessions("dev", "DreamStation 2");
@@ -269,6 +331,9 @@ TEST_F(PhilipsCardTest, ACardSessionIsKeptBesideTheBluetoothNight) {
     EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_session_files f JOIN cpap_sessions s ON s.id = f.session_id "
                     "WHERE s.device_id = ? AND f.source = 'ble-ds2'"),
               1) << "the Bluetooth night is untouched";
+    EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_session_files f JOIN cpap_sessions s ON s.id = f.session_id "
+                    "WHERE s.device_id = ? AND f.source = 'card'"),
+              0) << "no card file rows over the Bluetooth night";
     EXPECT_EQ(count("SELECT COUNT(*) AS v FROM cpap_sessions WHERE device_id = ? AND duration_seconds = 600"), 1)
         << "its figures are the Bluetooth night's, not the card's";
     EXPECT_TRUE(fs::exists(root_ / "P-SERIES" / "PXLIVE01" / "P0" / "00000040.B01"))

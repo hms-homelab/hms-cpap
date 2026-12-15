@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A Philips card session records its files.** A session read from a plain
+  Philips card (a card in a reader, a shared folder, or an ez Share copy)
+  now lists its .B01, .B02 and .B05 files as its file rows, relative to the
+  card and of source "card", the way the OSCAR path already did. A card
+  session over a DreamStation 2 Bluetooth night still stores nothing and
+  records nothing: the Bluetooth night stays the night. From #220, thanks to
+  @brianjolney.
+
 ## [9.0.3] - 2026-12-14
 
 ### Added

@@ -79,6 +79,33 @@ std::optional<std::string> search(const fs::path& dir, int depth_left) {
 
 }  // namespace
 
+std::vector<SessionFileRef> PhilipsCardIngestion::fileRefsOf(const std::vector<std::string>& summary,
+                                                             const std::vector<std::string>& events,
+                                                             const std::vector<std::string>& waveform,
+                                                             const std::string& card_root) {
+    std::vector<SessionFileRef> refs;
+    fs::path root = fs::path(card_root).lexically_normal();
+    if (!root.has_filename() && root.has_relative_path()) root = root.parent_path();   // "/card/"
+    const auto add = [&](const std::vector<std::string>& files, const char* kind) {
+        for (const auto& f : files) {
+            const auto rel = fs::path(f).lexically_normal().lexically_relative(root).generic_string();
+            if (rel.empty()) continue;
+            refs.push_back({kind, rel, kSourceCard});
+        }
+    };
+    add(summary, "b01");
+    add(events, "b02");
+    add(waveform, "b05");
+    std::sort(refs.begin(), refs.end(),
+              [](const SessionFileRef& a, const SessionFileRef& b) { return a.rel_path < b.rel_path; });
+    refs.erase(std::unique(refs.begin(), refs.end(),
+                           [](const SessionFileRef& a, const SessionFileRef& b) {
+                               return a.rel_path == b.rel_path;
+                           }),
+               refs.end());
+    return refs;
+}
+
 std::optional<std::string> PhilipsCardIngestion::findCardDir(const std::string& root, int max_depth) {
     std::error_code ec;
     if (root.empty() || !fs::is_directory(root, ec)) return std::nullopt;
@@ -157,6 +184,7 @@ PhilipsCardIngestion::Read PhilipsCardIngestion::readSessions(const std::string&
         one.number = number;
         one.closed = !summary.empty();
         one.parsed = std::move(s);
+        one.files = fileRefsOf(files.summary, files.events, files.waveform, root_);
         out.sessions.push_back(std::move(one));
     }
     std::sort(out.sessions.begin(), out.sessions.end(), [](const Session& a, const Session& b) {
