@@ -50,7 +50,7 @@ and shows you the data. It is a fully local-first experience.
 | ResMed AirCurve 11 | ✅ after the night | ✅ live | ✅ live | ✅ live | ✅ live | Not tested yet |
 | Philips DreamStation 2 | ✅ after the night, through OSCAR | ✅ live, through OSCAR | ✅ after the night | ✅ after the night | ❌ | ❌ |
 | BMC / React Health Luna | ✅ after the night | ✅ live | ❌ | ❌ | ✅ after the night | Not tested yet |
-| Löwenstein prisma20A (Prisma Line) | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
+| Löwenstein prisma20A (Prisma Line) | ✅ after the night | Not supported yet | ❌ | ❌ | ❌ | ❌ |
 | Löwenstein Prisma SMART max | ✅ after the night | ✅ live | ❌ | ❌ | ❌ | ❌ |
 | Löwenstein Prisma Line (20C, 25S, 25ST), other Prisma Smart models | ✅ after the night | Not tested yet | ❌ | ❌ | ❌ | ❌ |
 | Resvent iBreeze 20A | ✅ after the night | ✅ after the night | ❌ | ❌ | ❌ | ❌ |
