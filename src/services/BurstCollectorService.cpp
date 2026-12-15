@@ -3397,9 +3397,15 @@ bool BurstCollectorService::executeBurstCycle() {
             // a few seconds, so each poll where it answers and is off the
             // finger asks again, until a new file is saved or the tries are
             // spent. No wait: the next cycle is the retry.
+            //
+            // A ring that answers off the finger after a long time out of
+            // reach is asked as well: its link can drop early in the night and
+            // the ring not be found again until it is off, and then no end of
+            // a session is ever seen (O2RingFileWatch::kLongAbsence).
             if (o2ring_watch.shouldCollect(live.active, reachable)) {
                 std::cout << "O2Ring: checking for new files (try " << o2ring_watch.tries()
                           << " of " << O2RingFileWatch::kMaxTries
+                          << (o2ring_watch.afterAbsence() ? ", back after a long time out of reach" : "")
                           << ", run status " << live.run << ")" << std::endl;
                 const bool saved = oximetry_service_->collectAndPublish();
                 o2ring_watch.collected(saved);
@@ -3409,8 +3415,10 @@ bool BurstCollectorService::executeBurstCycle() {
                 // that summary's own day, which can be a day off the ring's.
                 for (const auto& night : oximetry_service_->takeSavedNights())
                     if (data_publisher_) data_publisher_->publishOximetrySummary(night);
-                if (o2ring_watch.firstTry())
-                    ds2NightEnded("o2ring");   // SDD-064 D5: the ring's night ended too
+                // SDD-064 D5: the ring's night ended too. Back from a long
+                // absence, only a night actually found says so.
+                if (o2ring_watch.afterAbsence() ? saved : o2ring_watch.firstTry())
+                    ds2NightEnded("o2ring");
             }
         } catch (const std::exception& e) {
             std::cerr << "O2Ring: Failed (non-fatal): " << e.what() << std::endl;

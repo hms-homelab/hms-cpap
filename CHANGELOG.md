@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **An O2 ring that drops its link at night is found again (Linux).** hms-cpap's
+  Bluetooth scan could end at the very moment BlueZ restarted its own. BlueZ
+  then kept the scan registered and refused every later one, so the ring could
+  be out of reach until the morning. A scan now ends in BlueZ's pause, about
+  3 s earlier, and if one is still refused, the next can start. The same scan
+  finds the other Bluetooth machines, so they gain from it too.
+- **A night the O2 ring recorded out of reach is read in the morning.** The
+  ring was asked for its files only when hms-cpap had seen it go off the
+  finger. One that answers again after 30 minutes or more away is now asked
+  too.
+
 ## [9.0.3] - 2026-12-14
 
 ### Added

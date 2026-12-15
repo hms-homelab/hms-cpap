@@ -234,3 +234,16 @@ TEST(BlueZAdapterCycle, WithoutTheMeansNothingIsTouched) {
     EXPECT_EQ(out.power, Power::Failed);
     EXPECT_TRUE(h.calls.empty());
 }
+
+// ── How long to scan ───────────────────────────────────────────────────
+
+TEST(BlueZScan, AScanThatWouldEndAsBlueZRestartsItsOwnEndsInThePauseBefore) {
+    // BlueZ scans for 10.24 s, then pauses until about 15.1 s.
+    EXPECT_GT(scanMs(15000), 10240 + 500);
+    EXPECT_LT(scanMs(15000), 15000 - 1500);
+    EXPECT_EQ(scanMs(30000), 2 * 15100 - 3000);   // the second restart too
+}
+
+TEST(BlueZScan, AnyOtherLengthIsKept) {
+    for (const int ms : {0, 1000, 5000, 10000, 12000, 20000}) EXPECT_EQ(scanMs(ms), ms);
+}
