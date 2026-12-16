@@ -3749,9 +3749,9 @@ IDatabase::OxiSummary SQLiteDatabase::getOximetrySummary(
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_) return s;
 
-    // Either date matches, because a night's ring session is filed under the
-    // CPAP session date and can cross midnight.
-    const char* sql = R"(
+    // Filed under the date it started on, which is the next one after midnight;
+    // sleepDay then keeps the night's own, not the following evening's.
+    const std::string sql = R"(
         SELECT avg_spo2, min_spo2, spo2_baseline, odi_3pct,
                time_below_90, time_below_88, avg_hr, min_hr, max_hr,
                valid_samples, duration_seconds, desat_count,
@@ -3759,16 +3759,18 @@ IDatabase::OxiSummary SQLiteDatabase::getOximetrySummary(
         FROM oximetry_sessions
         WHERE device_id = ?
           AND (cpap_session_date = ? OR cpap_session_date = ?)
+          AND )" + sql::sleepDay("start_time", DbType::SQLITE) + " = " + sql::castDate(4, DbType::SQLITE) + R"(
           AND duration_seconds > 60
         ORDER BY spot ASC, duration_seconds DESC
         LIMIT 1
     )";
 
     StmtGuard g;
-    sqlite3_prepare_v2(db_, sql, -1, &g.stmt, nullptr);
+    sqlite3_prepare_v2(db_, sql.c_str(), -1, &g.stmt, nullptr);
     bind_text(g.stmt, 1, device_id);
     bind_text(g.stmt, 2, date);
     bind_text(g.stmt, 3, next_day);
+    bind_text(g.stmt, 4, sql::nightOfFolder(date));
 
     if (sqlite3_step(g.stmt) == SQLITE_ROW) {
         s.found            = true;

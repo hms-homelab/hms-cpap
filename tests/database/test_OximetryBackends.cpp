@@ -23,6 +23,7 @@
 #include "database/IDatabase.h"
 #include "database/SQLiteDatabase.h"
 #include "services/SleepHqExportService.h"
+#include "services/SummaryRefresh.h"
 #include "utils/OximetryDevice.h"
 #include "utils/TimeCompat.h"
 #ifdef WITH_MYSQL
@@ -195,6 +196,8 @@ protected:
             db_->executeQuery("DELETE FROM oximetry_sessions WHERE device_id = " + ph,
                               {device_});
             db_->executeQuery("DELETE FROM cpap_sessions WHERE device_id = " + ph,
+                              {device_});
+            db_->executeQuery("DELETE FROM cpap_summaries WHERE device_id = " + ph,
                               {device_});
         }
         db_.reset();
@@ -369,14 +372,34 @@ TEST_P(OximetryBackendTest, SummaryCountIsTheStoredOneWhenTheFingerWasOff) {
 }
 
 TEST_P(OximetryBackendTest, SummaryMatchesOnTheNextDayForMidnightCrossing) {
-    // A ring session filed under the 20th is still the night the CPAP calls the
-    // 19th, which is why both dates are passed.
-    ASSERT_TRUE(db().saveOximetrySession(
-        device_, makeSession("night2.vld", "20260620", 28800, 94.0, 88.0)));
+    // A ring session started after midnight is filed under the 20th and is
+    // still the night the CPAP calls the 19th, which is why both dates are passed.
+    auto s = makeSession("night2.vld", "20260620", 18000, 94.0, 88.0);
+    s.start_time = tpUtc(2026, 6, 20, 0, 43);
+    s.end_time   = s.start_time + std::chrono::seconds(s.duration_seconds);
+    ASSERT_TRUE(db().saveOximetrySession(device_, s));
 
     auto sum = db().getOximetrySummary(device_, "20260619", "20260620");
     ASSERT_TRUE(sum.found);
     EXPECT_NEAR(sum.avg_spo2, 94.0, 0.05);
+}
+
+TEST_P(OximetryBackendTest, SummaryIsTheNightsOwnWhenALongerRecordingFollows) {
+    // Regenerating an older night's summary read the following night's
+    // recording whenever that one was longer.
+    const auto evening = [&](const char* file, int day, int seconds, double spo2) {
+        auto s = makeSession(file, "202606" + std::to_string(day), seconds, spo2, 88.0);
+        s.start_time = tpUtc(2026, 6, day, 22, 50);
+        s.end_time   = s.start_time + std::chrono::seconds(seconds);
+        return db().saveOximetrySession(device_, s);
+    };
+    ASSERT_TRUE(evening("n18.vld", 18, 30000, 97.0));
+    ASSERT_TRUE(evening("n19.vld", 19, 27000, 95.9));
+    ASSERT_TRUE(evening("n20.vld", 20, 28000, 94.3));
+
+    EXPECT_NEAR(db().getOximetrySummary(device_, "20260619", "20260620").avg_spo2, 95.9, 0.05);
+    // A night the ring was not worn has none, not the next one's.
+    EXPECT_FALSE(db().getOximetrySummary(device_, "20260617", "20260618").found);
 }
 
 TEST_P(OximetryBackendTest, SummaryIgnoresSubMinuteStubSessions) {
@@ -555,6 +578,50 @@ TEST_P(OximetryBackendTest, CheckpointFilesSurviveALargeManifest) {
         << "manifest was truncated: only " << files.size() << " of 40 entries parsed";
     EXPECT_EQ(files["20260619_120039_BRP.edf"], 1039)
         << "the last entry is the first casualty of a truncated buffer";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A recording that lands after the night's summary
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST_P(OximetryBackendTest, RecordingAfterTheSummaryAsksForItAgain) {
+    const std::string night = "2026-06-19";
+    const auto landed = [&] {
+        return summary_refresh::oximetryLandedAfterSummary(db(), device_, device_, night, "llm");
+    };
+    // created_at is whole seconds here, so the order is set, not waited for.
+    const auto at = [&](const std::string& table, const std::string& when) {
+        db().executeQuery("UPDATE " + table + " SET created_at = ? WHERE device_id = ?", {when, device_});
+    };
+
+    ASSERT_TRUE(db().saveOximetrySession(device_, makeSession("20260619120000.o2s", "20260619", 28800, 95, 88)));
+    at("oximetry_sessions", "2026-06-20 13:38:57");
+    EXPECT_FALSE(landed()) << "no summary yet: the first one reads the recording";
+
+    ASSERT_TRUE(db().saveSummary(device_, "daily", night, night, 1, 0.9, 8.2, 100, "text", "llm"));
+    at("cpap_summaries", "2026-06-20 13:38:38");
+    EXPECT_TRUE(landed()) << "the summary was written 19 s before the recording";
+
+    ASSERT_TRUE(db().saveSummary(device_, "daily", night, night, 1, 0.9, 8.2, 100, "text", "local"));
+    EXPECT_TRUE(landed()) << "the local model's summary, written since, is not the LLM's";
+
+    at("cpap_summaries", "2026-06-20 13:40:00");
+    EXPECT_FALSE(landed()) << "the summary already had the recording";
+}
+
+TEST_P(OximetryBackendTest, OnlyTheNightsOwnRecordingAsksForItsSummaryAgain) {
+    const std::string night = "2026-06-19";
+    ASSERT_TRUE(db().saveSummary(device_, "daily", night, night, 1, 0.9, 8.2, 100, "text", "llm"));
+    db().executeQuery("UPDATE cpap_summaries SET created_at = ? WHERE device_id = ?",
+                      {"2026-06-20 13:38:38", device_});
+
+    ASSERT_TRUE(db().saveOximetrySession(device_, makeSession("20260620120000.o2s", "20260620", 28800, 95, 88)));
+    ASSERT_TRUE(db().saveOximetrySession(device_, makeSession("live_20260619.vld", "20260619", 28800, 95, 88)));
+    IDatabase::OximetryOrigin watch;
+    watch.source = "apple_watch";
+    ASSERT_TRUE(db().saveOximetrySessionFrom(device_, makeSession("watch_1", "20260619", 28800, 95, 88), watch));
+    EXPECT_FALSE(summary_refresh::oximetryLandedAfterSummary(db(), device_, device_, night, "llm"))
+        << "another night's recording, live readings and a watch's are not this night's recording";
 }
 
 INSTANTIATE_TEST_SUITE_P(

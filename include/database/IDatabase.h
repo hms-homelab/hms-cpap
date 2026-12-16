@@ -431,7 +431,9 @@ public:
     };
 
     /**
-     * Get oximetry summary for a date (checks both date and date+1 for midnight crossing).
+     * The longest recording of the night of a date: started from noon on it to
+     * noon the next day, so one started after midnight is in it and the
+     * following evening's is not.
      */
     virtual OxiSummary getOximetrySummary(const std::string& device_id,
                                            const std::string& date_yyyymmdd,
