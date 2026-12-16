@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A Luna G3 card in the newer layout (G3X) is read.** The parser moves to
+  v12.14.0: a G3X writes one continuous stream cut into numbered data files
+  (`<serial>.000`, `.001`, ...) instead of one file per night, and hms-cpap
+  now reads it like the older Luna layout.
+
 ### Fixed
 - **An O2 ring that drops its link at night is found again (Linux).** hms-cpap's
   Bluetooth scan could end at the very moment BlueZ restarted its own. BlueZ
