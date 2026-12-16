@@ -34,6 +34,7 @@
 #ifdef WITH_POSTGRESQL
 
 #include <gtest/gtest.h>
+#include "services/SummaryRefresh.h"
 #include "database/DatabaseService.h"
 #include "parsers/CpapdashBridge.h"
 #include <pqxx/pqxx>
@@ -1149,6 +1150,32 @@ TEST_F(PgDatabaseTest, GetOximetrySummary_FindsRealSession) {
     // A date range that does not include the session -> not found.
     auto miss = db_->getOximetrySummary("o2ring", "19990101", "19990102");
     EXPECT_FALSE(miss.found);
+}
+
+TEST_F(PgDatabaseTest, OximetryLandedAfterSummary_OnlyWhenTheSummaryIsOlder) {
+    const std::string night = "2025-02-06";
+    cpapdash::parser::OximetrySession os;
+    os.filename = "20250206230000.o2s";
+    std::tm tm{};
+    tm.tm_year = 125; tm.tm_mon = 1; tm.tm_mday = 6; tm.tm_hour = 23; tm.tm_isdst = -1;
+    os.start_time = std::chrono::system_clock::from_time_t(std::mktime(&tm));
+    os.end_time = os.start_time + std::chrono::hours(8);
+    os.duration_seconds = 28800;
+    os.sample_interval = 4.0;
+    ASSERT_TRUE(db_->saveOximetrySession("o2ring", os));
+    const auto landed = [&] {
+        return summary_refresh::oximetryLandedAfterSummary(*db_, "DEV_SR", "o2ring", night, "llm");
+    };
+    EXPECT_FALSE(landed()) << "no summary yet: the first one reads the recording";
+
+    ASSERT_TRUE(db_->saveSummary("DEV_SR", "daily", night, night, 1, 0.9, 8.2, 100, "text"));
+    EXPECT_FALSE(landed()) << "the summary already had the recording";
+
+    db_->executeQuery("UPDATE cpap_summaries SET created_at = created_at - INTERVAL '1 minute' - "
+                      "(SELECT MAX(s.created_at) - MIN(o.created_at) FROM cpap_summaries s, oximetry_sessions o "
+                      "WHERE s.device_id = $1 AND o.filename = $2) WHERE device_id = $1",
+                      {"DEV_SR", os.filename});
+    EXPECT_TRUE(landed()) << "the summary was written a minute before the recording";
 }
 
 TEST_F(PgDatabaseTest, GetOximetrySummary_IsTheNightsOwnWhenALongerRecordingFollows) {

@@ -21,6 +21,8 @@
 #include "services/As11StrWriter.h"
 #include "services/CardFileFeed.h"
 #include "services/OximetryOutbox.h"
+#include "services/SummaryRefresh.h"
+#include "model/NarrationService.h"
 #include "health/Health.h"
 #ifdef WITH_BLE
 #include "clients/O2RingBleClient.h"
@@ -3351,6 +3353,7 @@ bool BurstCollectorService::executeBurstCycle() {
     // keeps its state, so the end of a session is not lost: the download
     // happens once the ring answers again as inactive.
     //
+    bool ring_night_saved = false;
     if (oximetry_service_) {
         try {
             static O2RingFileWatch o2ring_watch;
@@ -3409,6 +3412,7 @@ bool BurstCollectorService::executeBurstCycle() {
                           << ", run status " << live.run << ")" << std::endl;
                 const bool saved = oximetry_service_->collectAndPublish();
                 o2ring_watch.collected(saved);
+                ring_night_saved = saved;
                 // The ring's night is published when its file lands: the
                 // average SpO2 and heart rate, ODI and desaturation count.
                 // It was only done at the end of the nightly summary, under
@@ -3441,6 +3445,28 @@ bool BurstCollectorService::executeBurstCycle() {
 
     // Step 1: Query DB for last stored session (delta collection)
     auto last_session_start = db_service_->getLastSessionStart(device_id_);
+
+    // The ring's recording just landed, after its night's summary was written:
+    // the summary is written again, with the oximetry. Once, on the save. After
+    // the pull above, which may have closed the night with the recording in
+    // hand. The newest night only: a summary is also published as the current
+    // one, which an older night's is not.
+    if (ring_night_saved && last_session_start) {
+        try {
+            const std::string night = nightOf(*last_session_start);
+            // generateSummaryForDate's own choice of writer.
+            const std::string source =
+                llm_enabled_ && llm_client_ ? daily_only::kLlmSource : model::kLocalSummarySource;
+            if (summary_refresh::oximetryLandedAfterSummary(*db_service_, device_id_, kOximetryDeviceId,
+                                                            night, source)) {
+                std::cout << "O2Ring: " << night << "'s summary was written before the ring's recording "
+                          << "landed; writing it again" << std::endl;
+                generateSummaryForDate(night);
+            }
+        } catch (const std::exception& e) {
+            std::cerr << "O2Ring: the summary was not written again (non-fatal): " << e.what() << std::endl;
+        }
+    }
 
     // SDD-029: what the operator removed, for every branch of this burst.
     removed_nights_ = removedNightSet(*db_service_, device_id_);
