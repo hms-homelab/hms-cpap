@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.0.4] - 2026-12-16
+
 ### Added
 - **A Luna G3 card in the newer layout (G3X) is read.** The parser moves to
   v12.14.0: a G3X writes one continuous stream cut into numbered data files
