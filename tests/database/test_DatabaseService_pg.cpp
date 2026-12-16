@@ -1178,6 +1178,26 @@ TEST_F(PgDatabaseTest, OximetryLandedAfterSummary_OnlyWhenTheSummaryIsOlder) {
     EXPECT_TRUE(landed()) << "the summary was written a minute before the recording";
 }
 
+TEST_F(PgDatabaseTest, GetOximetrySummary_IsTheNightsOwnWhenALongerRecordingFollows) {
+    // kBaseEpoch is 13:11 on the 6th: the same hour a day later is the next
+    // night's, 11.5 hours later (00:41 on the 7th) is still the 6th's.
+    const auto save = [&](const std::string& file, long epoch, int seconds, double spo2) {
+        OximetrySession os;
+        os.filename = file;
+        os.start_time = tpFromEpoch(epoch);
+        os.end_time = tpFromEpoch(epoch + seconds);
+        os.duration_seconds = seconds;
+        os.sample_interval = 2.0;
+        os.metrics.avg_spo2 = spo2;
+        return db_->saveOximetrySession("o2ring", os);
+    };
+    ASSERT_TRUE(save("O2_next.vld", kBaseEpoch + 86400, 9000, 94.3));
+    EXPECT_FALSE(db_->getOximetrySummary("o2ring", "20250206", "20250207").found);
+
+    ASSERT_TRUE(save("O2_own.vld", kBaseEpoch + 41400, 7200, 95.9));
+    EXPECT_NEAR(db_->getOximetrySummary("o2ring", "20250206", "20250207").avg_spo2, 95.9, 1e-6);
+}
+
 TEST_F(PgDatabaseTest, GetOximetrySummary_ShortSessionExcluded) {
     OximetrySession os;
     os.filename = "O2_short.vld";

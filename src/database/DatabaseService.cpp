@@ -3783,10 +3783,15 @@ IDatabase::OxiSummary DatabaseService::getOximetrySummary(
             "valid_samples, duration_seconds, desat_count, "
             "CASE WHEN COALESCE(source, '') = 'apple_watch' THEN 1 ELSE 0 END AS spot "
             "FROM oximetry_sessions WHERE device_id = $1 "
+            // Filed under the date it started on, which is the next one after
+            // midnight; sleepDay then keeps the night's own, not the
+            // following evening's.
             "AND (cpap_session_date = $2 OR cpap_session_date = $3) "
+            "AND " + sql::sleepDay("start_time", DbType::POSTGRESQL) + " = " +
+            sql::castDate(4, DbType::POSTGRESQL) + " "
             "AND duration_seconds > 60 "
             "ORDER BY spot ASC, duration_seconds DESC LIMIT 1",
-            device_id, date, next_day);
+            device_id, date, next_day, sql::nightOfFolder(date));
         txn.commit();
 
         if (!r.empty()) {

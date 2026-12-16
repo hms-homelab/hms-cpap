@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ring was asked for its files only when hms-cpap had seen it go off the
   finger. One that answers again after 30 minutes or more away is now asked
   too.
+- **A night's AI summary quotes that night's oximetry.** A night's recording
+  was looked for under its date and the day after, so one started after
+  midnight was found, but the next evening's is filed under that day too, and
+  the longer one won. Regenerating an older night's summary could quote the
+  next night's SpO2, ODI and heart rate, and a night the ring was not worn got
+  the next one's. The recording now has to start in the night, noon to noon,
+  as the oximetry chart and the sessions list already read it.
 - **The AI summary has the night's oximetry when the O2 ring is read after the
   CPAP.** The summary is written as soon as the machine says the night is over,
   and a ring often hands over its recording a minute later, so the summary said
