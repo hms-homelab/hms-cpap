@@ -271,10 +271,12 @@ else()
         # from its CSL, CSR events with their duration, in no index.
         # v12.13.0 (18b4485): a last EDF record part filled is written, its
         # missing samples as the no-data marker, and read as no data (#212).
+        # v12.14.0 (30871c8): a Luna G3 card in the newer layout (G3X: one
+        # continuous stream cut into numbered data files) is read.
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        18b4485e7ef1e6649ead774cdb1669e24b15d906
+        GIT_TAG        30871c8317cc287cc07109bb75c15a15922f2d2c
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)
