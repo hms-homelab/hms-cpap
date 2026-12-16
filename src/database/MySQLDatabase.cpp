@@ -4260,9 +4260,9 @@ IDatabase::OxiSummary MySQLDatabase::getOximetrySummary(
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!conn_) return s;
 
-    // Either date matches, because a night's ring session is filed under the
-    // CPAP session date and can cross midnight.
-    const char* sql = R"(
+    // Filed under the date it started on, which is the next one after midnight;
+    // sleepDay then keeps the night's own, not the following evening's.
+    const std::string sql = R"(
         SELECT avg_spo2, min_spo2, spo2_baseline, odi_3pct,
                time_below_90, time_below_88, avg_hr, min_hr, max_hr,
                valid_samples, duration_seconds, desat_count,
@@ -4270,6 +4270,7 @@ IDatabase::OxiSummary MySQLDatabase::getOximetrySummary(
         FROM oximetry_sessions
         WHERE device_id = ?
           AND (cpap_session_date = ? OR cpap_session_date = ?)
+          AND )" + sql::sleepDay("start_time", DbType::MYSQL) + " = " + sql::castDate(4, DbType::MYSQL) + R"(
           AND duration_seconds > 60
         ORDER BY spot ASC, duration_seconds DESC
         LIMIT 1
@@ -4277,12 +4278,13 @@ IDatabase::OxiSummary MySQLDatabase::getOximetrySummary(
 
     MysqlStmtGuard g;
     g.stmt = mysql_stmt_init(conn_);
-    if (mysql_stmt_prepare(g.stmt, sql, std::strlen(sql)) != 0) return s;
+    if (mysql_stmt_prepare(g.stmt, sql.c_str(), sql.size()) != 0) return s;
 
-    ParamBinder p(3);
+    ParamBinder p(4);
     p.bindText(0, device_id);
     p.bindText(1, date);
     p.bindText(2, next_day);
+    p.bindText(3, sql::nightOfFolder(date));
     mysql_stmt_bind_param(g.stmt, p.data());
     if (mysql_stmt_execute(g.stmt) != 0) return s;
 

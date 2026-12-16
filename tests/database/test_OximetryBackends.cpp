@@ -369,14 +369,34 @@ TEST_P(OximetryBackendTest, SummaryCountIsTheStoredOneWhenTheFingerWasOff) {
 }
 
 TEST_P(OximetryBackendTest, SummaryMatchesOnTheNextDayForMidnightCrossing) {
-    // A ring session filed under the 20th is still the night the CPAP calls the
-    // 19th, which is why both dates are passed.
-    ASSERT_TRUE(db().saveOximetrySession(
-        device_, makeSession("night2.vld", "20260620", 28800, 94.0, 88.0)));
+    // A ring session started after midnight is filed under the 20th and is
+    // still the night the CPAP calls the 19th, which is why both dates are passed.
+    auto s = makeSession("night2.vld", "20260620", 18000, 94.0, 88.0);
+    s.start_time = tpUtc(2026, 6, 20, 0, 43);
+    s.end_time   = s.start_time + std::chrono::seconds(s.duration_seconds);
+    ASSERT_TRUE(db().saveOximetrySession(device_, s));
 
     auto sum = db().getOximetrySummary(device_, "20260619", "20260620");
     ASSERT_TRUE(sum.found);
     EXPECT_NEAR(sum.avg_spo2, 94.0, 0.05);
+}
+
+TEST_P(OximetryBackendTest, SummaryIsTheNightsOwnWhenALongerRecordingFollows) {
+    // Regenerating an older night's summary read the following night's
+    // recording whenever that one was longer.
+    const auto evening = [&](const char* file, int day, int seconds, double spo2) {
+        auto s = makeSession(file, "202606" + std::to_string(day), seconds, spo2, 88.0);
+        s.start_time = tpUtc(2026, 6, day, 22, 50);
+        s.end_time   = s.start_time + std::chrono::seconds(seconds);
+        return db().saveOximetrySession(device_, s);
+    };
+    ASSERT_TRUE(evening("n18.vld", 18, 30000, 97.0));
+    ASSERT_TRUE(evening("n19.vld", 19, 27000, 95.9));
+    ASSERT_TRUE(evening("n20.vld", 20, 28000, 94.3));
+
+    EXPECT_NEAR(db().getOximetrySummary(device_, "20260619", "20260620").avg_spo2, 95.9, 0.05);
+    // A night the ring was not worn has none, not the next one's.
+    EXPECT_FALSE(db().getOximetrySummary(device_, "20260617", "20260618").found);
 }
 
 TEST_P(OximetryBackendTest, SummaryIgnoresSubMinuteStubSessions) {
