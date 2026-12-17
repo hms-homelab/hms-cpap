@@ -178,6 +178,7 @@ set(TEST_SOURCES
     services/test_BilevelSensors.cpp
     services/test_AiSummaryEvents.cpp
     services/test_NightFacts.cpp
+    services/test_DerivedNights.cpp   # #176: nights derived from the sessions' timestamps
     services/test_AiGrounding.cpp
     database/test_NightFactsBackends.cpp
     # SDD-013: the local sleep model's harness, no model file needed.
@@ -307,6 +308,7 @@ set(TEST_SOURCES
     web/test_ArchiveChart.cpp
     web/test_QueryService_oximetry.cpp
     web/test_QueryService_reads.cpp
+    web/test_NightComparison.cpp      # #176: today's nights beside the derived ones
     scripts/test_PiInstallRuntimeList.cpp
     sleepbridge/test_SleepBridgeWire.cpp
     sleepbridge/test_SleepBridgeStore.cpp
