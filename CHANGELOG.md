@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.0.5] - 2026-12-18
+
+### Fixed
+- **A Sleep Bridge Lite on a small card (2 GB and under, as in a DreamStation 1)
+  is read.** Such a card (SDSC) is addressed in bytes, not in 512-byte sectors,
+  and hms-cpap read every address as a sector, so the rebuild never found the
+  card's layout and held every night. A mount is now byte-addressed when its
+  card statement says so (bridge firmware 1.1.1 states the card's OCR; a CSD of
+  structure 0 says so too), or when the sector at address 0 gives the volume's
+  size and a record arrives past it; its addresses are divided by 512 before the
+  rebuild reads them, and one that is not a multiple of 512 is refused, never
+  rounded. A mount found byte-addressed after some of its records were read is
+  read again from the bank, divided from its start (kept in
+  `batches/addressing.json`). The same rules as the CpapDash cloud
+  (cpapdash-coyote SDD-019).
+
 ## [9.0.4] - 2026-12-16
 
 ### Added

@@ -66,6 +66,8 @@ Json::Value stepJson(const StepReport& r) {
     v["written"]         = r.written;
     v["removed"]         = r.removed;
     v["refused_paths"]   = r.refused_paths;
+    v["addressing"]      = r.addressing;                                  // SDD-019
+    v["refused_records"] = static_cast<Json::UInt64>(r.refused_records);
     v["unreadable"]      = r.unreadable;
     v["holding"]         = r.holding;
     v["holding_reason"]  = r.holding_reason;
@@ -316,6 +318,15 @@ StepReport SleepBridgeService::rebuildNow(const std::string& sender) {
             w = std::make_unique<RebuildWorker>(store_, sender, factory_);
         }
         r = w->step();
+        // cpapdash-coyote SDD-019 D3: a mount turned out byte-addressed after
+        // its records went in as blocks. A fresh rebuilder reads the bank again
+        // from the start, that mount divided (kept in batches/addressing.json).
+        if (r.readdress) {
+            std::cout << "[sleepbridge] " << sender << " a byte-addressed card: rebuilding from the bank"
+                      << std::endl;
+            w = std::make_unique<RebuildWorker>(store_, sender, factory_);
+            r = w->step(true);
+        }
         learned = w->learned();
     }
     if (r.written || r.removed || r.refused_paths || r.unreadable) {
