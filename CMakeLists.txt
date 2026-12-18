@@ -273,10 +273,14 @@ else()
         # missing samples as the no-data marker, and read as no data (#212).
         # v12.14.0 (30871c8): a Luna G3 card in the newer layout (G3X: one
         # continuous stream cut into numbered data files) is read.
+        # v12.15.0 (bdc2b9b): a Philips night keeps its machine statistics
+        # without a waveform.
+        # v12.16.0 (e3341bd): a Sefam S.Box night has its hypopneas and every
+        # apnea, and an AHI (hms-cpap#247).
         # Pinned by sha, never by picking the newest tag: the parser left
         # year.month.patch at v12.0.0, so a version sort still puts v2026.11.1
         # above it.
-        GIT_TAG        30871c8317cc287cc07109bb75c15a15922f2d2c
+        GIT_TAG        e3341bd0cd5fe961051c2f7980374182d1d13656
     )
 endif()
 FetchContent_MakeAvailable(cpapdash_parser)
