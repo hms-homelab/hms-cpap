@@ -29,7 +29,8 @@ namespace {
 // #249: a night the STR does not name yet. While tonight is quiet the STR is
 // read at most this often (seconds); the minutes after each STR start are
 // searched for a restart at most kGapAttempts times per start, kGapMinutes deep.
-constexpr long long kStrRereadEvery = 3600;
+// AS10 and AS11 rewrite STR every 10 minutes, so an 11-minute timer.
+constexpr long long kStrRereadEvery = 11 * 60;
 constexpr int kGapMinutes = 3;
 constexpr int kGapAttempts = 2;
 
@@ -1098,10 +1099,13 @@ std::vector<EzShareFileEntry> EzShareClient::enumerateFiles(const std::string& f
     // alias of each stem, and the files of the open session.
     const bool full = scope_.full_scan;
     // #249: tonight found nothing new on the last burst. Its STR is read again,
-    // at most once an hour, and this burst searches the folder as a full scan
+    // at most every 11 minutes, and this burst searches the folder as a full scan
     // does (the three-miss alias scan, the STR minutes, the minutes after them).
-    // Not while the night grows: the STR is not read then (SDD-069 P7).
-    const bool discovery = !full && scope_.tonight && tonight_quiet_ && !scope_.night_growing &&
+    // Not while the night grows: the STR is not read then (SDD-069 P7). Only on
+    // the no-listing path (ez Share 4.4.0): a card that lists its folders never
+    // gets this read.
+    const bool discovery = no_listing_ && !full && scope_.tonight && tonight_quiet_ &&
+                           !scope_.night_growing &&
                            (str_read_at_ < 0 || scope_.now_s - str_read_at_ >= kStrRereadEvery);
     const bool search = full || discovery;
     const size_t known_before = discovered_.size();
@@ -1111,7 +1115,7 @@ std::vector<EzShareFileEntry> EzShareClient::enumerateFiles(const std::string& f
         try {
             refreshSessions();
         } catch (const std::exception& e) {
-            // The starts already known stand; the next attempt is an hour on.
+            // The starts already known stand; the next attempt is 11 minutes on.
             std::cerr << "ez Share: no STR for night discovery: " << e.what() << std::endl;
         }
     }

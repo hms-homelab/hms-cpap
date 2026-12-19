@@ -215,8 +215,9 @@ private:
     long long offset_s_ = 0;
     long long str_refused_at_ = -1;   ///< the burst whose STR refusal was logged
     // #249: a night the STR does not name yet. While a burst finds nothing new
-    // in tonight's folder, the STR is read again (once an hour, and not while
+    // in tonight's folder, the STR is read again (every 11 minutes, and not while
     // the night grows) and that burst searches the folder as a full scan does.
+    // Only on the no-listing path (ez Share 4.4.0, no_listing_); a listing card never.
     bool tonight_quiet_ = false;      ///< the last burst's tonight listing found nothing new
     long long str_read_at_ = -1;      ///< the scope time of the last STR read
     // Per tonight STR start: the minute searches done (at most two). The BRPs

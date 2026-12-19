@@ -1058,7 +1058,7 @@ TEST_F(EzShareFirmwareTest, Sdd249TheMinutesAfterAStartAreSearchedTwiceAndNoMore
     EXPECT_EQ(requests[2], requests[3]);
 }
 
-TEST_F(EzShareFirmwareTest, Sdd249AQuietNightReadsSTROncePerHourAndNotWhileItGrows) {
+TEST_F(EzShareFirmwareTest, Sdd249AQuietNightReadsSTREveryElevenMinutesAndNotWhileItGrows) {
     FirmwareHttp http;
     http.files["/STR.edf"] = std::string(256, ' ');   // no starts; the reads are counted
     http.start(); client.setBaseURL(http.url); fallback();
@@ -1068,13 +1068,34 @@ TEST_F(EzShareFirmwareTest, Sdd249AQuietNightReadsSTROncePerHourAndNotWhileItGro
         client.beginRefresh();
         client.listFiles("20261218");
     }
-    EXPECT_EQ(http.str_transfers, 4) << "the first quiet burst after one, then an hour apart";
+    // Reads at bursts 1, 12, 23, ... 166: 65 s bursts reach 11 minutes (660 s) on the 11th.
+    EXPECT_EQ(http.str_transfers, 16) << "the first quiet burst after one, then 11 minutes apart";
     for (int i = 0; i < 20; ++i, now += 65) {
         burst(now, false, true, false, true);
         client.beginRefresh();
         client.listFiles("20261218");
     }
-    EXPECT_EQ(http.str_transfers, 4) << "no STR while the night grows";
+    EXPECT_EQ(http.str_transfers, 16) << "no STR while the night grows";
+}
+
+TEST_F(EzShareFirmwareTest, Sdd249AListingCardMakesNoExtraSTRReadOnAQuietDay) {
+    // A card that lists its folders is not on the 4.4.0 no-listing path. Tonight is
+    // quiet all day, and the STR is never read for it: one request a burst, as before.
+    FirmwareHttp http;
+    http.listing = "<pre>2026- 12- 19 01:21:45 1KB <a href=\"20261219_012145_BRP.edf\">"
+                   "20261219_012145_BRP.edf</a></pre>";
+    http.files["/STR.edf"] = std::string(256, ' ');
+    http.start(); client.setBaseURL(http.url);
+    ASSERT_FALSE(fallbackEnabled());
+    long long now = decTime(19, 1, 30);
+    for (int i = 0; i < 1330; ++i, now += 65) {   // a day of bursts
+        burst(now, false, false, false, true);
+        client.beginRefresh();
+        const int before = http.requests;
+        EXPECT_EQ(client.listFiles("20261218").size(), 1u) << "burst " << i;
+        EXPECT_EQ(http.requests - before, 1) << "burst " << i;
+    }
+    EXPECT_EQ(http.str_transfers, 0) << "a listing card never reads STR for tonight";
 }
 
 TEST_F(EzShareFirmwareTest, Sdd249AStuckAliasRunIsPassedOnTheNextDiscoveryBurst) {
