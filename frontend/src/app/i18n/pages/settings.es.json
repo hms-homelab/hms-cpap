@@ -249,6 +249,11 @@
       "qrHint": "O escanéalo con la app CpapDash para vincularla.",
       "notAvailable": "Esta función aún no está disponible"
     },
+    "serveCards": {
+      "heading": "Tarjeta en la red de casa",
+      "switch": "Permitir que los dispositivos de la red de casa lean la tarjeta",
+      "hint": "Cualquiera en la red de casa puede leerla después, sin contraseña. El acceso remoto a través de CpapDash no llega a ella."
+    },
     "sleepStage": {
       "heading": "Inferencia de fases del sueño",
       "enabled": "Activado",

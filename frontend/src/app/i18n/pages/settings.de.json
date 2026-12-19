@@ -249,6 +249,11 @@
       "qrHint": "Oder scannen Sie diesen Code mit der CpapDash-App, um sie zu koppeln.",
       "notAvailable": "Diese Funktion ist noch nicht verfügbar"
     },
+    "serveCards": {
+      "heading": "Karte im Heimnetz",
+      "switch": "Geräten im Heimnetz erlauben, die Karte zu lesen",
+      "hint": "Jeder im Heimnetz kann sie dann ohne Passwort lesen. Der Fernzugriff über CpapDash erreicht sie nicht."
+    },
     "sleepStage": {
       "heading": "Schlafstadien-Erkennung",
       "enabled": "Aktiviert",

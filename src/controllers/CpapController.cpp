@@ -968,6 +968,9 @@ void CpapController::setupApply(const drogon::HttpRequestPtr& req,
         if (c.isMember("support_logs")) config_->cpapdash.support_logs = c["support_logs"].asBool();
         if (c.isMember("remote"))    config_->cpapdash.remote    = c["remote"].asBool();
     }
+    // SDD-104 D3: read live by the card routes, so no restart is needed.
+    if (j.isMember("serve_cards") && j["serve_cards"].isMember("enabled"))
+        config_->serve_cards.enabled = j["serve_cards"]["enabled"].asBool();
 
     config_->setup_complete = true;
     config_->save(config_path_);

@@ -788,6 +788,24 @@ import { showLocalModelSection } from './local-model';
           </div>
         </div>
 
+        <!-- SDD-104: the card as an ez Share serves it, to devices on the home
+             network. Off by default; read on each request, so no restart. -->
+        <div class="section">
+          <div class="section-header" (click)="toggle('serve_cards')">
+            <span class="chevron" [class.open]="open['serve_cards']">&#9654;</span>
+            {{ 'settings.serveCards.heading' | translate }}
+            <span class="badge" *ngIf="!config.serve_cards?.enabled">{{ 'settings.tag.optional' | translate }}</span>
+          </div>
+          <div class="section-body" *ngIf="open['serve_cards']">
+            <label class="toggle-row">
+              <input type="checkbox" [(ngModel)]="config.serve_cards!.enabled" name="serve_cards_enabled"
+                     data-testid="serve-cards-switch" />
+              {{ 'settings.serveCards.switch' | translate }}
+            </label>
+            <small class="hint">{{ 'settings.serveCards.hint' | translate }}</small>
+          </div>
+        </div>
+
         <!-- Section: Sleep Stage Inference -->
         <div class="section">
           <div class="section-header" (click)="toggle('sleep_stage')">
@@ -2140,6 +2158,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
         }
         if (cfg.cpapdash.stream == null) cfg.cpapdash.stream = false;
         if (cfg.cpapdash.support_logs == null) cfg.cpapdash.support_logs = false;
+        // SDD-104: an older server has no card switch; it is off.
+        if (!cfg.serve_cards) cfg.serve_cards = { enabled: false };
         // SDD-078: an older server has no Garmin block; then there is no section.
         if (cfg.garmin && cfg.garmin.email == null) cfg.garmin.email = '';
         if (cfg.archive_dir == null) cfg.archive_dir = '';

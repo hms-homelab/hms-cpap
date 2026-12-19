@@ -19,6 +19,8 @@
 #include "services/LiveHub.h"
 #include "controllers/HaWatchSocket.h"
 #include "controllers/RemoteRoutes.h"
+#include "controllers/CardServeRoutes.h"
+#include "services/CardTree.h"
 #include "remote/Channel.h"
 #include "remote/RemoteService.h"
 #include "controllers/LocalModelRoutes.h"
@@ -2185,6 +2187,8 @@ int main(int argc, char** argv) {
                 ha_mdns_advertiser = std::make_unique<hms_cpap::oscar::helper::Advertiser>(
                     config.device_name.empty() ? std::string("CpapDash") : config.device_name, web_port,
                     config.device_id, HMS_CPAP_VERSION, "_cpapdash._tcp.local", "hms-cpap");
+                // SDD-104 D4: card=1 in the advertisement while this install serves its card.
+                ha_mdns_advertiser->setCardProvider([&config] { return config.serve_cards.enabled; });
                 ha_mdns_advertiser->start();
             }
 
@@ -2201,6 +2205,38 @@ int main(int argc, char** argv) {
             // The Settings card follows it on the watch socket, as it changes.
             remote_service->setListener([](const Json::Value& s) { hms_cpap::SetupWatch::remoteEvent(s); });
             hms_cpap::installRemoteRoutes(remote_service);
+            // SDD-104: this install's one card, served as an ez Share serves
+            // it. Off until Settings turns it on (serve_cards.enabled), and
+            // read on each request, so the switch needs no restart.
+            {
+                hms_cpap::CardServe card_serve;
+                card_serve.enabled = [&config] { return config.serve_cards.enabled; };
+                card_serve.root = [&config, data_dir] {
+                    const std::string archive = hms_cpap::ConfigManager::get(
+                        "CPAP_ARCHIVE_DIR", (std::filesystem::path(data_dir) / "cpap_data").string());
+                    const std::string local = hms_cpap::ConfigManager::get("CPAP_LOCAL_DIR", "");
+                    const bool bluetooth = config.airsense11_ble.enabled || config.ds2_ble.enabled ||
+                                           config.airsense11.enabled;
+                    hms_cpap::cardtree::SourceTrees trees;
+                    trees.source = hms_cpap::cdstream::sourceKind(
+                        bluetooth, config.sleep_bridge.enabled, data_dir,
+                        config.transport == "local" ? config.local_dir : std::string());
+                    trees.transport = config.transport;
+                    trees.archive_dir = archive;
+                    trees.local_dir = local;
+                    trees.data_dir = data_dir;
+                    trees.as11_ble = config.airsense11_ble.enabled;
+                    return hms_cpap::cardtree::servedRoot(trees);
+                };
+                card_serve.serial = [&config, data_dir] {
+                    return hms_cpap::installIdentity(
+                               config.legacySource() == "local" ? config.local_dir : std::string(),
+                               config.archive_dir, data_dir)
+                        .serial;
+                };
+                card_serve.version = HMS_CPAP_VERSION;
+                hms_cpap::installCardServeRoutes(card_serve);
+            }
             hms_cpap::CpapController::setRemoteApply(
                 [w = std::weak_ptr<hms_cpap::remote::RemoteService>(remote_service)](bool enabled,
                                                                                     const std::string& token) {
@@ -2298,33 +2334,8 @@ int main(int argc, char** argv) {
                 // split, so without the check it answered the stream route
                 // with this page (the bridge's upgrade got a 200 and never
                 // connected) and served the UI on the stream port.
-                drogon::app().registerPreRoutingAdvice(
-                    [serve_index, web_port](const drogon::HttpRequestPtr& req,
-                                            drogon::AdviceCallback&& stop,
-                                            drogon::AdviceChainCallback&& carry_on) {
-                        if (req->getLocalAddr().toPort() != web_port) {
-                            carry_on();
-                            return;
-                        }
-                        const std::string path = req->path();
-                        // SDD-084: /health/details is a server route too.
-                        const bool is_api = path.rfind("/api/", 0) == 0 || path == "/health" ||
-                                            path == "/health/details";
-                        const size_t slash = path.find_last_of('/');
-                        const bool has_extension =
-                            path.find_last_of('.') != std::string::npos &&
-                            path.find_last_of('.') > slash;
-
-                        if (is_api || has_extension) {
-                            carry_on();
-                            return;
-                        }
-                        if (auto resp = serve_index(req)) {
-                            stop(resp);
-                            return;
-                        }
-                        carry_on();
-                    });
+                // SDD-104: the card routes are server paths too (spa::isServerPath).
+                hms_cpap::spa::installShellFallback(serve_index, web_port);
 
                 drogon::app().setCustomErrorHandler(
                     [](drogon::HttpStatusCode code) -> drogon::HttpResponsePtr {

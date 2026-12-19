@@ -165,6 +165,8 @@ export interface AppConfig {
     /** hms-cpap SDD-100: "Let my paired phones reach this install from anywhere". */
     remote?: boolean;
   };
+  /** SDD-104: "Let devices on the home network read the card". Off by default. */
+  serve_cards?: { enabled: boolean };
   /**
    * SDD-078: Garmin SpO2 as an oximetry source. The password is masked like
    * the token above; Garmin's own session tokens are read back masked and

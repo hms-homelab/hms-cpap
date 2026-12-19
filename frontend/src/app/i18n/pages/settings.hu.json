@@ -249,6 +249,11 @@
       "qrHint": "Vagy olvassa be a CpapDash alkalmazással a párosításhoz.",
       "notAvailable": "Ez a funkció még nem érhető el"
     },
+    "serveCards": {
+      "heading": "Kártya a otthoni hálózaton",
+      "switch": "Az otthoni hálózat eszközei olvashatják a kártyát",
+      "hint": "Az otthoni hálózaton bárki olvashatja jelszó nélkül. A CpapDash távoli elérése nem jut el hozzá."
+    },
     "sleepStage": {
       "heading": "Alvásfázis-következtetés",
       "enabled": "Bekapcsolva",

@@ -249,6 +249,11 @@
       "qrHint": "Or scan this with the CpapDash app to pair it.",
       "notAvailable": "This feature is not available yet"
     },
+    "serveCards": {
+      "heading": "Card on the home network",
+      "switch": "Let devices on the home network read the card",
+      "hint": "Anyone on the home network can then read it, with no password. Remote access through CpapDash never reaches it."
+    },
     "sleepStage": {
       "heading": "Sleep Stage Inference",
       "enabled": "Enabled",

@@ -26,3 +26,11 @@ TEST(SpaShell, AnErrorKeepsItsOwnStatus) {
     EXPECT_EQ(errorResponse(drogon::k500InternalServerError)->getStatusCode(),
               drogon::k500InternalServerError);
 }
+
+// SDD-104 D7: the card routes are server paths, so the shell never answers them.
+TEST(SpaShell, TheCardRoutesAndTheApiAreServerPaths) {
+    for (const char* p : {"/dir", "/download", "/api/status", "/api/config", "/health", "/health/details"})
+        EXPECT_TRUE(isServerPath(p)) << p;
+    for (const char* p : {"/", "/dirs", "/downloads", "/dir/x", "/settings", "/api"})
+        EXPECT_FALSE(isServerPath(p)) << p;
+}
