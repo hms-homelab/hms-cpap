@@ -1490,7 +1490,7 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
       <div class="toast" *ngIf="toast" [class.toast-error]="toastError">{{ toast }}</div>
     </div>
   `,
-  styleUrls: ['./settings-as11.css'],
+  styleUrls: ['./settings-as11.css', './settings-disconnect.css'],
   styles: [`
     .settings { padding: 1.5rem; max-width: 720px; }
     h2 { color: #e0e0e0; margin-bottom: 1.25rem; }
@@ -1558,8 +1558,7 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
     .myair-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .myair-msg.err { color: #f87171; }
     .hint.inline { display: inline; margin-left: 0.5rem; }
-    .myair-btn.danger { background: transparent; border: 1px solid #f87171; color: #f87171; }
-    /* platform SDD-059: the nights' switch and where it stands. */
+    .myair-btn.danger { background: transparent; border: 1px solid #f87171; color: #f87171; }    /* platform SDD-059: the nights' switch and where it stands. */
     .stream-toggle { margin-top: 1rem; }
     .stream-hint { display: block; margin: -0.25rem 0 0.6rem; line-height: 1.5; }
     .stream-status { border-radius: 6px; padding: 0.55rem 0.8rem; font-size: 0.8rem;
