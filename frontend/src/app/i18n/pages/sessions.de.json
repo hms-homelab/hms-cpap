@@ -21,6 +21,8 @@
       "summaryOnly": "Nur Zusammenfassung",
       "summaryOnlyTitle": "Über das Bluetooth der prisma gelesen: Nutzung, Druck, Leckage und Atemfrequenz. Kein AHI, keine Ereignisse, keine Kurven. Die vollständige Nacht liegt auf der SD-Karte.",
       "noAhi": "Kein AHI über Bluetooth",
+      "summaryOnlyStrTitle": "Die eigene Tagesaufzeichnung des Geräts, aus seinem Speicher: Nutzung, sein AHI, Druck und Leckage. Die Sitzungsdateien dieser Nacht liegen auf der Karte, die damals im Gerät war, daher keine Ereignisse und keine Kurven.",
+      "machineAhi": "Der eigene AHI des Geräts, aus seiner Tagesaufzeichnung",
       "oxiOnly": "Nur O2",
       "oxiOnlyTitle": "Nur Aufzeichnung des O2-Rings; für diese Nacht wurde keine CPAP-Sitzung aufgezeichnet.",
       "live": "LIVE",

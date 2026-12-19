@@ -31,6 +31,9 @@
 #include "services/UpdateService.h"
 #include "utils/AppConfig.h"
 #include "utils/RunLock.h"
+#include "web/QueryService.h"
+
+#include <map>
 
 #include <chrono>
 #include <thread>
@@ -379,6 +382,72 @@ TEST_P(DailyOnlyNightTest, WeeklyAndMonthlySummariesCountOnlyFullNights) {
     EXPECT_EQ(nights[0].sleep_day, "2099-07-08");
 }
 
+// SDD-106: a day the machine's STR holds with no session files is a night.
+namespace {
+double numOf(const Json::Value& row, const char* key) {
+    const auto& v = row[key];
+    return v.isNumeric() ? v.asDouble() : std::stod(v.asString());
+}
+}  // namespace
+
+TEST_P(DailyOnlyNightTest, TheNightListShowsAnStrOnlyDayWithTheMachinesAhi) {
+    NightSpec n;
+    n.hypopneas = 6;
+    saveNight(*db_, device_, localAt(2099, 7, 8, 23), n);
+    // Day 8 has sessions, day 9 only the STR, day 10 is in the STR with no use.
+    ASSERT_TRUE(db_->saveSTRDailyRecords({strDay(8, 420), strDay(9, 400), strDay(10, 0)}));
+    QueryService q(db_, device_);
+    std::map<std::string, int> seen;
+    for (const auto& s : q.getSessions(50, 0)) {
+        const auto day = s["sleep_day"].asString().substr(0, 10);
+        ++seen[day];
+        if (day == "2099-07-09") {
+            EXPECT_EQ(s["night_source"].asString(), "str") << engineName(GetParam());
+            EXPECT_NEAR(numOf(s, "ahi"), 2.1, 0.001);
+            EXPECT_EQ(s["index_kind"].asString(), "ahi");
+            EXPECT_NEAR(numOf(s, "duration_hours"), 6.67, 0.01);
+            EXPECT_TRUE(s["total_events"].isNull());
+            EXPECT_EQ(s["night_state"].asString(), "complete");
+        }
+        if (day == "2099-07-08") EXPECT_TRUE(s["night_source"].isNull()) << "the sessions own the night";
+    }
+    EXPECT_EQ(seen["2099-07-08"], 1);
+    EXPECT_EQ(seen["2099-07-09"], 1);
+    EXPECT_EQ(seen.count("2099-07-10"), 0u) << "a day with no use is not a night";
+}
+
+TEST_P(DailyOnlyNightTest, TheNightPageOpensAnStrOnlyDay) {
+    ASSERT_TRUE(db_->saveSTRDailyRecords({strDay(9, 400)}));
+    QueryService q(db_, device_);
+    const auto detail = q.getSessionDetail("2099-07-09");
+    ASSERT_EQ(detail.size(), 1u) << engineName(GetParam());
+    EXPECT_TRUE(detail[0]["summary_only"].asBool());
+    EXPECT_EQ(detail[0]["night_source"].asString(), "str");
+    EXPECT_NEAR(numOf(detail[0], "ahi"), 2.1, 0.001);
+    EXPECT_EQ(detail[0]["index_kind"].asString(), "ahi");
+    EXPECT_NEAR(numOf(detail[0], "leak_50"), 3.2, 0.001);
+    EXPECT_NEAR(numOf(detail[0], "mask_press_50"), 8.1, 0.001);
+    EXPECT_EQ(detail[0]["events"].size(), 0u);
+    EXPECT_FALSE(detail[0].isMember("ahi_machine"));
+}
+
+TEST_P(DailyOnlyNightTest, TheRangeTakesTheStrOnlyNightsAndNoOthers) {
+    NightSpec n;
+    n.hypopneas = 6;
+    saveNight(*db_, device_, localAt(2099, 7, 8, 23), n);
+    ASSERT_TRUE(db_->saveSTRDailyRecords({strDay(8, 420), strDay(9, 400), strDay(10, 0)}));
+    MyAirService myair(db_, config_);
+    std::string err;
+    ASSERT_EQ(myair.store({myairNight("2099-07-11", 390, 1.2)}, err), 1) << err;
+    const auto nights = night_facts::strOnlyNights(*db_, device_, "2099-07-07", "2099-07-12");
+    ASSERT_EQ(nights.size(), 1u) << engineName(GetParam());
+    EXPECT_EQ(nights[0].sleep_day, "2099-07-09");
+    EXPECT_EQ(nights[0].daily_only, "str");
+    EXPECT_TRUE(nights[0].graded);
+    EXPECT_NEAR(nights[0].index, 2.1, 0.001);
+    EXPECT_TRUE(night_facts::strOnlyNights(*db_, device_, "2099-07-12", "2099-07-07").empty());
+}
+
 INSTANTIATE_TEST_SUITE_P(Engines, DailyOnlyNightTest,
                          ::testing::Values(Engine::SQLite, Engine::MySQL, Engine::Postgres),
                          engineParamName);
@@ -525,6 +594,31 @@ TEST(DailyOnlyFacts, ARangeSummaryLeavesASummaryOnlyNightOut) {
     const auto text = night_facts::renderRange({full, daily}, "Weekly");
     EXPECT_NE(text.find("(1 nights)"), std::string::npos) << text;
     EXPECT_EQ(text.find("2099-07-09"), std::string::npos) << text;
+}
+
+TEST(DailyOnlyFacts, ARangeSummaryCountsAnStrOnlyNightWithTheMachinesAhi) {
+    // SDD-106 D4, Q2: a night the machine's STR holds counts as a session night.
+    NightFacts full;
+    full.sleep_day = "2099-07-08";
+    full.usage_hours = 6.0;
+    full.index = 1.0;
+    full.hypopnea = 6;
+    full.total = 6;
+    NightFacts str;
+    str.sleep_day = "2099-07-09";
+    str.daily_only = "str";
+    str.usage_hours = 3.0;
+    str.index = 3.0;
+    NightFacts myair = full;
+    myair.sleep_day = "2099-07-10";
+    myair.daily_only = "myair";
+    const auto text = night_facts::renderRange({full, str, myair}, "Weekly");
+    EXPECT_NE(text.find("(2 nights)"), std::string::npos) << text;
+    EXPECT_NE(text.find("1 of these nights are summary only"), std::string::npos) << text;
+    EXPECT_NE(text.find("2099-07-09 | 3.00h | summary only | AHI 3.00 (the machine's)"), std::string::npos) << text;
+    EXPECT_NE(text.find("Avg AHI: 2.00"), std::string::npos) << text;
+    EXPECT_NE(text.find("Compliance (>=4h): 1/2"), std::string::npos) << text;
+    EXPECT_EQ(text.find("2099-07-10"), std::string::npos) << "a myAir night stays out";
 }
 
 TEST(DailyOnlyFacts, TheTemplateWritesASummaryOnlyNightAndTheModelIsNotAsked) {

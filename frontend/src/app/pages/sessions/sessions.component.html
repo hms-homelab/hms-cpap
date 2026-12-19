@@ -52,9 +52,10 @@
           <span *ngIf="s.archive_only" class="o2-badge">Stored Bluetooth</span>
           <span *ngIf="isOximetryOnly(s)" class="o2-badge"
                 [title]="'sessions.badge.oxiOnlyTitle' | translate">{{ 'sessions.badge.oxiOnly' | translate }}</span>
-          <!-- SDD-085 D4: a prisma night read over Bluetooth, never card data. -->
+          <!-- SDD-085 D4: a prisma night read over Bluetooth, never card data.
+               SDD-106 D3: or a day only the machine's STR holds. -->
           <span *ngIf="isSummaryOnly(s)" class="o2-badge"
-                [title]="'sessions.badge.summaryOnlyTitle' | translate">{{ 'sessions.badge.summaryOnly' | translate }}</span>
+                [title]="(isMachineSummary(s) ? 'sessions.badge.summaryOnlyStrTitle' : 'sessions.badge.summaryOnlyTitle') | translate">{{ 'sessions.badge.summaryOnly' | translate }}</span>
           <span *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s) && isLive(s)" class="live-badge">{{ 'sessions.badge.live' | translate }}</span>
           <span *ngIf="!isOximetryOnly(s) && !isSummaryOnly(s) && !isLive(s) && isPartial(s)" class="partial-badge"
                 [title]="(s.as11_recover ? 'sessions.badge.partialBleTitle' : 'sessions.badge.partialTitle') | translate">{{ 'sessions.badge.partial' | translate }}</span>
@@ -66,7 +67,7 @@
              >5 would assert exactly the comparison that is invalid. The cell
              says which index it is instead. -->
         <td [class.elevated]="isGradable(s) && +s.ahi > 5"
-            [title]="(isSummaryOnly(s) ? 'sessions.badge.noAhi' : indexLabelKey(s)) | translate">
+            [title]="(isMachineSummary(s) ? 'sessions.badge.machineAhi' : isSummaryOnly(s) ? 'sessions.badge.noAhi' : indexLabelKey(s)) | translate">
           {{ fmtAhi(s) }}<span class="index-kind-mark" *ngIf="!isGradable(s) && !isSummaryOnly(s)">*</span>
         </td>
         <td>{{ s.total_events || '-' }}</td>
