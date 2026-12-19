@@ -204,6 +204,24 @@ std::optional<CardStatement> parseCardStatement(const std::string& json, std::st
     }
     if (c.csd.empty() && c.sectors_per_cluster == 0)
         return fail("neither a csd nor a layout");
+    // cpapdash-coyote SDD-019 / cpapdash-tapper SDD-013 D2 (firmware 1.1.1):
+    // the OCR and CCS, optional. CCS is the statement's own "ccs" when stated,
+    // else bit 30 of the OCR once its power-up bit 31 is set.
+    if (v.isMember("ocr")) {
+        const std::string ocr = v["ocr"].isString() ? lower(v["ocr"].asString()) : std::string();
+        bool hex = ocr.size() == 8;
+        for (const char ch : ocr) hex = hex && ((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'));
+        if (!hex) return fail("ocr must be 8 hex digits");
+        c.ocr = ocr;
+    }
+    if (v.isMember("ccs")) {
+        if (!v["ccs"].isBool()) return fail("ccs must be a boolean");
+        c.ccs = v["ccs"].asBool();
+    } else if (!c.ocr.empty()) {
+        const auto nib = [](char ch) { return ch <= '9' ? ch - '0' : ch - 'a' + 10; };
+        const int  top = nib(c.ocr[0]) * 16 + nib(c.ocr[1]);
+        if (top & 0x80) c.ccs = (top & 0x40) != 0;
+    }
     if (v.isMember("mount")) {
         const auto m = u32Of(v["mount"]);
         if (!m) return fail("mount must be a u32");

@@ -37,11 +37,14 @@
 // a FAT16 card (the rebuild reads FAT32), a learn whose layout differs from
 // one this bridge read from its own card, a bank that holds session 0.
 //
+#include "sleepbridge/Addressing.h"
 #include "sleepbridge/BatchStore.h"
+#include "sleepbridge/Wire.h"
 #include "sleepbridge/LearnedCard.h"
 #include "sleepbridge/Rebuilder.h"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -80,6 +83,16 @@ struct StepReport {
     /// on a catch-up step: a gap found again after a restart is not new.
     std::vector<std::string> new_gaps;
     RebuildGeometry geometry;     // the look's: valid once a layout is trusted
+    /// cpapdash-coyote SDD-019: the current mount's addressing ("unknown",
+    /// "block", "byte"), and the records refused for it (a byte-addressed
+    /// mount's address that is not a multiple of 512) since this worker began.
+    std::string addressing{"unknown"};
+    uint64_t    refused_records{0};
+    /// A mount turned out byte-addressed after some of its records were fed as
+    /// blocks: the decision is kept in batches/addressing.json and this worker
+    /// stopped. The service builds a fresh one, which reads the bank again with
+    /// that mount divided from its start (a restart's rebuild).
+    bool        readdress{false};
 };
 
 /// A card-relative path the rebuild may write: '/' separated, no empty, '.'
@@ -94,6 +107,12 @@ constexpr const char* kGeometryFile = "geometry.json";
 /// batches/cut.json: the session files written in pieces, their bad records
 /// cut: [{"path", "cut_records", "pieces": [...]}]. Written once one exists.
 constexpr const char* kCutFile = "cut.json";
+/// batches/addressing.json (cpapdash-coyote SDD-019): the mounts found
+/// byte-addressed from their records, {"<mount>": "byte"}, a mount named by the
+/// sequence its card statement was banked ahead of ("-1": records before any
+/// statement). A statement that says so is read again each time; this keeps
+/// only what the records proved, so a fresh rebuild divides from the start.
+constexpr const char* kAddressingFile = "addressing.json";
 std::string                    geometryJson(const RebuildGeometry& g);
 std::optional<RebuildGeometry> parseGeometryJson(const std::string& text);
 
@@ -116,7 +135,20 @@ public:
     const LearnedUse& learned() const { return learned_; }
 
 private:
-    void feedBatchFile(const std::string& path, StepReport& r);
+    /// False when the feed stopped for a readdress (r.readdress set).
+    bool feedBatchFile(const std::string& path, StepReport& r);
+    /// cpapdash-coyote SDD-019: a card statement banked ahead of `at` begins a
+    /// mount; its addressing is what the statement says, else what this bank
+    /// proved before (batches/addressing.json), else unknown.
+    void startMount(int64_t at, const CardStatement* card);
+    void loadAddressing();
+    void saveAddressing();
+    addressing::Mode         mode_{addressing::Mode::Unknown};
+    int64_t                  mount_at_{-1};      // the current mount's key
+    uint64_t                 volume_end_{0};     // from this mount's sector at address 0
+    uint64_t                 mount_records_{0};  // records of this mount fed
+    uint64_t                 refused_{0};
+    std::map<int64_t, addressing::Mode> proved_; // batches/addressing.json
     /// Reads the learned card the bridge holds and keeps it for its place in
     /// the stream (SDD-061): nothing is fed here.
     void loadLearned();

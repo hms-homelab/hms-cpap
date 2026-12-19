@@ -313,6 +313,8 @@ set(TEST_SOURCES
     sleepbridge/test_SleepBridgeDiagnostics.cpp
     sleepbridge/test_SleepBridgeConversation.cpp
     sleepbridge/test_SleepBridgeRebuild.cpp
+    # cpapdash-coyote SDD-019: a byte-addressed (SDSC) card read by its sectors.
+    sleepbridge/test_SleepBridgeAddressing.cpp
     sleepbridge/test_SleepBridgeCommands.cpp
     sleepbridge/test_SleepBridgeUpdate.cpp
     sleepbridge/test_SleepBridgeLive.cpp

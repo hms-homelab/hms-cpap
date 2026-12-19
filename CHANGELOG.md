@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.0.5] - 2026-12-18
+
+### Fixed
+- **A Sefam S.Box night counts the machine's own events (#247).** The parser
+  moves to v12.16.0: a Sefam night now has its hypopneas (obstructive or
+  central) and every apnea the machine marked, where it read only apneas of 10
+  seconds or more. Checked against the machine's events as OSCAR 2.2.0 shows
+  them on a 241-session card: 984 apneas and 2,714 hypopneas against 876 and
+  2,708, AHI 6.35 against 6.15. The night's index is now an AHI. Apneas are not
+  yet split into obstructive and central. A night already imported is read again
+  with **Reparse** on the Sessions page.
+- **A Sleep Bridge Lite on a small card (2 GB and under, as in a DreamStation 1)
+  is read.** Such a card (SDSC) is addressed in bytes, not in 512-byte sectors,
+  and hms-cpap read every address as a sector, so the rebuild never found the
+  card's layout and held every night. A mount is now byte-addressed when its
+  card statement says so (bridge firmware 1.1.1 states the card's OCR; a CSD of
+  structure 0 says so too), or when the sector at address 0 gives the volume's
+  size and a record arrives past it; its addresses are divided by 512 before the
+  rebuild reads them, and one that is not a multiple of 512 is refused, never
+  rounded. A mount found byte-addressed after some of its records were read is
+  read again from the bank, divided from its start (kept in
+  `batches/addressing.json`). The same rules as the CpapDash cloud
+  (cpapdash-coyote SDD-019).
+
 ## [9.0.4] - 2026-12-16
 
 ### Added
