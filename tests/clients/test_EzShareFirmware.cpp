@@ -201,6 +201,9 @@ protected:
     void seed(std::time_t start, size_t sessions = 1) {
         client.starts_[client.folderForStart(start)] = std::vector<std::time_t>(sessions, start);
     }
+    void startsOf(const std::string& folder, std::vector<std::time_t> starts) {
+        client.starts_[folder] = std::move(starts);   // what the STR named, by folder
+    }
     std::string folder(std::time_t start) { return client.folderForStart(start); }
     bool fallbackEnabled() { return client.no_listing_; }
     std::time_t time(int day, int hour, int minute) {
@@ -209,9 +212,11 @@ protected:
         return timegm_utc(&tm);   // a label (SDD-074 D4)
     }
     // SDD-069: what the collector tells the client of each burst.
-    void burst(long long now, bool full = false, bool growing = false, bool checkpoint = false) {
+    void burst(long long now, bool full = false, bool growing = false, bool checkpoint = false,
+               bool tonight = false) {
         IDataSource::BurstScope s;
         s.now_s = now; s.full_scan = full; s.night_growing = growing; s.str_checkpoint = checkpoint;
+        s.tonight = tonight;
         client.setBurstScope(s);
         client.listing_attempts_ = 0;   // SDD-076 D2's /dir check is not under test here
     }
@@ -916,4 +921,186 @@ TEST_F(EzShareFirmwareTest, Sdd069NoStrWhileTheNightGrowsAndOneAtTheSixtyFiveMin
     EXPECT_EQ(http.str_transfers, 1);
     std::filesystem::remove(path);
 }
+// ── #249: a night the STR does not name yet, and the restarts inside it ──────
+// The reporter's card (ez Share 4.4.0, no directory listing) numbered tonight's
+// 8.3 aliases from 2: 202612~1.EDF is gone. Its STR lists 01:21:45 and 03:04:46
+// for the night, not the restarts at 01:22:10 and 01:23:07.
+namespace {
+const std::string kNightDir = "/DATALOG/20261218/";
+
+std::time_t decTime(int day, int hour, int minute, int second = 0) {
+    std::tm tm{}; tm.tm_year = 126; tm.tm_mon = 11; tm.tm_mday = day;
+    tm.tm_hour = hour; tm.tm_min = minute; tm.tm_sec = second;
+    return timegm_utc(&tm);   // a label (SDD-074 D4)
+}
+
+// The night's files in creation order; first_alias 0 leaves the 8.3 names out.
+void putReportersNight(FirmwareHttp& http, int first_alias) {
+    int alias = first_alias;
+    const auto put = [&](const std::string& stamp, const std::string& name, size_t size) {
+        const auto body = syntheticEdf(stamp, 1, size);
+        http.setFile(kNightDir + name, body);
+        if (first_alias > 0) {
+            // FAT: six stem characters for ~1 to ~9, five for ~10 and on.
+            const auto digits = std::to_string(alias++);
+            http.setFile(kNightDir + std::string("202612").substr(0, 7 - digits.size()) + "~" +
+                         digits + ".EDF", body);
+        }
+    };
+    put("19.12.2601.21.38", "20261219_012138_CSL.edf", 800);
+    put("19.12.2601.21.38", "20261219_012138_EVE.edf", 888);
+    put("19.12.2601.21.45", "20261219_012145_BRP.edf", 1024);
+    put("19.12.2601.21.45", "20261219_012145_PLD.edf", 3072);
+    put("19.12.2601.21.45", "20261219_012145_SAD.edf", 1024);
+    put("19.12.2601.22.10", "20261219_012210_BRP.edf", 1024);
+    put("19.12.2601.23.07", "20261219_012307_BRP.edf", 223098);
+    put("19.12.2601.23.07", "20261219_012307_PLD.edf", 4096);
+    put("19.12.2601.23.07", "20261219_012307_SAD.edf", 1024);
+    put("19.12.2603.04.46", "20261219_030446_BRP.edf", 4096);
+    put("19.12.2603.04.46", "20261219_030447_PLD.edf", 1024);
+    put("19.12.2603.04.46", "20261219_030447_SAD.edf", 1024);
+    put("19.12.2607.31.24", "20261219_073124_BRP.edf", 4096);
+    put("19.12.2607.31.24", "20261219_073124_PLD.edf", 1024);
+    put("19.12.2607.31.24", "20261219_073124_SAD.edf", 1024);
+}
+
+bool hasName(const std::vector<EzShareFileEntry>& files, const std::string& name) {
+    return std::any_of(files.begin(), files.end(), [&](const auto& e) { return e.name == name; });
+}
+}  // namespace
+
+TEST_F(EzShareFirmwareTest, Sdd249ANormalCardKeepsItsProbeCount) {
+    // Alias ~1 present: the discovery of #249 must cost this card what it cost before.
+    FirmwareHttp http;
+    putReportersNight(http, 1);
+    http.start(); client.setBaseURL(http.url); fallback();
+    long long now = decTime(19, 1, 30);
+    burst(now, false, false, false, true);
+    int before = http.requests;
+    const auto found = client.listFiles("20261218");
+    EXPECT_EQ(found.size(), 15u);
+    EXPECT_EQ(http.requests - before, 239) << "measured before #249";
+    now += 65;
+    burst(now, false, false, false, true);
+    before = http.requests;
+    EXPECT_EQ(client.listFiles("20261218").size(), 15u);
+    EXPECT_EQ(http.requests - before, 4) << "measured before #249";
+}
+
+TEST_F(EzShareFirmwareTest, Sdd249ANewNightIsFoundByItsAliasesOnNonFullBursts) {
+    // The index was read before tonight's folder existed; no STR names the night.
+    FirmwareHttp http;
+    putReportersNight(http, 2);
+    http.start(); client.setBaseURL(http.url); fallback();
+    long long now = decTime(19, 1, 30);
+    burst(now, false, false, false, true);
+    const auto files = client.listFiles("20261218");
+    EXPECT_EQ(files.size(), 15u);
+    EXPECT_TRUE(hasName(files, "20261219_012210_BRP.edf"));
+    EXPECT_TRUE(hasName(files, "20261219_012307_BRP.edf"));
+    EXPECT_EQ(http.str_transfers, 0) << "found without a full scan: STR is not read";
+    for (int i = 0; i < 3; ++i) {
+        now += 65;
+        burst(now, false, false, false, true);
+        EXPECT_EQ(client.listFiles("20261218").size(), 15u) << "burst " << i;
+    }
+}
+
+TEST_F(EzShareFirmwareTest, Sdd249ARestartsBetweenTwoSTRStartsAreFoundByAFullScan) {
+    // STR lists 01:21:45 and 03:04:46 only; no alias is served.
+    FirmwareHttp http;
+    putReportersNight(http, 0);
+    http.start(); client.setBaseURL(http.url); fallback();
+    startsOf("20261218", {decTime(19, 1, 21, 45), decTime(19, 3, 4, 46)});
+    burst(decTime(19, 1, 30), true, false, false, true);
+    const auto files = client.listFiles("20261218");
+    for (const auto* name : {"20261219_012145_BRP.edf", "20261219_012210_BRP.edf",
+                             "20261219_012307_BRP.edf", "20261219_030446_BRP.edf",
+                             "20261219_012307_SAD.edf"})
+        EXPECT_TRUE(hasName(files, name)) << name;
+}
+
+TEST_F(EzShareFirmwareTest, Sdd249ARestartsBetweenTwoSTRStartsAreFoundByADiscoveryBurst) {
+    // The STR read of the discovery burst fails; the starts already known stand.
+    FirmwareHttp http;
+    putReportersNight(http, 0);
+    http.setUnavailable("/STR.edf", true);
+    http.start(); client.setBaseURL(http.url); fallback();
+    startsOf("20261218", {decTime(19, 1, 21, 45)});
+    long long now = decTime(19, 1, 30);
+    burst(now, false, false, false, true);
+    EXPECT_FALSE(hasName(client.listFiles("20261218"), "20261219_012210_BRP.edf"))
+        << "a quiet burst searches no minute";
+    now += 65;
+    burst(now, false, false, false, true);
+    const auto files = client.listFiles("20261218");
+    EXPECT_TRUE(hasName(files, "20261219_012145_BRP.edf"));
+    EXPECT_TRUE(hasName(files, "20261219_012210_BRP.edf"));
+    EXPECT_TRUE(hasName(files, "20261219_012307_BRP.edf"));
+}
+
+TEST_F(EzShareFirmwareTest, Sdd249TheMinutesAfterAStartAreSearchedTwiceAndNoMore) {
+    FirmwareHttp http;
+    http.start(); client.setBaseURL(http.url); fallback();
+    startsOf("20261218", {decTime(19, 1, 21, 45), decTime(19, 3, 4, 46), decTime(19, 7, 31, 24)});
+    long long now = decTime(19, 1, 30);
+    std::vector<int> requests;
+    for (int i = 0; i < 4; ++i, now += 3600) {
+        burst(now, true, false, false, true);
+        const int before = http.requests;
+        client.listFiles("20261218");
+        requests.push_back(http.requests - before);
+    }
+    // Nothing is on the card: three minutes after each start, sixty names a minute,
+    // on the first two full scans only.
+    EXPECT_EQ(requests[0] - requests[2], 3 * 3 * 60);
+    EXPECT_EQ(requests[1] - requests[2], 3 * 3 * 60);
+    EXPECT_EQ(requests[2], requests[3]);
+}
+
+TEST_F(EzShareFirmwareTest, Sdd249AQuietNightReadsSTROncePerHourAndNotWhileItGrows) {
+    FirmwareHttp http;
+    http.files["/STR.edf"] = std::string(256, ' ');   // no starts; the reads are counted
+    http.start(); client.setBaseURL(http.url); fallback();
+    long long now = decTime(19, 1, 30);
+    for (int i = 0; i < 170; ++i, now += 65) {   // about three hours of bursts
+        burst(now, false, false, false, true);
+        client.beginRefresh();
+        client.listFiles("20261218");
+    }
+    EXPECT_EQ(http.str_transfers, 4) << "the first quiet burst after one, then an hour apart";
+    for (int i = 0; i < 20; ++i, now += 65) {
+        burst(now, false, true, false, true);
+        client.beginRefresh();
+        client.listFiles("20261218");
+    }
+    EXPECT_EQ(http.str_transfers, 4) << "no STR while the night grows";
+}
+
+TEST_F(EzShareFirmwareTest, Sdd249AStuckAliasRunIsPassedOnTheNextDiscoveryBurst) {
+    // Aliases ~1 to ~4 are served (a normal card), ~5 and ~6 are gone, and the
+    // restart at 01:23:07 is ~7. A non-full burst stops at the gap; the first
+    // burst after a quiet one reads STR and passes it with the full tolerance.
+    FirmwareHttp http;
+    putReportersNight(http, 1);
+    http.removeFile(kNightDir + "202612~5.EDF");
+    http.removeFile(kNightDir + "202612~6.EDF");
+    http.files["/STR.edf"] = std::string(256, ' ');
+    http.start(); client.setBaseURL(http.url); fallback();
+    long long now = decTime(19, 1, 30);
+    burst(now, false, false, false, true);
+    auto files = client.listFiles("20261218");
+    EXPECT_TRUE(hasName(files, "20261219_012145_BRP.edf"));
+    EXPECT_FALSE(hasName(files, "20261219_012307_BRP.edf")) << "stopped at the gap";
+    now += 65;
+    burst(now, false, false, false, true);
+    files = client.listFiles("20261218");   // quiet: nothing new
+    now += 65;
+    burst(now, false, false, false, true);
+    client.beginRefresh();
+    files = client.listFiles("20261218");
+    EXPECT_TRUE(hasName(files, "20261219_012307_BRP.edf"));
+    EXPECT_EQ(http.str_transfers, 1) << "the discovery read of STR";
+}
+
 } // namespace hms_cpap

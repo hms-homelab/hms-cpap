@@ -4002,6 +4002,7 @@ bool BurstCollectorService::executeBurstCycle() {
                 // reasons; tonight, a live folder and a checkpoint ask less.
                 scope.full_scan = index_listed || p.reason == ListReason::FirstLook ||
                                   p.reason == ListReason::Relist || p.reason == ListReason::Ceiling;
+                scope.tonight = p.folder == tonight;   // #249: where a new night appears
                 data_source_->setBurstScope(scope);
                 try {
                     files = data_source_->listFiles(p.folder);
@@ -4050,6 +4051,9 @@ bool BurstCollectorService::executeBurstCycle() {
                 said << (said.tellp() > 0 ? ", " : "") << p.folder << " ("
                      << listReasonString(p.reason) << ")";
             }
+            // #249: tonight is for its own listing; later reads of the source see no tonight.
+            scope.tonight = false;
+            data_source_->setBurstScope(scope);
             std::cout << "CPAP: listing " << said.str() << std::endl;
 
             // D9: a folder listed before whose nights are not all stored is
