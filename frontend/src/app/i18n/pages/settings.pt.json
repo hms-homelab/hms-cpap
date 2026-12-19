@@ -223,6 +223,19 @@
         "revoked": "O CpapDash encerrou a conexão ({{reason}}). As noites continuam sendo coletadas aqui. Cole um token novo de cpapdash.com e salve para recomeçar.",
         "closed": "O CpapDash fechou a conexão: {{reason}}. As noites continuam sendo coletadas aqui.",
         "unavailable": "Esta versão do hms-cpap não consegue enviar noites ao CpapDash."
+      },
+      "disconnect": {
+        "button": "Desconectar do CpapDash",
+        "hint": "Desvincula este hms-cpap da sua conta CpapDash e para de enviar para ela. As noites que já estão na sua conta continuam lá. O token continua funcionando para qualquer outro hms-cpap que o use.",
+        "confirm": "Desconectar este hms-cpap do CpapDash? Para vinculá-lo de novo depois, você precisa do seu token do hms-cpap. Se não o tiver mais, pode criar um novo em cpapdash.com, mas um token novo substitui o antigo em todos os hms-cpap da sua conta.",
+        "confirmYes": "Desconectar",
+        "confirmNo": "Cancelar",
+        "working": "Desconectando do CpapDash.",
+        "done": "Desconectado do CpapDash. Este hms-cpap não envia mais nada para a sua conta, e as noites que já estão lá continuam. A coleta aqui segue normalmente. Para vinculá-lo de novo, cole um token acima e ative Enviar minhas noites para o CpapDash.",
+        "unreachable": "Não foi possível alcançar o CpapDash, então nada foi alterado. Tente novamente mais tarde.",
+        "refused": "O CpapDash respondeu HTTP {{status}}, então nada foi alterado. Tente novamente mais tarde.",
+        "atHome": "Desconectar do CpapDash só funciona em casa, na mesma rede deste hms-cpap.",
+        "saveFailed": "O CpapDash desvinculou este hms-cpap, mas a configuração não pôde ser salva aqui. Até ser salva, uma reinicialização o conectaria e vincularia de novo. Verifique se a pasta de dados pode ser gravada e depois pressione Desconectar do CpapDash novamente."
       }
     },
     "remote": {

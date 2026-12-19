@@ -2244,6 +2244,10 @@ int main(int argc, char** argv) {
                 });
             remote_service->apply(config.cpapdash.remote, config.cpapdash.token);
             remote_service->relay().start();
+            // hms-cpap SDD-105: "Disconnect from CpapDash" unlinks this install, then
+            // stops it dialling with the token. The install id is the stream's.
+            hms_cpap::CpapController::setDisconnectInstall(
+                hms_cpap::CpapDashStreamer::loadOrCreateInstallId(data_dir), HMS_CPAP_VERSION);
 
             drogon::app()
                 .setLogLevel(trantor::Logger::kWarn)

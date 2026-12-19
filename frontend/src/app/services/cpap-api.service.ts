@@ -120,6 +120,12 @@ export class CpapApiService {
     return this.http.get<CpapDashStreamStatus>('/api/cpapdash/stream');
   }
 
+  /// hms-cpap SDD-105: "Disconnect from CpapDash". The answer's status and
+  /// body say which line to show (see cpapdash-disconnect.ts).
+  disconnectCpapDash(): Observable<CpapDashDisconnectAnswer> {
+    return this.http.post<CpapDashDisconnectAnswer>('/api/cpapdash/disconnect', {});
+  }
+
   /// hms-cpap SDD-100 R10: remote access, its phones and waiting pairings.
   getRemote(): Observable<RemoteStatus> {
     return this.http.get<RemoteStatus>('/api/remote');
@@ -871,6 +877,13 @@ export interface CpapDashStreamStatus {
   files_acked?: number;
   bytes_acked?: number;
   queued?: number;
+}
+
+/** hms-cpap SDD-105: POST /api/cpapdash/disconnect, when it answers 200. */
+export interface CpapDashDisconnectAnswer {
+  state: string;
+  /** unlinked | not_linked | token_unknown | not_found */
+  cloud: string;
 }
 
 /** hms-cpap SDD-100: GET /api/remote. */

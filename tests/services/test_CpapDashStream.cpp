@@ -1844,4 +1844,59 @@ TEST_F(StreamTest, TheHelloSaysWhenTheOwnerAllowsLogReading) {
     streamer_->stop();
 }
 
+// ── hms-cpap SDD-105: Disconnect from CpapDash quiets the uploader and keeps it quiet ──
+
+TEST_F(StreamTest, TheSwitchOffWithTheTokenKeptHoldsNoConnectionOnceTheSocketCloses) {
+    startStreamer(true);
+    ASSERT_TRUE(waitState("connected"));
+    const int before = server_->upgrades();
+    // Disconnect's first step: the switch off, the token still in place.
+    streamer_->apply({false, kToken});
+    ASSERT_TRUE(waitState("off"));
+    // Well past backoff_max (200 ms in this fixture): nothing dials again.
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(server_->upgrades(), before);
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, TheSwitchOffAndTheTokenClearedTogetherCloseTheSocketAndNeverDialAgain) {
+    startStreamer(true);
+    ASSERT_TRUE(waitState("connected"));
+    const int before = server_->upgrades();
+    // Disconnect's end state: the switch off and the token cleared, in one apply.
+    streamer_->apply({false, ""});
+    ASSERT_TRUE(waitState("off"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(server_->upgrades(), before);
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, AClearedTokenWithTheSwitchOnNeverDialsAgain) {
+    startStreamer(true);
+    ASSERT_TRUE(waitState("connected"));
+    const int before = server_->upgrades();
+    // Disconnect's clear: the token gone, the switch still on.
+    streamer_->apply({true, ""});
+    ASSERT_TRUE(waitState("no_token"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(server_->upgrades(), before);
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, RelinkWithANewTokenIsOneUpgradeWithTheSameInstallId) {
+    startStreamer(true);
+    ASSERT_TRUE(waitState("connected"));
+    streamer_->apply({false, ""});
+    ASSERT_TRUE(waitState("off"));
+    const int before = server_->upgrades();
+    const std::string fresh = "cpd_hms_freshtokenfreshtokenfreshtokenfreshtokenfreshtok";
+    streamer_->apply({true, fresh});
+    ASSERT_TRUE(waitState("connected"));
+    EXPECT_EQ(server_->upgrades(), before + 1);
+    const auto h = server_->lastHeaders();
+    EXPECT_EQ(h.at("authorization"), "Bearer " + fresh);
+    EXPECT_EQ(h.at("x-hms-install"), "11111111-2222-4333-8444-555555555555");
+    streamer_->stop();
+}
+
 #endif  // BUILD_WITH_WEB

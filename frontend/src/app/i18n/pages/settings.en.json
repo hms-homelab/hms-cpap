@@ -223,6 +223,19 @@
         "revoked": "CpapDash ended the connection ({{reason}}). Nights are still collected here. Paste a new token from cpapdash.com and save to start again.",
         "closed": "CpapDash closed the connection: {{reason}}. Nights are still collected here.",
         "unavailable": "This build of hms-cpap cannot send nights to CpapDash."
+      },
+      "disconnect": {
+        "button": "Disconnect from CpapDash",
+        "hint": "Unlinks this hms-cpap from your CpapDash account and stops sending to it. Nights already in your account stay. The token keeps working for any other hms-cpap that uses it.",
+        "confirm": "Disconnect this hms-cpap from CpapDash? To link it again later you need your hms-cpap token. If you no longer have it, you can make a new one at cpapdash.com, but a new token replaces the old one for every hms-cpap on your account.",
+        "confirmYes": "Disconnect",
+        "confirmNo": "Cancel",
+        "working": "Disconnecting from CpapDash.",
+        "done": "Disconnected from CpapDash. This hms-cpap no longer sends anything to your account, and nights already there stay. Collection here carries on. To link it again, paste a token above and turn on Send my nights to CpapDash.",
+        "unreachable": "CpapDash could not be reached, so nothing was changed. Try again later.",
+        "refused": "CpapDash answered HTTP {{status}}, so nothing was changed. Try again later.",
+        "atHome": "Disconnect from CpapDash works only at home, on the same network as this hms-cpap.",
+        "saveFailed": "CpapDash unlinked this hms-cpap, but the setting could not be saved here. Until it is, a restart would connect and link it again. Check that the data folder can be written, then press Disconnect from CpapDash again."
       }
     },
     "remote": {

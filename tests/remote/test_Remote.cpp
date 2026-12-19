@@ -689,6 +689,32 @@ TEST(RemoteRelay, SwitchedOffItSaysOffAndCloses) {
     r.stop();
 }
 
+TEST(RemoteRelay, SwitchedOffWithNoTokenClosesAndNeverDialsAgain) {
+    // hms-cpap SDD-105 (Disconnect from CpapDash): the switch off and the token
+    // cleared together. The open socket closes and the relay does not dial again.
+    remotefake::FakeRelay relay;
+    RemoteRelay r(relay.factory(), "inst", "test", nullptr);
+    r.setTiming(fastTiming());
+    r.start();
+    r.apply({true, "t"});
+    auto c = relay.waitOpened("/v1/install", 1);
+    ASSERT_TRUE(c);
+    ASSERT_TRUE(eventually([&] { return stateOf(r) == "connected"; }));
+    r.apply({false, ""});
+    auto f = c->relay_end->next(2000ms);
+    ASSERT_TRUE(f);
+    EXPECT_EQ(f->kind, remotefake::Frame::Kind::Text);
+    EXPECT_EQ(f->text, R"({"type":"off"})");
+    auto g = c->relay_end->next(2000ms);
+    ASSERT_TRUE(g);
+    EXPECT_EQ(g->kind, remotefake::Frame::Kind::Closed);
+    EXPECT_TRUE(eventually([&] { return stateOf(r) == "off"; }));
+    // Well past backoff_max (100 ms in fastTiming): still one connection in all.
+    std::this_thread::sleep_for(600ms);
+    EXPECT_EQ(relay.count("/v1/install"), 1u);
+    r.stop();
+}
+
 TEST(RemoteRelay, A401StopsUntilTheTokenChanges) {
     remotefake::FakeRelay relay;
     relay.next_control.ok          = false;

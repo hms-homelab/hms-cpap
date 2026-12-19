@@ -283,6 +283,8 @@ set(TEST_SOURCES
     services/test_CpapDashSyncService.cpp
     # platform SDD-059: the uploader, against a local server speaking its frames.
     services/test_CpapDashStream.cpp
+    # hms-cpap SDD-105: Disconnect from CpapDash, the cloud and the config faked.
+    services/test_CpapDashDisconnect.cpp
     # SDD-100: a paired phone reaches hms-cpap through the relay (Noise vector,
     # frames, pairing, the channel, the control socket against a relay in memory).
     remote/test_Remote.cpp

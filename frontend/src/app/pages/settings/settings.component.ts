@@ -18,6 +18,7 @@ import { UpdateFlowService } from '../../services/update-flow.service';
 import { AppConfig, As11BleStatus, withoutAs11Machine } from '../../models/config.model';
 import { sourceImage } from '../../utils/source-image';
 import { showLocalModelSection } from './local-model';
+import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdash-disconnect';
 
 @Component({
   selector: 'app-settings',
@@ -717,16 +718,39 @@ import { showLocalModelSection } from './local-model';
                        placeholder="https://api.cpapdash.com" />
               </label>
             </ng-container>
-            <!-- The token is shared: equipment sync and the nights both use it. -->
-            <ng-container *ngIf="config.cpapdash.enabled || config.cpapdash.stream">
-              <label>
-                {{ 'settings.cloud.token' | translate }}
-                <input type="password" [(ngModel)]="config.cpapdash.token" name="cpapdash_token"
-                       [placeholder]="'settings.cloud.tokenPlaceholder' | translate" />
-                <small class="hint">
-                  {{ 'settings.cloud.tokenHint' | translate }}
-                </small>
-              </label>
+            <!-- The token is shared: equipment sync and the nights both use it. Always
+                 shown (SDD-105 Q4): after a disconnect both switches are off, and a
+                 token pasted here is how this install links again. -->
+            <label>
+              {{ 'settings.cloud.token' | translate }}
+              <input type="password" [(ngModel)]="config.cpapdash.token" name="cpapdash_token"
+                     [placeholder]="'settings.cloud.tokenPlaceholder' | translate" />
+              <small class="hint">
+                {{ 'settings.cloud.tokenHint' | translate }}
+              </small>
+            </label>
+            <!-- hms-cpap SDD-105: shown while a token is saved, whatever the switches. -->
+            <div class="disconnect" *ngIf="tokenSaved" data-testid="cpapdash-disconnect">
+              <small class="hint">{{ 'settings.cloud.disconnect.hint' | translate }}</small>
+              <div class="disconnect-confirm" *ngIf="disconnectConfirm">
+                <p>{{ 'settings.cloud.disconnect.confirm' | translate }}</p>
+                <button type="button" class="btn-secondary" data-testid="disconnect-yes"
+                        (click)="confirmDisconnect()">{{ 'settings.cloud.disconnect.confirmYes' | translate }}</button>
+                <button type="button" class="btn-secondary" data-testid="disconnect-no"
+                        (click)="cancelDisconnect()">{{ 'settings.cloud.disconnect.confirmNo' | translate }}</button>
+              </div>
+              <button type="button" class="btn-secondary" *ngIf="!disconnectConfirm" data-testid="disconnect-button"
+                      [disabled]="disconnecting" (click)="askDisconnect()">{{ 'settings.cloud.disconnect.button' | translate }}</button>
+              <p class="disconnect-working" *ngIf="disconnecting">{{ 'settings.cloud.disconnect.working' | translate }}</p>
+            </div>
+            <ng-container *ngIf="disconnectLine as line">
+              <p class="disconnect-line" data-testid="disconnect-line" [ngSwitch]="line.kind">
+                <span *ngSwitchCase="'done'">{{ 'settings.cloud.disconnect.done' | translate }}</span>
+                <span *ngSwitchCase="'unreachable'">{{ 'settings.cloud.disconnect.unreachable' | translate }}</span>
+                <span *ngSwitchCase="'refused'">{{ 'settings.cloud.disconnect.refused' | translate:{ status: line.status } }}</span>
+                <span *ngSwitchCase="'atHome'">{{ 'settings.cloud.disconnect.atHome' | translate }}</span>
+                <span *ngSwitchCase="'saveFailed'">{{ 'settings.cloud.disconnect.saveFailed' | translate }}</span>
+              </p>
             </ng-container>
             <ng-container *ngIf="config.cpapdash.enabled">
               <label class="toggle-row">
@@ -1760,6 +1784,13 @@ export class SettingsComponent implements OnInit, OnDestroy {
   remoteAvailable = true;
   get remoteSaved(): boolean { return !!this.pristine?.cpapdash?.remote; }
 
+  // hms-cpap SDD-105: "Disconnect from CpapDash". The button shows while a token is
+  // saved, whatever the switches; a press asks inline first.
+  disconnectConfirm = false;
+  disconnecting = false;
+  disconnectLine: DisconnectLine | null = null;
+  get tokenSaved(): boolean { return cpapdashTokenSaved(this.pristine); }
+
   loadStreamStatus(): void {
     this.api.getCpapDashStreamStatus().subscribe({
       next: (s) => { this.streamStatus = s; },
@@ -2104,66 +2135,16 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.loadStreamStatus();
     this.loadLocalModel();
     this.loadOscar();
+    // hms-cpap SDD-105 step 7 (SDD-092): another open Settings tab saved, or a
+    // disconnect was made. A page with no unsaved edits reads the config again;
+    // a page with edits keeps them, and its own Save sends them.
+    this.live.changes('settings').pipe(takeUntil(this.destroy$)).subscribe(() => {
+      if (this.config && JSON.stringify(this.config) === JSON.stringify(this.pristine)) this.reloadConfig();
+    });
 
     this.api.getConfig().subscribe({
       next: (cfg) => {
-        // Ensure ml_training exists with defaults
-        if (!cfg.ml_training) {
-          cfg.ml_training = { enabled: false, schedule: 'weekly', model_dir: '', min_days: 30, max_training_days: 0 };
-        }
-        if (!cfg.o2ring) {
-          cfg.o2ring = { enabled: false, mode: 'http', mule_url: '' };
-        }
-        if (cfg.o2ring.set_clock === undefined) cfg.o2ring.set_clock = true;
-        if (!cfg.airsense11_ble) {
-          cfg.airsense11_ble = { enabled: false, address: '', capture: false, live_stats: false, strict_stream_gaps: false };
-        }
-        if (cfg.airsense11_ble.capture === undefined) cfg.airsense11_ble.capture = false;
-        if (cfg.airsense11_ble.live_stats === undefined) cfg.airsense11_ble.live_stats = false;
-        if (cfg.airsense11_ble.strict_stream_gaps === undefined) cfg.airsense11_ble.strict_stream_gaps = false;
-        if (!cfg.ds2_ble) {
-          cfg.ds2_ble = { enabled: false, address: '' };
-        }
-        if (cfg.ds2_ble.read_mode !== 'manual') cfg.ds2_ble.read_mode = 'daily';
-        if (!cfg.ds2_ble.read_at) cfg.ds2_ble.read_at = '11:00';
-        if (!cfg.prisma_ble) {
-          cfg.prisma_ble = { enabled: false, address: '' };
-        }
-        if (cfg.prisma_ble.read_mode !== 'manual') cfg.prisma_ble.read_mode = 'daily';
-        if (!cfg.prisma_ble.read_at) cfg.prisma_ble.read_at = '11:00';
-        if (!cfg.sleephq) {
-          cfg.sleephq = { enabled: false, client_id: '', client_secret: '',
-                          auto_on_session: true, auto_on_backfill: true,
-                          quiet_minutes: 15 };
-        }
-        if (cfg.sleephq.quiet_minutes == null) cfg.sleephq.quiet_minutes = 15;
-        // SDD-001: a config.json from before the setting reads as the parser's default.
-        if (cfg.desat_drop_pct == null) cfg.desat_drop_pct = 3;
-        // SDD-012: an older config.json predates these blocks entirely, and an
-        // absent block would otherwise blow up the template's [(ngModel)] paths.
-        if (!cfg.agent) {
-          cfg.agent = { enabled: false, embed_model: 'nomic-embed-text',
-                        temperature: 0.3, max_iterations: 5 };
-        }
-        if (!cfg.sleep_stage) {
-          cfg.sleep_stage = { enabled: false, live_inference: true,
-                              model_dir: '', model_version: 'shhs-rf-v1' };
-        }
-        if (!cfg.logging) {
-          cfg.logging = { enabled: true, file: '', max_mb: 5, keep: 3 };
-        }
-        if (!cfg.cpapdash) {
-          cfg.cpapdash = { enabled: false, api_url: 'https://api.cpapdash.com',
-                           token: '', auto_sync: false, stream: false };
-        }
-        if (cfg.cpapdash.stream == null) cfg.cpapdash.stream = false;
-        if (cfg.cpapdash.support_logs == null) cfg.cpapdash.support_logs = false;
-        // SDD-104: an older server has no card switch; it is off.
-        if (!cfg.serve_cards) cfg.serve_cards = { enabled: false };
-        // SDD-078: an older server has no Garmin block; then there is no section.
-        if (cfg.garmin && cfg.garmin.email == null) cfg.garmin.email = '';
-        if (cfg.archive_dir == null) cfg.archive_dir = '';
-        if (cfg.static_dir == null) cfg.static_dir = '';
+        this.applyDefaults(cfg);
         this.config = cfg;
         this.pristine = JSON.parse(JSON.stringify(cfg));
         this.loading = false;
@@ -2189,6 +2170,113 @@ export class SettingsComponent implements OnInit, OnDestroy {
       },
       error: () => {},
     });
+  }
+
+  /** Fills in the blocks an older server does not send, so the template's bindings always resolve. */
+  private applyDefaults(cfg: AppConfig): void {
+    // Ensure ml_training exists with defaults
+    if (!cfg.ml_training) {
+      cfg.ml_training = { enabled: false, schedule: 'weekly', model_dir: '', min_days: 30, max_training_days: 0 };
+    }
+    if (!cfg.o2ring) {
+      cfg.o2ring = { enabled: false, mode: 'http', mule_url: '' };
+    }
+    if (cfg.o2ring.set_clock === undefined) cfg.o2ring.set_clock = true;
+    if (!cfg.airsense11_ble) {
+      cfg.airsense11_ble = { enabled: false, address: '', capture: false, live_stats: false, strict_stream_gaps: false };
+    }
+    if (cfg.airsense11_ble.capture === undefined) cfg.airsense11_ble.capture = false;
+    if (cfg.airsense11_ble.live_stats === undefined) cfg.airsense11_ble.live_stats = false;
+    if (cfg.airsense11_ble.strict_stream_gaps === undefined) cfg.airsense11_ble.strict_stream_gaps = false;
+    if (!cfg.ds2_ble) {
+      cfg.ds2_ble = { enabled: false, address: '' };
+    }
+    if (cfg.ds2_ble.read_mode !== 'manual') cfg.ds2_ble.read_mode = 'daily';
+    if (!cfg.ds2_ble.read_at) cfg.ds2_ble.read_at = '11:00';
+    if (!cfg.prisma_ble) {
+      cfg.prisma_ble = { enabled: false, address: '' };
+    }
+    if (cfg.prisma_ble.read_mode !== 'manual') cfg.prisma_ble.read_mode = 'daily';
+    if (!cfg.prisma_ble.read_at) cfg.prisma_ble.read_at = '11:00';
+    if (!cfg.sleephq) {
+      cfg.sleephq = { enabled: false, client_id: '', client_secret: '',
+                      auto_on_session: true, auto_on_backfill: true,
+                      quiet_minutes: 15 };
+    }
+    if (cfg.sleephq.quiet_minutes == null) cfg.sleephq.quiet_minutes = 15;
+    // SDD-001: a config.json from before the setting reads as the parser's default.
+    if (cfg.desat_drop_pct == null) cfg.desat_drop_pct = 3;
+    // SDD-012: an older config.json predates these blocks entirely, and an
+    // absent block would otherwise blow up the template's [(ngModel)] paths.
+    if (!cfg.agent) {
+      cfg.agent = { enabled: false, embed_model: 'nomic-embed-text',
+                    temperature: 0.3, max_iterations: 5 };
+    }
+    if (!cfg.sleep_stage) {
+      cfg.sleep_stage = { enabled: false, live_inference: true,
+                          model_dir: '', model_version: 'shhs-rf-v1' };
+    }
+    if (!cfg.logging) {
+      cfg.logging = { enabled: true, file: '', max_mb: 5, keep: 3 };
+    }
+    if (!cfg.cpapdash) {
+      cfg.cpapdash = { enabled: false, api_url: 'https://api.cpapdash.com',
+                       token: '', auto_sync: false, stream: false };
+    }
+    if (cfg.cpapdash.stream == null) cfg.cpapdash.stream = false;
+    if (cfg.cpapdash.support_logs == null) cfg.cpapdash.support_logs = false;
+    // SDD-104: an older server has no card switch; it is off.
+    if (!cfg.serve_cards) cfg.serve_cards = { enabled: false };
+    // SDD-078: an older server has no Garmin block; then there is no section.
+    if (cfg.garmin && cfg.garmin.email == null) cfg.garmin.email = '';
+    if (cfg.archive_dir == null) cfg.archive_dir = '';
+    if (cfg.static_dir == null) cfg.static_dir = '';
+  }
+
+  /**
+   * Reads the config again as the server holds it now: after a disconnect, and
+   * when another open tab saved. Nothing here starts a scan or a check; the
+   * page's first load does those.
+   */
+  reloadConfig(): void {
+    this.api.getConfig().subscribe({
+      next: (cfg) => {
+        this.applyDefaults(cfg);
+        this.config = cfg;
+        this.pristine = JSON.parse(JSON.stringify(cfg));
+        this.loadStreamStatus();
+        this.remoteRefresh++;
+      },
+      error: () => {},
+    });
+  }
+
+  // hms-cpap SDD-105: "Disconnect from CpapDash". The line stays until the page is left.
+  askDisconnect(): void {
+    this.disconnectLine = null;
+    this.disconnectConfirm = true;
+  }
+
+  cancelDisconnect(): void {
+    this.disconnectConfirm = false;
+  }
+
+  confirmDisconnect(): void {
+    if (this.disconnecting) return;
+    this.disconnectConfirm = false;
+    this.disconnecting = true;
+    this.disconnectLine = null;
+    this.api.disconnectCpapDash().subscribe({
+      next: () => this.disconnectAnswered(200, null),
+      error: (e) => this.disconnectAnswered(e?.status ?? 0, e?.error),
+    });
+  }
+
+  private disconnectAnswered(status: number, body: any): void {
+    this.disconnecting = false;
+    const out = disconnectOutcome(status, body);
+    this.disconnectLine = out.line;
+    if (out.reloadConfig) this.reloadConfig();
   }
 
   toggle(section: string): void {
