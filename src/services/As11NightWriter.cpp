@@ -4,6 +4,7 @@
 #include "services/CardFileFeed.h"
 #include "utils/MachineClocks.h"
 
+#include <cpapdash/parser/EDFFile.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -546,32 +547,74 @@ int As11NightWriter::fillStoredGaps(const std::string& serial, const std::string
     modelOf(root, &mid, &vid);
     const fs::path dir = fs::path(root) / "DATALOG" / night;
     int written = 0;
-    // A name already in the folder is a streamed or card minute, or this
-    // run written before: never replaced (D3). True when the file is there.
-    auto put = [&](const WallClock& wc, const char* kind, const std::vector<uint8_t>& edf) {
-        const fs::path path = dir / resmedFileName(wc, kind);
-        std::error_code ec;
-        if (edf.empty()) return false;
-        if (fs::exists(path, ec)) return true;
-        if (!writeCardFile(root, path, edf, serial)) return false;
-        written++;
+    // Where the data of a file already in the folder ends (UTC ms), for a
+    // run starting at run_ms in the file's first second. The name holds that
+    // second at least, whatever it carries. A file's start is cut to the
+    // second, so its data is measured from the run's start: exact for a run
+    // written before (it started there), and for a stream fragment that
+    // began earlier in the second it leaves out under a second more.
+    auto heldUntil = [](const fs::path& path, int64_t run_ms) {
+        int64_t end = run_ms - run_ms % 1000 + 1000;
+        EDFFile edf;
+        if (edf.open(path.string()) && !edf.signals.empty() && edf.signals[0].samples_per_record > 0) {
+            const double sample_ms = edf.record_duration * 1000.0 / edf.signals[0].samples_per_record;
+            end = std::max(end, run_ms + static_cast<int64_t>(std::ceil(edf.dataSamples(0) * sample_ms)));
+        }
+        return end;
+    };
+    // A name already in the folder is a streamed or card file, or this run
+    // written before: never replaced (D3). Issue #212: that file may hold
+    // only part of the run. A stream fragment under a second leaves the gap
+    // after it starting in its own second, so the run took the fragment's
+    // name and was dropped whole. The run's samples from where that file's
+    // data ends go under the first second free from there; the samples
+    // inside the taken second (about a second at most) are the only ones
+    // left out, as a file's start is a whole second. A run the files there
+    // hold to its end writes nothing, so a second recovery adds nothing twice.
+    // True when the run is on disk; *first_ms is where its data begins.
+    auto place = [&](StoredRun r, const char* kind, const auto& edfOf, int64_t* first_ms) {
+        const int64_t start = r.start_ms;
+        while (!r.a.empty()) {
+            const WallClock wc = clockFor(serial)(r.start_ms);
+            const fs::path path = dir / resmedFileName(wc, kind);
+            std::error_code ec;
+            if (!fs::exists(path, ec)) {
+                const std::vector<uint8_t> edf = edfOf(wc, r);
+                if (edf.empty() || !writeCardFile(root, path, edf, serial)) return false;
+                written++;
+                if (first_ms) *first_ms = r.start_ms;
+                return true;
+            }
+            // The clocks are whole minutes off UTC, so the name's second is
+            // the run's start cut to the second.
+            const int64_t held = heldUntil(path, r.start_ms);
+            size_t k = 0;
+            while (k < r.a.size() && r.start_ms + static_cast<int64_t>(k) * r.interval_ms < held) k++;
+            const auto cut = static_cast<long>(k);
+            r.a.erase(r.a.begin(), r.a.begin() + cut);
+            r.b.erase(r.b.begin(), r.b.begin() + std::min<long>(cut, static_cast<long>(r.b.size())));
+            r.start_ms += static_cast<int64_t>(k) * r.interval_ms;
+        }
+        if (first_ms) *first_ms = start;   // held whole by what is there
         return true;
     };
     Filled filled;
     filled.gaps = gaps;
-    for (const auto& r : brp_runs) {
-        const WallClock wc = clockFor(serial)(r.start_ms);
-        if (put(wc, "BRP", writeStoredBRP(wc, serial, r.a, r.b, mid, vid)) && filled.head_ms == 0)
-            filled.head_ms = r.start_ms;   // runs are in time order
-    }
-    for (const auto& r : pld_runs) {
+    auto brpOf = [&](const WallClock& wc, const StoredRun& r) { return writeStoredBRP(wc, serial, r.a, r.b, mid, vid); };
+    auto pldOf = [&](const WallClock& wc, const StoredRun& r) {
         StreamedPLD p;
-        p.start = clockFor(serial)(r.start_ms);
+        p.start = wc;
         p.serial = serial;
         p.press_cmh2o = r.a;   // inspiratory pressure
         p.leak_lps = r.b;
-        put(p.start, "PLD", writeCardPLD(p, mid, vid));
+        return writeCardPLD(p, mid, vid);
+    };
+    for (const auto& r : brp_runs) {
+        int64_t first = 0;
+        if (place(r, "BRP", brpOf, &first) && filled.head_ms == 0)
+            filled.head_ms = first;   // runs are in time order
     }
+    for (const auto& r : pld_runs) place(r, "PLD", pldOf, nullptr);
     // What was filled, then the night's EVE and CSL with the stored events (D4).
     if (!keepFilled(root, night, filled))
         std::cerr << "AirSense11 night: could not keep the stored runs of " << night << std::endl;
