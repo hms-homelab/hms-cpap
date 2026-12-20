@@ -547,6 +547,16 @@ export class CpapApiService {
     return this.http.get<any>('/api/backfill/status');
   }
 
+  /** SDD-103: whether ring recordings are saved as files, and the folder they go to. */
+  getOximetryFiles(): Observable<{ enabled: boolean; folder: string }> {
+    return this.http.get<{ enabled: boolean; folder: string }>('/api/oximetry/files');
+  }
+
+  /** SDD-103 D5: "Write past recordings", once, at the person's press. */
+  writeOximetryPast(): Observable<{ written: number; enabled: boolean }> {
+    return this.http.post<{ written: number; enabled: boolean }>('/api/oximetry/files/write-past', {});
+  }
+
   uploadOximetryCsv(file: File): Observable<any> {
     const fd = new FormData();
     fd.append('file', file);

@@ -40,6 +40,7 @@
 #include "services/CpapCard.h"
 #include "sleepbridge/LearnedCard.h"
 #include "sleepbridge/CardReadCli.h"
+#include "services/OximetryFiles.h"
 #include "services/OximetryImport.h"
 #include "services/OximetryOutbox.h"
 #include "services/RemovedNights.h"
@@ -1605,6 +1606,10 @@ int main(int argc, char** argv) {
                 // store; D7: recordings stored before 7.0.0 join it on every
                 // walk.
                 hms_cpap::oximetry_outbox::setRoot(hms_cpap::oximetry_outbox::rootFor(data_dir));
+                // SDD-103: ring recordings as files in <data_dir>/oximetry/, read
+                // at every store, so the Settings switch needs no restart.
+                hms_cpap::oximetry_files::setRoot(hms_cpap::oximetry_files::rootFor(data_dir));
+                hms_cpap::oximetry_files::setEnabled(config.download_oximetry.enabled);
                 cpapdash_stream->setOximetryBackfill([stream_db, data_dir] {
                     const std::string archive = hms_cpap::ConfigManager::get(
                         "CPAP_ARCHIVE_DIR",
@@ -1880,6 +1885,17 @@ int main(int argc, char** argv) {
                         // unless the sender names a source).
                         return hms_cpap::importOximetryUpload(
                             *oxi_db, content, filename, hms_cpap::uploadOrigin(source, device_name));
+                    };
+                // SDD-103 D5: "Write past recordings" on the Settings page.
+                hms_cpap::CpapController::oximetry_files_write_past_ =
+                    [oxi_db, data_dir]() -> Json::Value {
+                        const std::string archive = hms_cpap::ConfigManager::get(
+                            "CPAP_ARCHIVE_DIR",
+                            (std::filesystem::path(data_dir) / "cpap_data").string());
+                        Json::Value out;
+                        out["written"] = hms_cpap::oximetry_files::writePast(*oxi_db, archive);
+                        out["enabled"] = hms_cpap::oximetry_files::enabled();
+                        return out;
                     };
             }
 

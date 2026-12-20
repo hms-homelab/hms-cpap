@@ -267,6 +267,16 @@
       "switch": "Permitir que los dispositivos de la red de casa lean la tarjeta",
       "hint": "Cualquiera en la red de casa puede leerla después, sin contraseña. El acceso remoto a través de CpapDash no llega a ella."
     },
+    "oximetryFiles": {
+      "heading": "Grabaciones del anillo como archivos",
+      "switch": "Guardar las grabaciones del anillo como archivos",
+      "hint": "Cada grabación se guarda en una carpeta como el CSV que exporta la app del anillo, con el archivo propio del anillo al lado cuando lo hay. OSCAR y otras apps de sueño pueden importarlas. No se envía nada a ningún sitio.",
+      "folder": "Guardado en:",
+      "writePast": "Escribir grabaciones anteriores",
+      "writing": "Escribiendo...",
+      "written": "Grabaciones escritas: {{count}}",
+      "error": "No se pudieron escribir las grabaciones. Consulte el registro."
+    },
     "sleepStage": {
       "heading": "Inferencia de fases del sueño",
       "enabled": "Activado",

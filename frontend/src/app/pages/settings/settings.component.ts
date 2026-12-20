@@ -335,6 +335,42 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
           </div>
         </div>
 
+        <!-- Section: Ring recordings as files (SDD-103). On by default. Each
+             recording goes to the data folder as the CSV the ring's app exports
+             (and the ring's own file beside it), for OSCAR and other sleep apps
+             to import. Nothing is sent anywhere. Read on page open, not on a timer. -->
+        <div class="section">
+          <div class="section-header" (click)="toggle('oximetry_files')">
+            <span class="chevron" [class.open]="open['oximetry_files']">&#9654;</span>
+            {{ 'settings.oximetryFiles.heading' | translate }}
+            <span class="badge" *ngIf="!config.download_oximetry?.enabled">{{ 'settings.tag.optional' | translate }}</span>
+          </div>
+          <div class="section-body" *ngIf="open['oximetry_files']">
+            <label class="toggle-row">
+              <input type="checkbox" [(ngModel)]="config.download_oximetry!.enabled" name="download_oximetry_enabled"
+                     data-testid="download-oximetry-switch" />
+              {{ 'settings.oximetryFiles.switch' | translate }}
+            </label>
+            <p class="hint">{{ 'settings.oximetryFiles.hint' | translate }}</p>
+            <p class="hint" *ngIf="oximetryFiles?.folder">
+              {{ 'settings.oximetryFiles.folder' | translate }}
+              <code style="display: block; overflow-wrap: anywhere; margin-top: 4px;">{{ oximetryFiles!.folder }}</code>
+            </p>
+            <ng-container *ngIf="config.download_oximetry?.enabled">
+              <button type="button" class="btn-secondary" (click)="writeOximetryPast()" [disabled]="oximetryWriting"
+                      data-testid="oximetry-write-past">
+                {{ (oximetryWriting ? 'settings.oximetryFiles.writing' : 'settings.oximetryFiles.writePast') | translate }}
+              </button>
+              <p class="hint" *ngIf="oximetryWritten !== null">
+                {{ 'settings.oximetryFiles.written' | translate: { count: oximetryWritten } }}
+              </p>
+              <p class="hint" *ngIf="oximetryError" style="color: #ef4444;">
+                {{ 'settings.oximetryFiles.error' | translate }}
+              </p>
+            </ng-container>
+          </div>
+        </div>
+
         <!-- Section: Garmin SpO2 (SDD-078). The account is a setting, masked
              as the CpapDash token is (D1); its state, the MFA code and the
              fetch button are the Devices page's Garmin card (D4). -->
@@ -1963,6 +1999,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     source: true,
     logging: false,
     o2ring: false,
+    oximetry_files: false,
     garmin: false,
     as11: false,
     sleephq: false,
@@ -2070,6 +2107,30 @@ export class SettingsComponent implements OnInit, OnDestroy {
     });
   }
 
+  // SDD-103: where ring recordings are saved as files, and the one press that
+  // writes the ones already stored. Read on page open, never on a timer.
+  oximetryFiles: { enabled: boolean; folder: string } | null = null;
+  oximetryWriting = false;
+  oximetryWritten: number | null = null;
+  oximetryError = false;
+
+  loadOximetryFiles(): void {
+    this.api.getOximetryFiles().subscribe({
+      next: (v) => { this.oximetryFiles = v; },
+      error: () => { this.oximetryFiles = null; },
+    });
+  }
+
+  writeOximetryPast(): void {
+    this.oximetryWriting = true;
+    this.oximetryError = false;
+    this.oximetryWritten = null;
+    this.api.writeOximetryPast().subscribe({
+      next: (r) => { this.oximetryWriting = false; this.oximetryWritten = r.written; },
+      error: () => { this.oximetryWriting = false; this.oximetryError = true; },
+    });
+  }
+
   saveOscar(): void {
     if (!this.oscar) return;
     this.oscarSaving = true;
@@ -2134,6 +2195,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.loadStreamStatus();
     this.loadLocalModel();
     this.loadOscar();
+    this.loadOximetryFiles();
     // hms-cpap SDD-105 step 7 (SDD-092): another open Settings tab saved, or a
     // disconnect was made. A page with no unsaved edits reads the config again;
     // a page with edits keeps them, and its own Save sends them.
@@ -2226,6 +2288,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
     if (cfg.cpapdash.support_logs == null) cfg.cpapdash.support_logs = false;
     // SDD-104: an older server has no card switch; it is off.
     if (!cfg.serve_cards) cfg.serve_cards = { enabled: false };
+    // SDD-103: an older server has no switch for ring files; the default is on.
+    if (!cfg.download_oximetry) cfg.download_oximetry = { enabled: true };
     // SDD-078: an older server has no Garmin block; then there is no section.
     if (cfg.garmin && cfg.garmin.email == null) cfg.garmin.email = '';
     if (cfg.archive_dir == null) cfg.archive_dir = '';

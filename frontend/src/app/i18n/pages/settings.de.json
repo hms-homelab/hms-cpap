@@ -267,6 +267,16 @@
       "switch": "Geräten im Heimnetz erlauben, die Karte zu lesen",
       "hint": "Jeder im Heimnetz kann sie dann ohne Passwort lesen. Der Fernzugriff über CpapDash erreicht sie nicht."
     },
+    "oximetryFiles": {
+      "heading": "Ringaufzeichnungen als Dateien",
+      "switch": "Ringaufzeichnungen als Dateien speichern",
+      "hint": "Jede Aufzeichnung wird in einem Ordner gespeichert, als CSV, wie sie die App des Rings exportiert, daneben die eigene Datei des Rings, wenn es eine gibt. OSCAR und andere Schlaf-Apps können sie importieren. Nichts wird irgendwohin gesendet.",
+      "folder": "Gespeichert in:",
+      "writePast": "Frühere Aufzeichnungen schreiben",
+      "writing": "Wird geschrieben ...",
+      "written": "Geschriebene Aufzeichnungen: {{count}}",
+      "error": "Die Aufzeichnungen konnten nicht geschrieben werden. Siehe Protokoll."
+    },
     "sleepStage": {
       "heading": "Schlafstadien-Erkennung",
       "enabled": "Aktiviert",

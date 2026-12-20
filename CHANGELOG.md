@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Ring recordings are saved as files that OSCAR can import.** Every stored
+  ring recording (an O2Ring or O2Ring-S read over Bluetooth, a ring file
+  uploaded or found on the card, a CSV upload, a Garmin SpO2 night) is written
+  to the `oximetry/` folder in the data directory as the CSV the ring's own app
+  exports, with the ring's file beside it when there is one. A new Settings
+  switch, "Save ring recordings as files", is on by default
+  (`download_oximetry.enabled`); "Write past recordings" writes the recordings
+  already stored, once. Nothing is sent anywhere.
+
 ## [9.1.0] - 2026-12-19
 
 ### Added

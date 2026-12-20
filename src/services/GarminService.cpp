@@ -3,6 +3,7 @@
 #include "health/Health.h"
 
 #include "database/SqlDialect.h"
+#include "services/OximetryFiles.h"
 #include "services/OximetryOutbox.h"
 #include "services/RemovedNights.h"
 #include "utils/AppConfig.h"
@@ -413,6 +414,9 @@ bool GarminService::storeNight(const GarminNight& night) {
     // SDD-079 D4: hms-json with Garmin's own instants (clock "utc"). A night
     // fetched again rewrites it under the same name and it goes whole again.
     oximetry_outbox::stored(night.session, origin, "", &night.sample_utc_s);
+    // SDD-103: the night as the CSV the ring's app exports, from the samples as
+    // they were stored (no ring file, so no copy of one).
+    oximetry_files::stored(night.session, origin, "");
 
     // D6: the same night uploaded by an outside importer (the reference's
     // garmin-*.csv as "upload", or one it labelled "garmin") is this one now.

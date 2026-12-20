@@ -45,6 +45,7 @@
   #include <process.h>
 #endif
 #include "clients/ble/BleTransport.h"
+#include "services/OximetryFiles.h"
 
 namespace hms_cpap {
 
@@ -58,6 +59,7 @@ std::function<void(const std::string&, const std::string&, const std::string&)> 
 std::function<Json::Value()> CpapController::backfill_status_getter_;
 std::function<Json::Value(const std::string&, const std::string&,
                           const std::string&, const std::string&)> CpapController::oxi_csv_import_;
+std::function<Json::Value()> CpapController::oximetry_files_write_past_;
 std::function<Json::Value(const std::string&)> CpapController::cpap_zip_import_;
 std::function<Json::Value(const std::string&)> CpapController::night_remove_;
 std::function<void(const std::string&)> CpapController::night_restore_;
@@ -760,6 +762,12 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
         if (sh.isMember("auto_on_session")) config_->sleephq.auto_on_session = sh["auto_on_session"].asBool();
         if (sh.isMember("auto_on_backfill")) config_->sleephq.auto_on_backfill = sh["auto_on_backfill"].asBool();
         if (sh.isMember("quiet_minutes")) config_->sleephq.quiet_minutes = std::max(1, sh["quiet_minutes"].asInt());
+    }
+
+    // SDD-103 D5: read at every store, so no restart is needed.
+    if (j.isMember("download_oximetry") && j["download_oximetry"].isMember("enabled")) {
+        config_->download_oximetry.enabled = j["download_oximetry"]["enabled"].asBool();
+        oximetry_files::setEnabled(config_->download_oximetry.enabled);
     }
 
     // Save to disk
@@ -2467,6 +2475,27 @@ void CpapController::oximetryCollect(const drogon::HttpRequestPtr&,
     result["saved"] = r.saved;
     result["download_failed"] = r.download_failed;
     cb(jsonResp(result));
+}
+
+// SDD-103: GET /api/oximetry/files. Whether ring recordings are saved as files,
+// and the folder they go to (shown on the Settings page).
+void CpapController::oximetryFiles(const drogon::HttpRequestPtr&,
+                                   std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    Json::Value result;
+    result["enabled"] = oximetry_files::enabled();
+    result["folder"] = oximetry_files::root();
+    cb(jsonResp(result));
+}
+
+// SDD-103 D5: POST /api/oximetry/files/write-past. Every stored recording once,
+// at the person's press; the answer says how many were written.
+void CpapController::oximetryFilesWritePast(const drogon::HttpRequestPtr&,
+                                            std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    if (!oximetry_files_write_past_) {
+        cb(jsonError("Oximetry files not available", drogon::k503ServiceUnavailable));
+        return;
+    }
+    cb(jsonResp(oximetry_files_write_past_()));
 }
 
 // Upload a Wellue / O2 Ring CSV export (multipart form field "file"). Parses

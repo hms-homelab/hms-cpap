@@ -167,6 +167,8 @@ export interface AppConfig {
   };
   /** SDD-104: "Let devices on the home network read the card". Off by default. */
   serve_cards?: { enabled: boolean };
+  /** SDD-103: "Save ring recordings as files" (<data_dir>/oximetry/). On by default. */
+  download_oximetry?: { enabled: boolean };
   /**
    * SDD-078: Garmin SpO2 as an oximetry source. The password is masked like
    * the token above; Garmin's own session tokens are read back masked and

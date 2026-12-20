@@ -267,6 +267,16 @@
       "switch": "Permettre aux appareils du réseau domestique de lire la carte",
       "hint": "Toute personne du réseau domestique peut alors la lire, sans mot de passe. L'accès à distance par CpapDash ne l'atteint jamais."
     },
+    "oximetryFiles": {
+      "heading": "Enregistrements de l'anneau en fichiers",
+      "switch": "Enregistrer les enregistrements de l'anneau en fichiers",
+      "hint": "Chaque enregistrement est sauvegardé dans un dossier, au format CSV exporté par l'application de l'anneau, avec le fichier d'origine de l'anneau à côté s'il en existe un. OSCAR et d'autres applications de sommeil peuvent les importer. Rien n'est envoyé nulle part.",
+      "folder": "Enregistré dans :",
+      "writePast": "Écrire les enregistrements précédents",
+      "writing": "Écriture...",
+      "written": "Enregistrements écrits : {{count}}",
+      "error": "Les enregistrements n'ont pas pu être écrits. Voir le journal."
+    },
     "sleepStage": {
       "heading": "Inférence des stades du sommeil",
       "enabled": "Activé",

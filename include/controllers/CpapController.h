@@ -109,6 +109,8 @@ public:
     ADD_METHOD_TO(CpapController::sessionReparse,         "/api/sessions/{date}/reparse",          drogon::Post);
     ADD_METHOD_TO(CpapController::oximetryCollect,   "/api/oximetry/collect",       drogon::Post);
     ADD_METHOD_TO(CpapController::uploadOximetryCsv,  "/api/upload/oximetry",        drogon::Post);
+    ADD_METHOD_TO(CpapController::oximetryFiles,        "/api/oximetry/files",            drogon::Get);
+    ADD_METHOD_TO(CpapController::oximetryFilesWritePast, "/api/oximetry/files/write-past", drogon::Post);
     ADD_METHOD_TO(CpapController::uploadCpapZip,      "/api/upload/cpap",            drogon::Post);
     ADD_METHOD_TO(CpapController::sleephqExport,      "/api/sleephq/export/{date}",  drogon::Post);
 #ifndef _WIN32
@@ -361,6 +363,12 @@ public:
                          std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     void uploadOximetryCsv(const drogon::HttpRequestPtr& req,
                            std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    /// SDD-103: whether ring recordings are saved as files, and the folder.
+    void oximetryFiles(const drogon::HttpRequestPtr& req,
+                       std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+    /// SDD-103 D5: "Write past recordings", on the Settings page.
+    void oximetryFilesWritePast(const drogon::HttpRequestPtr& req,
+                                std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     void uploadCpapZip(const drogon::HttpRequestPtr& req,
                        std::function<void(const drogon::HttpResponsePtr&)>&& cb);
     void useSleepBridge(const drogon::HttpRequestPtr& req,
@@ -428,6 +436,9 @@ public:
     // (SDD-078 D3) -> result Json ("error" key on failure).
     static std::function<Json::Value(const std::string&, const std::string&,
                                      const std::string&, const std::string&)> oxi_csv_import_;
+    // SDD-103 D5: writes every stored recording to the oximetry folder once ->
+    // {"written", "enabled"}. Absent in a build that has no database to read.
+    static std::function<Json::Value()> oximetry_files_write_past_;
     // Path to an uploaded zip on disk -> result Json ("error" key on failure).
     static std::function<Json::Value(const std::string&)> cpap_zip_import_;
     // SDD-039 D2: the same import, queued on the backfill worker. Set whenever

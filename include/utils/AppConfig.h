@@ -428,6 +428,15 @@ struct AppConfig {
         bool enabled = false;
     } serve_cards;
 
+    // SDD-103 (D5): "Save ring recordings as files". On by default. On, every
+    // stored ring recording is written to <data_dir>/oximetry/ as the CSV the
+    // ring's app exports (and the ring's own file beside it when there is one),
+    // for OSCAR and other sleep apps to import. Off writes nothing; files
+    // already written stay.
+    struct DownloadOximetry {
+        bool enabled = true;
+    } download_oximetry;
+
     // Sleep Stage Inference (optional)
     struct SleepStage {
         bool enabled = false;
@@ -1028,6 +1037,9 @@ struct AppConfig {
             if (j.contains("serve_cards") && j["serve_cards"].contains("enabled"))
                 config.serve_cards.enabled = j["serve_cards"]["enabled"];
 
+            if (j.contains("download_oximetry") && j["download_oximetry"].contains("enabled"))
+                config.download_oximetry.enabled = j["download_oximetry"]["enabled"];
+
             if (j.contains("sleep_stage")) {
                 auto& ss = j["sleep_stage"];
                 if (ss.contains("enabled"))        config.sleep_stage.enabled = ss["enabled"];
@@ -1227,6 +1239,8 @@ struct AppConfig {
 
             j["serve_cards"]["enabled"] = serve_cards.enabled;
 
+            j["download_oximetry"]["enabled"] = download_oximetry.enabled;
+
             j["sleep_stage"]["enabled"] = sleep_stage.enabled;
             j["sleep_stage"]["live_inference"] = sleep_stage.live_inference;
             j["sleep_stage"]["model_dir"] = sleep_stage.model_dir;
@@ -1412,6 +1426,8 @@ struct AppConfig {
         j["sleep_bridge"]["release_feed"] = sleep_bridge.release_feed;
 
         j["serve_cards"]["enabled"] = serve_cards.enabled;
+
+        j["download_oximetry"]["enabled"] = download_oximetry.enabled;
 
         j["sleep_stage"]["enabled"] = sleep_stage.enabled;
         j["sleep_stage"]["live_inference"] = sleep_stage.live_inference;

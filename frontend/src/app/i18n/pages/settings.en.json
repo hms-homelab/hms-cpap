@@ -267,6 +267,16 @@
       "switch": "Let devices on the home network read the card",
       "hint": "Anyone on the home network can then read it, with no password. Remote access through CpapDash never reaches it."
     },
+    "oximetryFiles": {
+      "heading": "Ring recordings as files",
+      "switch": "Save ring recordings as files",
+      "hint": "Each recording is saved in a folder as the CSV the ring's app exports, with the ring's own file beside it when there is one. OSCAR and other sleep apps can import them. Nothing is sent anywhere.",
+      "folder": "Saved to:",
+      "writePast": "Write past recordings",
+      "writing": "Writing...",
+      "written": "Recordings written: {{count}}",
+      "error": "The recordings could not be written. See the log."
+    },
     "sleepStage": {
       "heading": "Sleep Stage Inference",
       "enabled": "Enabled",

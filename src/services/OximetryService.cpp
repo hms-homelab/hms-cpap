@@ -1,5 +1,6 @@
 #include "services/OximetryService.h"
 #include "health/Health.h"
+#include "services/OximetryFiles.h"
 #include "services/OximetryOutbox.h"
 #include "services/RemovedNights.h"
 #include "utils/OximetryDevice.h"
@@ -161,6 +162,10 @@ OximetryService::CollectResult OximetryService::collect() {
             // SDD-079 D4: the ring's own file goes to CpapDash, byte for byte.
             oximetry_outbox::stored(session.value(), IDatabase::OximetryOrigin{},
                                     std::string(data.begin(), data.end()));
+            // SDD-103: the same recording as a CSV, and the ring's file beside it,
+            // in <data_dir>/oximetry/ when the setting is on.
+            oximetry_files::stored(session.value(), IDatabase::OximetryOrigin{},
+                                   std::string(data.begin(), data.end()));
             {
                 std::lock_guard<std::mutex> lk(facts_mtx_);
                 facts_.last_read_at = static_cast<long long>(std::time(nullptr));

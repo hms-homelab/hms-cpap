@@ -969,3 +969,18 @@ TEST_F(AppConfigTest, ServeCardsIsOffByDefaultAndRoundTrips) {
     EXPECT_TRUE(loaded.toJson()["serve_cards"]["enabled"].get<bool>())
         << "the Settings page reads it from the API";
 }
+
+// SDD-103 D5: "Save ring recordings as files" is on by default, and off is kept.
+TEST_F(AppConfigTest, DownloadOximetryIsOnByDefaultAndRoundTrips) {
+    AppConfig fresh;
+    EXPECT_TRUE(fresh.download_oximetry.enabled);
+
+    AppConfig original;
+    original.download_oximetry.enabled = false;
+    original.save(config_path_);
+    AppConfig loaded;
+    ASSERT_TRUE(AppConfig::load(config_path_, loaded));
+    EXPECT_FALSE(loaded.download_oximetry.enabled);
+    EXPECT_FALSE(loaded.toJson()["download_oximetry"]["enabled"].get<bool>())
+        << "the Settings page reads it from the API";
+}

@@ -1,6 +1,7 @@
 #include "services/OximetryImport.h"
 
 #include "database/IDatabase.h"
+#include "services/OximetryFiles.h"
 #include "services/OximetryOutbox.h"
 #include "services/RemovedNights.h"
 #include "utils/OximetryDevice.h"
@@ -150,6 +151,8 @@ VldImportResult importVldFile(IDatabase& db, const std::string& bytes,
     }
     // SDD-079 D4: an uploaded or scanned ring file goes to CpapDash as itself.
     oximetry_outbox::stored(*session, origin, bytes);
+    // SDD-103: the ring's file as it came, with the CSV the ring's app exports.
+    oximetry_files::stored(*session, origin, bytes);
     r.ok              = true;
     r.samples         = static_cast<int>(session->samples.size());
     r.valid_samples   = session->metrics.valid_samples;
@@ -368,6 +371,8 @@ Json::Value importOximetryUpload(IDatabase& db, const std::string& content,
     // SDD-079 D4: a CSV has no ring file of its own; it goes as hms-json on
     // the ring's printed wall clock (clock "wall").
     oximetry_outbox::stored(session, origin, "");
+    // SDD-103: a CSV upload is written as the CSV its ring's app exports.
+    oximetry_files::stored(session, origin, "");
     r["samples"]          = static_cast<int>(session.samples.size());
     r["valid_samples"]    = session.metrics.valid_samples;
     r["avg_spo2"]         = session.metrics.avg_spo2;

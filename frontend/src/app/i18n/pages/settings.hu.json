@@ -267,6 +267,16 @@
       "switch": "Az otthoni hálózat eszközei olvashatják a kártyát",
       "hint": "Az otthoni hálózaton bárki olvashatja jelszó nélkül. A CpapDash távoli elérése nem jut el hozzá."
     },
+    "oximetryFiles": {
+      "heading": "Gyűrű-felvételek fájlként",
+      "switch": "A gyűrű-felvételek mentése fájlként",
+      "hint": "Minden felvétel egy mappába kerül, CSV-ként, ahogy a gyűrű alkalmazása exportálja, mellette a gyűrű saját fájljával, ha van ilyen. Az OSCAR és más alvásalkalmazások importálhatják. Semmi sem kerül továbbküldésre.",
+      "folder": "Mentve ide:",
+      "writePast": "Korábbi felvételek kiírása",
+      "writing": "Írás...",
+      "written": "Kiírt felvételek: {{count}}",
+      "error": "A felvételeket nem sikerült kiírni. Lásd a naplót."
+    },
     "sleepStage": {
       "heading": "Alvásfázis-következtetés",
       "enabled": "Bekapcsolva",

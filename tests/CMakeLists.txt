@@ -71,6 +71,8 @@ set(TEST_SOURCES
     database/test_OximetryBackends.cpp
     # SDD-078 D3: oximetry knows its source, on every engine.
     database/test_OximetryOriginBackends.cpp
+    # SDD-103: "Write past recordings" reads every recording once, on every engine.
+    database/test_OximetryFilesBackends.cpp
     database/test_WatchStoreBackends.cpp
     database/test_LiveOximetryBackends.cpp
     database/test_RemoveNightBackends.cpp
@@ -293,6 +295,9 @@ set(TEST_SOURCES
     # SDD-079: each file says its source, and oximetry goes too (the contract
     # fixtures in tests/fixtures/cpapdash-stream/, the oximetry outbox).
     services/test_CpapDashOximetry.cpp
+    # SDD-103: ring recordings saved as oximetry files (the CSV and the ring's
+    # own file in <data_dir>/oximetry/, the switch, write past recordings).
+    services/test_OximetryFiles.cpp
     services/test_SleepHqClient.cpp
     services/test_DeviceDiscoveryService.cpp
     services/test_SetupService.cpp
