@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.1.0] - 2026-12-19
+
+### Added
+- **hms-cpap can serve its machine's card on the home network the way an ez
+  Share does.** A new Settings switch, "Let devices on the home network read the
+  card", off by default, answers `GET /dir`, `GET /download` (with ranges) and
+  `GET /api/status` like an ez Share card, so a tool that reads an ez Share can
+  read the card hms-cpap holds. Only the card's own files are served; nothing
+  answers through a paired phone's relay, and an empty card serves nothing.
+- **Disconnect from CpapDash.** Settings > CpapDash has a button that asks
+  CpapDash to unlink this install, then stops it connecting with that token, so
+  the cloud cannot link it back on its own. If CpapDash does not confirm,
+  nothing changes. To link again later, paste a token. A paired phone cannot
+  disconnect the install.
+- **A day your machine's STR holds without session files is a night (#250).**
+  A ResMed given a new card writes up to a year of its daily records to STR.edf,
+  while the session files stay on the old card. Those days now show in the night
+  list and on the night page with a "Summary only" badge and the machine's own
+  AHI, and count in the weekly and monthly summaries.
+
+### Fixed
+- **ez Share 4.4.0: a new night and its restarts are found without a full scan
+  (#249).** A night whose first folder alias was missing was never found, and a
+  restart inside a night was found only on a full scan. The quiet-night STR
+  check now runs at most every 11 minutes and only when the card gives no
+  listing.
+- **AirSense 11 Bluetooth: a recovered run in a short stream fragment's second
+  is kept (#212).** The recovered data was skipped as already there when a
+  fragment under a second held its file name. On the reporter's night of
+  19-20 December this keeps 101 more BRP files (13,732 of 13,821 samples that
+  9.0.4 left out); a second recovery adds nothing twice.
+- **On a phone, a two-word status badge in the night list wraps as one box with
+  its lines centered**, instead of splitting its box across two lines
+  ("Summary only", and "EN VIVO" or "EN DIRECT" in Spanish and French).
+
 ## [9.0.5] - 2026-12-18
 
 ### Fixed
