@@ -35,6 +35,11 @@ h2 { color: #e0e0e0; margin-bottom: 1rem; }
   border-radius: 3px;
   padding: 0 0.3rem;
   cursor: help;
+  /* On a phone a two-word badge wraps as one box, its lines centered,
+     instead of an inline box split across lines. */
+  display: inline-block;
+  text-align: center;
+  line-height: 1.3;
 }
 @keyframes pulse-live {
   0%, 100% { opacity: 1; }
