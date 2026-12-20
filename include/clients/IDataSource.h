@@ -27,6 +27,7 @@ public:
         bool full_scan = false;       ///< the daily index or an SDD-054 D6 reason (P1)
         bool night_growing = false;   ///< a night folder grew at the last listing (P7)
         bool str_checkpoint = false;  ///< the 65-min checkpoint after growth stopped (P7)
+        bool tonight = false;         ///< tonight's folder, where a new night appears (#249)
     };
     virtual void setBurstScope(const BurstScope&) {}
 

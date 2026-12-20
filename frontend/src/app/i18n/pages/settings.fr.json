@@ -223,6 +223,19 @@
         "revoked": "CpapDash a mis fin à la connexion ({{reason}}). Les nuits sont toujours collectées ici. Collez un nouveau jeton de cpapdash.com et enregistrez pour reprendre.",
         "closed": "CpapDash a fermé la connexion : {{reason}}. Les nuits sont toujours collectées ici.",
         "unavailable": "Cette version de hms-cpap ne peut pas envoyer de nuits à CpapDash."
+      },
+      "disconnect": {
+        "button": "Se déconnecter de CpapDash",
+        "hint": "Délie ce hms-cpap de votre compte CpapDash et arrête de lui envoyer des données. Les nuits déjà présentes dans votre compte restent. Le jeton continue de fonctionner pour tout autre hms-cpap qui l'utilise.",
+        "confirm": "Déconnecter ce hms-cpap de CpapDash ? Pour le relier à nouveau plus tard, il vous faut votre jeton hms-cpap. Si vous ne l'avez plus, vous pouvez en créer un nouveau sur cpapdash.com, mais un nouveau jeton remplace l'ancien pour tous les hms-cpap de votre compte.",
+        "confirmYes": "Déconnecter",
+        "confirmNo": "Annuler",
+        "working": "Déconnexion de CpapDash en cours.",
+        "done": "Déconnecté de CpapDash. Ce hms-cpap n'envoie plus rien à votre compte, et les nuits déjà présentes y restent. La collecte ici continue. Pour le relier à nouveau, collez un jeton ci-dessus et activez Envoyer mes nuits à CpapDash.",
+        "unreachable": "CpapDash est injoignable, rien n'a donc été modifié. Réessayez plus tard.",
+        "refused": "CpapDash a répondu HTTP {{status}}, rien n'a donc été modifié. Réessayez plus tard.",
+        "atHome": "Se déconnecter de CpapDash ne fonctionne qu'à la maison, sur le même réseau que ce hms-cpap.",
+        "saveFailed": "CpapDash a délié ce hms-cpap, mais le réglage n'a pas pu être enregistré ici. Tant qu'il ne l'est pas, un redémarrage le reconnecterait et le relierait à nouveau. Vérifiez que le dossier des données est accessible en écriture, puis appuyez de nouveau sur Se déconnecter de CpapDash."
       }
     },
     "remote": {
@@ -248,6 +261,11 @@
       "qrLabel": "Code QR de l'adresse de cette page",
       "qrHint": "Ou scannez-le avec l'app CpapDash pour l'associer.",
       "notAvailable": "Cette fonctionnalité n'est pas encore disponible"
+    },
+    "serveCards": {
+      "heading": "Carte sur le réseau domestique",
+      "switch": "Permettre aux appareils du réseau domestique de lire la carte",
+      "hint": "Toute personne du réseau domestique peut alors la lire, sans mot de passe. L'accès à distance par CpapDash ne l'atteint jamais."
     },
     "sleepStage": {
       "heading": "Inférence des stades du sommeil",

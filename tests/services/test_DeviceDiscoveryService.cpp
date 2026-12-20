@@ -581,3 +581,19 @@ TEST(DeviceDiscoveryBrowse, EmptyTransportIsSafe) {
     DeviceDiscoveryService svc(nullptr);
     EXPECT_TRUE(svc.browse(std::chrono::milliseconds(10)).empty());
 }
+
+// SDD-104 T6: an hms-cpap that serves its card says card=1 and no mode, so the
+// Mule & Miner setup scan still does not offer it as a card.
+TEST(DeviceDiscoveryParse, AnHmsCpapServingItsCardIsNotOfferedAsAMuleMiner) {
+    auto b = header(2);
+    addRecord(b, kFqdn, 33, srvRdata(8893, kHostname));
+    addRecord(b, kFqdn, 16, txtRdata({"serial=CPD-0007", "fw=9.1.0", "kind=hms-cpap", "card=1"}));
+
+    DevMap devices;
+    AddrMap addresses;
+    ASSERT_TRUE(DeviceDiscoveryService::parseResponse(b.data(), b.size(), devices, addresses));
+    ASSERT_EQ(devices.size(), 1u);
+    const auto& d = devices.at(kInstance);
+    EXPECT_TRUE(d.mode.empty());
+    EXPECT_FALSE(d.isLocalCapable());
+}

@@ -25,6 +25,9 @@ list(FILTER PROJECT_SOURCES EXCLUDE REGEX ".*/controllers/.*")
 # directly by tests/controllers/test_EquipmentController.cpp (testing it over a socket
 # is useless here — the SPA fallback answers 404s with index.html).
 list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/controllers/EquipmentController.cpp")
+# SDD-104: the card routes (/dir, /download, /api/status) run on a live Drogon
+# listener in tests/controllers/test_CardServe.cpp.
+list(APPEND PROJECT_SOURCES "${CMAKE_SOURCE_DIR}/src/controllers/CardServeRoutes.cpp")
 list(FILTER PROJECT_SOURCES EXCLUDE REGEX ".*/web/.*")
 # ...but QueryService is testable in-process for the same reason: it pulls in no
 # Drogon, only IDatabase + SqlDialect + jsoncpp, so its read queries can run
@@ -280,6 +283,8 @@ set(TEST_SOURCES
     services/test_CpapDashSyncService.cpp
     # platform SDD-059: the uploader, against a local server speaking its frames.
     services/test_CpapDashStream.cpp
+    # hms-cpap SDD-105: Disconnect from CpapDash, the cloud and the config faked.
+    services/test_CpapDashDisconnect.cpp
     # SDD-100: a paired phone reaches hms-cpap through the relay (Noise vector,
     # frames, pairing, the channel, the control socket against a relay in memory).
     remote/test_Remote.cpp
@@ -301,6 +306,13 @@ set(TEST_SOURCES
     services/test_SupplyPublisher.cpp
     services/test_UpdateService.cpp
     controllers/test_EquipmentController.cpp
+    # SDD-104: the card routes over a live listener, and hms-cpap's own client
+    # reading what it serves (T2, T4; the golden capture T1 is a skipped placeholder).
+    controllers/test_CardServe.cpp
+    # SDD-104 T3: the listing's bytes, the paths, the hidden files and the ranges.
+    services/test_CardTree.cpp
+    # SDD-104 T6: the _cpapdash._tcp TXT records.
+    services/test_CardAdvertisement.cpp
     web/test_IngressBase.cpp
     web/test_SpaShell.cpp
     web/test_QueryService_index.cpp

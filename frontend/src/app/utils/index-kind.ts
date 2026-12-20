@@ -62,5 +62,14 @@ export function isGradable(row: HasIndexKind | null | undefined): boolean {
  * an AHI nor an apnea index: every surface shows it as "summary only".
  */
 export function isSummaryOnlyNight(row: { night_source?: string | null } | null | undefined): boolean {
-  return !!row && row.night_source === 'prisma_ble';
+  return !!row && (row.night_source === 'prisma_ble' || row.night_source === 'str');
+}
+
+/**
+ * SDD-106: a summary-only night the machine's own STR holds (a new card
+ * carries up to a year of the machine's daily records; the session files stay
+ * on the card that was in it). Unlike a prisma's, it has the machine's AHI.
+ */
+export function isMachineSummaryNight(row: { night_source?: string | null } | null | undefined): boolean {
+  return !!row && row.night_source === 'str';
 }

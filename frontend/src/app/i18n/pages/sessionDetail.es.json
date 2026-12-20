@@ -11,6 +11,8 @@
     "oximetryFrom": "Oximetría - {{device}}",
     "summaryOnly": "Solo resumen: leída por el Bluetooth del prisma mientras hms-cpap estaba conectado. Por Bluetooth no llegan IAH, eventos ni curvas; la tarjeta SD sigue siendo la noche completa. No se exporta a OSCAR.",
     "summaryPressure": "Presión (mediana)",
+    "summaryOnlyStr": "Solo resumen: el registro diario del propio equipo, de su memoria. Los archivos de sesión de esta noche están en la tarjeta que tenía el equipo entonces, por eso no hay eventos ni curvas. Leer esa tarjeta trae la noche completa.",
+    "summaryAhi": "IAH (del equipo)",
     "summaryLeak": "Fuga (mediana)",
     "summaryBreath": "Frecuencia respiratoria (mediana)",
     "oximetryOnly":"Solo oximetría ({{device}}); no se registró ninguna sesión de CPAP esta noche",

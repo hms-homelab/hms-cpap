@@ -223,6 +223,19 @@
         "revoked": "CpapDash hat die Verbindung beendet ({{reason}}). Nächte werden hier weiter erfasst. Fügen Sie ein neues Token von cpapdash.com ein und speichern Sie, um neu zu beginnen.",
         "closed": "CpapDash hat die Verbindung geschlossen: {{reason}}. Nächte werden hier weiter erfasst.",
         "unavailable": "Dieser Build von hms-cpap kann keine Nächte an CpapDash senden."
+      },
+      "disconnect": {
+        "button": "Von CpapDash trennen",
+        "hint": "Hebt die Verbindung dieses hms-cpap mit Ihrem CpapDash-Konto auf und beendet das Senden dorthin. Nächte, die schon in Ihrem Konto sind, bleiben erhalten. Das Token funktioniert weiter für jeden anderen hms-cpap, der es nutzt.",
+        "confirm": "Diesen hms-cpap von CpapDash trennen? Um ihn später wieder zu verbinden, brauchen Sie Ihr hms-cpap-Token. Wenn Sie es nicht mehr haben, können Sie auf cpapdash.com ein neues erstellen, aber ein neues Token ersetzt das alte für jeden hms-cpap in Ihrem Konto.",
+        "confirmYes": "Trennen",
+        "confirmNo": "Abbrechen",
+        "working": "Trennung von CpapDash läuft.",
+        "done": "Von CpapDash getrennt. Dieser hms-cpap sendet nichts mehr an Ihr Konto, und Nächte, die dort schon sind, bleiben. Die Erfassung hier läuft weiter. Zum erneuten Verbinden fügen Sie oben ein Token ein und schalten Sie Meine Nächte an CpapDash senden ein.",
+        "unreachable": "CpapDash konnte nicht erreicht werden, daher wurde nichts geändert. Versuchen Sie es später noch einmal.",
+        "refused": "CpapDash hat mit HTTP {{status}} geantwortet, daher wurde nichts geändert. Versuchen Sie es später noch einmal.",
+        "atHome": "Von CpapDash trennen funktioniert nur zu Hause, im selben Netzwerk wie dieser hms-cpap.",
+        "saveFailed": "CpapDash hat diesen hms-cpap getrennt, aber die Einstellung konnte hier nicht gespeichert werden. Bis sie gespeichert ist, würde ein Neustart ihn wieder verbinden und erneut verknüpfen. Prüfen Sie, ob der Datenordner beschreibbar ist, und drücken Sie dann erneut auf Von CpapDash trennen."
       }
     },
     "remote": {
@@ -248,6 +261,11 @@
       "qrLabel": "QR-Code mit der Adresse dieser Seite",
       "qrHint": "Oder scannen Sie diesen Code mit der CpapDash-App, um sie zu koppeln.",
       "notAvailable": "Diese Funktion ist noch nicht verfügbar"
+    },
+    "serveCards": {
+      "heading": "Karte im Heimnetz",
+      "switch": "Geräten im Heimnetz erlauben, die Karte zu lesen",
+      "hint": "Jeder im Heimnetz kann sie dann ohne Passwort lesen. Der Fernzugriff über CpapDash erreicht sie nicht."
     },
     "sleepStage": {
       "heading": "Schlafstadien-Erkennung",

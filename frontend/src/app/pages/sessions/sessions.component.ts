@@ -1,4 +1,4 @@
-import { isGradable, indexLabelKey, isSummaryOnlyNight } from '../../utils/index-kind';
+import { isGradable, indexLabelKey, isSummaryOnlyNight, isMachineSummaryNight } from '../../utils/index-kind';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, HostListener, inject } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { LiveService } from '../../services/live.service';
@@ -269,6 +269,11 @@ export class SessionsComponent implements OnInit, OnDestroy {
     return isSummaryOnlyNight(s);
   }
 
+  /** SDD-106: a summary-only night from the machine's STR, which has its AHI. */
+  isMachineSummary(s: any): boolean {
+    return isMachineSummaryNight(s);
+  }
+
   /** SDD-079: AHI, like the rest of the index group, renders at two decimals. */
   /// SDD-024: exposed to the template so each ROW answers for itself. A user
   /// who changed machines has both kinds in one list.
@@ -287,7 +292,7 @@ export class SessionsComponent implements OnInit, OnDestroy {
   }
 
   fmtAhi(s: any): string {
-    if (this.isOximetryOnly(s) || this.isSummaryOnly(s)) return '-';
+    if (this.isOximetryOnly(s) || (this.isSummaryOnly(s) && !this.isMachineSummary(s))) return '-';
     return formatIndex(s.ahi);
   }
 

@@ -10,6 +10,7 @@
 #include "utils/MachineIdentity.h"
 #include "services/SleepHqExportService.h"
 #include "services/LiveHub.h"
+#include "remote/Channel.h"
 #include "services/PrismaCardTree.h"
 #include "services/CpapCard.h"
 #include "services/DeviceDiscoveryService.h"
@@ -87,6 +88,7 @@ void CpapController::setBurstService(BurstCollectorService* svc) { burst_service
 std::shared_ptr<CpapDashSyncService> CpapController::sync_;
 std::shared_ptr<CpapDashStreamer> CpapController::stream_;
 std::function<void(bool, const std::string&)> CpapController::remote_apply_;
+std::shared_ptr<CpapDashDisconnect> CpapController::disconnect_;
 std::shared_ptr<GarminService> CpapController::garmin_;
 std::shared_ptr<hms_cpap::MyAirService> CpapController::myair_;
 
@@ -96,6 +98,60 @@ void CpapController::setStreamService(std::shared_ptr<CpapDashStreamer> stream) 
 
 void CpapController::setSyncService(std::shared_ptr<CpapDashSyncService> sync) {
     sync_ = std::move(sync);
+}
+
+// ── hms-cpap SDD-105: the CpapDash block, as the Disconnect service sees it ──
+
+namespace {
+
+CpapDashDisconnect::Settings cpapdashSettingsOf(const AppConfig& c) {
+    CpapDashDisconnect::Settings s;
+    s.enabled      = c.cpapdash.enabled;
+    s.api_url      = c.cpapdash.api_url;
+    s.token        = c.cpapdash.token;
+    s.auto_sync    = c.cpapdash.auto_sync;
+    s.stream       = c.cpapdash.stream;
+    s.support_logs = c.cpapdash.support_logs;
+    s.remote       = c.cpapdash.remote;
+    return s;
+}
+
+void storeCpapDash(AppConfig& c, const CpapDashDisconnect::Settings& s) {
+    c.cpapdash.enabled      = s.enabled;
+    c.cpapdash.api_url      = s.api_url;
+    c.cpapdash.token        = s.token;
+    c.cpapdash.auto_sync    = s.auto_sync;
+    c.cpapdash.stream       = s.stream;
+    c.cpapdash.support_logs = s.support_logs;
+    c.cpapdash.remote       = s.remote;
+}
+
+}  // namespace
+
+void CpapController::applyCpapDash(const CpapDashDisconnect::Settings& s) {
+    if (sync_) sync_->setSettings(CpapDashSyncService::Settings::from(s.enabled, s.api_url, s.token, s.auto_sync));
+    // platform SDD-059: the switch and the token reach the running uploader;
+    // the switch changing clears its index (D5).
+    if (stream_) stream_->apply({s.stream, s.token, s.support_logs});
+    // hms-cpap SDD-100 R1: the remote switch and the token reach the relay socket.
+    if (remote_apply_) remote_apply_(s.remote, s.token);
+}
+
+void CpapController::setDisconnectInstall(std::string install_id, std::string version) {
+    CpapDashDisconnect::Hooks h;
+    h.load = [] { return config_ ? cpapdashSettingsOf(*config_) : CpapDashDisconnect::Settings{}; };
+    h.store = [](const CpapDashDisconnect::Settings& s) {
+        if (config_) storeCpapDash(*config_, s);
+    };
+    h.persist = [] { return config_ != nullptr && config_->save(config_path_); };
+    h.apply = [](const CpapDashDisconnect::Settings& s) { applyCpapDash(s); };
+    h.pause_stream = [](bool paused) {
+        if (stream_) stream_->setPaused(paused);
+    };
+    // SDD-092: the other open Settings tabs reload, so none keeps a stale switch.
+    h.announce = [] { liveChanged("settings"); };
+    disconnect_ = std::make_shared<CpapDashDisconnect>(CpapDashEndpoint{}, std::move(install_id),
+                                                       std::move(version), std::move(h));
 }
 
 std::shared_ptr<UpdateService> CpapController::update_;
@@ -717,17 +773,7 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
     // therefore reached the file and the in-memory config but never the running
     // service, so the next sync still used the old one. The wizard's restart hid
     // this; the Settings page does not restart.
-    if (sync_) {
-        sync_->setSettings(CpapDashSyncService::Settings::from(
-            config_->cpapdash.enabled, config_->cpapdash.api_url,
-            config_->cpapdash.token, config_->cpapdash.auto_sync));
-    }
-    // platform SDD-059: the switch and the token reach the running uploader;
-    // the switch changing clears its index (D5).
-    if (stream_) stream_->apply({config_->cpapdash.stream, config_->cpapdash.token,
-                                 config_->cpapdash.support_logs});
-    // hms-cpap SDD-100 R1: the remote switch and the token reach the relay socket.
-    if (remote_apply_) remote_apply_(config_->cpapdash.remote, config_->cpapdash.token);
+    applyCpapDash(cpapdashSettingsOf(*config_));
     // SDD-078 D2: saved Garmin settings are an event: sign in, then fetch.
     if (garmin_ && garmin_changed) garmin_->onSettingsSaved();
     // SDD-084: a Settings save is the health model's event too: the source,
@@ -968,6 +1014,9 @@ void CpapController::setupApply(const drogon::HttpRequestPtr& req,
         if (c.isMember("support_logs")) config_->cpapdash.support_logs = c["support_logs"].asBool();
         if (c.isMember("remote"))    config_->cpapdash.remote    = c["remote"].asBool();
     }
+    // SDD-104 D3: read live by the card routes, so no restart is needed.
+    if (j.isMember("serve_cards") && j["serve_cards"].isMember("enabled"))
+        config_->serve_cards.enabled = j["serve_cards"]["enabled"].asBool();
 
     config_->setup_complete = true;
     config_->save(config_path_);
@@ -1339,6 +1388,24 @@ void CpapController::cpapdashStreamStatus(const drogon::HttpRequestPtr&,
         return;
     }
     cb(jsonResp(stream_->status().toJson()));
+}
+
+void CpapController::cpapdashDisconnect(const drogon::HttpRequestPtr& req,
+                                        std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    auto d = disconnect_;
+    if (!d) {
+        cb(jsonError("CpapDash is not available on this instance", drogon::k503ServiceUnavailable));
+        return;
+    }
+    // Paired phones reach this route through the relay's tunnel (SDD-105 Q2).
+    const bool tunnel = remote::cameThroughTunnel(req->getHeader("X-Hms-Remote"));
+    // The cloud call waits up to 15 s: off the event loop, as /api/remote is.
+    std::thread([d, tunnel, cb = std::move(cb)] {
+        const CpapDashDisconnect::Answer a = d->disconnect(tunnel);
+        auto resp = drogon::HttpResponse::newHttpJsonResponse(a.body);
+        resp->setStatusCode(static_cast<drogon::HttpStatusCode>(a.status));
+        cb(resp);
+    }).detach();
 }
 
 void CpapController::myairStatus(const drogon::HttpRequestPtr&,

@@ -187,7 +187,8 @@ private:
     std::map<std::string, std::map<std::time_t, unsigned>> alias_checked_generation_;
     std::map<std::string, std::map<std::time_t, std::set<std::string>>> alias_missing_;
     std::set<std::time_t> scanAliases(const std::string& folder, int misses_allowed,
-                                      std::set<std::time_t>* fresh = nullptr);
+                                      std::set<std::time_t>* fresh = nullptr,
+                                      bool widen_unhit = false);
     std::string readRange(const std::string& path, size_t first, size_t last);
     static std::string folderForStart(std::time_t start);
     void refreshSessions();
@@ -213,6 +214,16 @@ private:
     bool offset_seen_ = false;
     long long offset_s_ = 0;
     long long str_refused_at_ = -1;   ///< the burst whose STR refusal was logged
+    // #249: a night the STR does not name yet. While a burst finds nothing new
+    // in tonight's folder, the STR is read again (every 11 minutes, and not while
+    // the night grows) and that burst searches the folder as a full scan does.
+    // Only on the no-listing path (ez Share 4.4.0, no_listing_); a listing card never.
+    bool tonight_quiet_ = false;      ///< the last burst's tonight listing found nothing new
+    long long str_read_at_ = -1;      ///< the scope time of the last STR read
+    // Per tonight STR start: the minute searches done (at most two). The BRPs
+    // those searches found, by start, with their own files.
+    std::map<std::pair<std::string, std::time_t>, int> gap_attempts_;
+    std::map<std::string, std::map<std::time_t, std::map<std::string, std::string>>> gap_sessions_;
     void observeProbe(const std::string& path, uint64_t size, const std::string& tail);
     bool settled(const LiveFile& f) const;
     /// P6: the files of [folder] probed on a burst that is not a full scan:

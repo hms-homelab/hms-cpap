@@ -446,8 +446,9 @@ public:
         return buildMetricsString(metrics, str_record, sleep_day);
     }
     std::string buildRangeMetricsStringForTest(const std::vector<SessionMetrics>& nights,
-                                               SummaryPeriod period) const {
-        return buildRangeMetricsString(nights, period);
+                                               SummaryPeriod period,
+                                               std::vector<NightFacts> str_only = {}) const {
+        return buildRangeMetricsString(nights, period, std::move(str_only));
     }
 
     /// Test-only: SDD-040 D7, which directory a night is parsed from.
@@ -1647,7 +1648,8 @@ private:
      * Lists each night with key metrics, then appends period averages.
      */
     std::string buildRangeMetricsString(const std::vector<SessionMetrics>& nights,
-                                        SummaryPeriod period) const;
+                                        SummaryPeriod period,
+                                        std::vector<NightFacts> str_only = {}) const;   // SDD-106 D4
 
     /**
      * Load prompt template from file.

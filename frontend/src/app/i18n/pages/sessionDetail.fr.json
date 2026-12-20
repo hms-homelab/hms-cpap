@@ -11,6 +11,8 @@
     "oximetryFrom": "Oxymétrie - {{device}}",
     "summaryOnly": "Résumé seulement : lu par le Bluetooth du prisma pendant que hms-cpap était connecté. Ni IAH, ni événements, ni courbes par Bluetooth ; la carte SD reste la nuit complète. Pas d'export vers OSCAR.",
     "summaryPressure": "Pression (médiane)",
+    "summaryOnlyStr": "Résumé seulement : l'enregistrement quotidien de l'appareil lui-même, tiré de sa mémoire. Les fichiers de séance de cette nuit sont sur la carte qui était dans l'appareil à ce moment-là, donc pas d'événements ni de courbes. Lire cette carte apporte la nuit complète.",
+    "summaryAhi": "IAH (de l'appareil)",
     "summaryLeak": "Fuite (médiane)",
     "summaryBreath": "Fréquence respiratoire (médiane)",
     "oximetryOnly":"Oxymétrie seule ({{device}}) ; aucune séance de PPC n'a été enregistrée cette nuit",

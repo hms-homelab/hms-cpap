@@ -21,6 +21,8 @@
       "summaryOnly": "Só resumo",
       "summaryOnlyTitle": "Lida pelo Bluetooth do prisma: uso, pressão, fuga e frequência respiratória. Sem IAH, sem eventos, sem curvas. O cartão SD continua a ser a noite completa.",
       "noAhi": "Sem IAH por Bluetooth",
+      "summaryOnlyStrTitle": "O registo diário do próprio aparelho, da sua memória: uso, o seu IAH, pressão e fuga. Os ficheiros de sessão desta noite estão no cartão que estava no aparelho nessa altura, por isso não há eventos nem curvas.",
+      "machineAhi": "O IAH do próprio aparelho, do seu registo diário",
       "oxiOnly": "Só O2",
       "oxiOnlyTitle": "Apenas gravação do anel de O2; nenhuma sessão de CPAP foi registrada nesta noite.",
       "live": "AO VIVO",

@@ -4002,6 +4002,7 @@ bool BurstCollectorService::executeBurstCycle() {
                 // reasons; tonight, a live folder and a checkpoint ask less.
                 scope.full_scan = index_listed || p.reason == ListReason::FirstLook ||
                                   p.reason == ListReason::Relist || p.reason == ListReason::Ceiling;
+                scope.tonight = p.folder == tonight;   // #249: where a new night appears
                 data_source_->setBurstScope(scope);
                 try {
                     files = data_source_->listFiles(p.folder);
@@ -4050,6 +4051,9 @@ bool BurstCollectorService::executeBurstCycle() {
                 said << (said.tellp() > 0 ? ", " : "") << p.folder << " ("
                      << listReasonString(p.reason) << ")";
             }
+            // #249: tonight is for its own listing; later reads of the source see no tonight.
+            scope.tonight = false;
+            data_source_->setBurstScope(scope);
             std::cout << "CPAP: listing " << said.str() << std::endl;
 
             // D9: a folder listed before whose nights are not all stored is
@@ -6402,12 +6406,20 @@ void BurstCollectorService::generateRangeSummary(SummaryPeriod period, int days_
         }
     }
 
-    if (nights.empty()) {
+    // SDD-106 D4: the nights only the machine's STR holds count too.
+    auto str_only = night_facts::strOnlyNights(*db_service_, device_id_,
+                                               night_facts::sleepDayDaysAgo(days_back),
+                                               night_facts::sleepDayDaysAgo(0));
+    if (!str_only.empty())
+        std::cout << "LLM: " << str_only.size() << " summary-only night(s) from the STR in the "
+                  << period_str << " range" << std::endl;
+
+    if (nights.empty() && str_only.empty()) {
         std::cerr << "LLM: No data for " << period_str << " summary" << std::endl;
         return;
     }
 
-    std::string metrics_str = buildRangeMetricsString(nights, period);
+    std::string metrics_str = buildRangeMetricsString(nights, period, str_only);
 
     // Period-specific prompt — the LLM sees all the per-night data and averages.
     // SDD-072 D2: the assessment is asked for only where the data gives an
@@ -6465,19 +6477,34 @@ void BurstCollectorService::generateRangeSummary(SummaryPeriod period, int days_
     }
 
     // Save to DB for future UI
-    if (db_service_ && !nights.empty()) {
+    if (db_service_ && (!nights.empty() || !str_only.empty())) {
         double total_ahi = 0, total_hours = 0;
         int compliant = 0;
+        std::string first, last;
+        const auto span = [&](const std::string& day) {
+            if (day.empty()) return;
+            if (first.empty() || day < first) first = day;
+            if (last.empty() || day > last) last = day;
+        };
         for (const auto& n : nights) {
             total_ahi += n.ahi;
             total_hours += n.usage_hours.value_or(0.0);
             if (n.usage_hours.value_or(0.0) >= 4.0) compliant++;
+            span(n.sleep_day);
         }
-        int count = static_cast<int>(nights.size());
+        // SDD-106 D4, Q2: a night the machine's STR holds counts as a session
+        // night does, its index the machine's own.
+        for (const auto& n : str_only) {
+            total_ahi += n.index;
+            total_hours += n.usage_hours.value_or(0.0);
+            if (n.usage_hours.value_or(0.0) >= 4.0) compliant++;
+            span(n.sleep_day);
+        }
+        int count = static_cast<int>(nights.size() + str_only.size());
         db_service_->saveSummary(
             device_id_, period_str,
-            nights.front().sleep_day,
-            nights.back().sleep_day,
+            first,
+            last,
             count,
             total_ahi / count,
             total_hours / count,
@@ -6488,17 +6515,25 @@ void BurstCollectorService::generateRangeSummary(SummaryPeriod period, int days_
 }
 
 std::string BurstCollectorService::buildRangeMetricsString(
-    const std::vector<SessionMetrics>& nights, SummaryPeriod period) const {
+    const std::vector<SessionMetrics>& nights, SummaryPeriod period,
+    std::vector<NightFacts> str_only) const {
 
     // SDD-072 D1: the nights' facts, rendered once by the shared renderer.
+    // SDD-106 D4: with the nights only the machine's STR holds, in date order.
     std::vector<NightFacts> facts;
-    facts.reserve(nights.size());
-    for (const auto& n : nights) facts.push_back(NightFacts::from(n));
+    facts.reserve(nights.size() + str_only.size());
+    for (const auto& n : nights) {
+        facts.push_back(NightFacts::from(n));
+        if (facts.back().sleep_day.empty()) facts.back().sleep_day = n.sleep_day;
+    }
+    for (auto& n : str_only) facts.push_back(std::move(n));
+    std::stable_sort(facts.begin(), facts.end(),
+                     [](const NightFacts& a, const NightFacts& b) { return a.sleep_day < b.sleep_day; });
 
     std::optional<RangeOximetryFacts> oxi;
-    if (db_service_ && !nights.empty())
-        oxi = night_facts::oximetryForRange(*db_service_, nights.front().sleep_day,
-                                            nights.back().sleep_day);
+    if (db_service_ && !facts.empty())
+        oxi = night_facts::oximetryForRange(*db_service_, facts.front().sleep_day,
+                                            facts.back().sleep_day);
     return night_facts::renderRange(
         facts, period == SummaryPeriod::WEEKLY ? "Weekly" : "Monthly", oxi);
 }

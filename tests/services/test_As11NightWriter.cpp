@@ -621,6 +621,69 @@ TEST_F(NightTest, ASecondRecoveryOfTheSameNightWritesNothingTwiceAndReplacesNoth
     }
 }
 
+// Issue #212 (12-16 and 12-19 reports): a stream fragment under a second
+// leaves the gap after it starting in its own second. The stored run there
+// took the fragment's name and was dropped whole, though the fragment held
+// a fraction of a second. Both are kept: the fragment as it was, the run
+// from the next second on; a second recovery adds nothing.
+TEST_F(NightTest, ARecoveryRunInAStreamFragmentsSecondIsKeptBesideIt) {
+    const fs::path root = dir_ / "as11" / kSerial;
+    const int64_t t0 = keepBenchPages(root.string(), "probe");
+    if (t0 == 0) GTEST_SKIP() << "bench page fixtures not found";
+    const std::string night = sleepDayFolder(fixedOffsetClock(-300)(t0));
+    fs::rename(root / "stored" / "probe", root / "stored" / night);
+
+    // The fragment starts on t0's second and ends before the first stored
+    // sample at least 80 ms past that second's start, so the run after it
+    // starts inside the same second.
+    const int64_t sec = t0 - t0 % 1000;
+    int64_t ts = t0;
+    while (ts - sec < 80) ts += 160;   // 6.25 Hz
+    ASSERT_LT(ts - sec, 1000);
+    const auto n = static_cast<size_t>((ts - sec - 1) / 40);   // 25 Hz samples, ending before ts
+    ASSERT_GE(n, 1u);
+    As11NightWriter w(dir_.string(), fixedOffsetClock(-300), true);
+    StreamBlock frag = second(sec);
+    for (auto& c : frag.channels) if (c.cadence == 0) c.values.resize(n);
+    w.onBlock(frag);
+    w.onStreamEnd(kSerial);
+
+    const fs::path dir = root / "DATALOG" / night;
+    const std::string frag_name = cpapdash::parser::resmedFileName(fixedOffsetClock(-300)(sec), "BRP");
+    ASSERT_TRUE(fs::exists(dir / frag_name));
+    std::string frag_bytes;
+    {
+        std::ifstream in(dir / frag_name, std::ios::binary);
+        frag_bytes.assign(std::istreambuf_iterator<char>(in), {});
+    }
+
+    const std::vector<StoredSpan> on = {{sec, sec + 120 * 1000}};
+    ASSERT_GT(w.writeStoredGaps(kSerial, night, on), 0);
+    {
+        std::ifstream in(dir / frag_name, std::ios::binary);
+        EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), {}), frag_bytes) << "the fragment is untouched";
+    }
+    const std::string next = cpapdash::parser::resmedFileName(fixedOffsetClock(-300)(sec + 1000), "BRP");
+    ASSERT_TRUE(fs::exists(dir / next)) << ::testing::PrintToString(files(dir));
+    cpapdash::parser::EDFFile edf;
+    ASSERT_TRUE(edf.open((dir / next).string()));
+    EXPECT_NE(edf.recording.find("STORED=6.25Hz"), std::string::npos) << edf.recording;
+    // The run the stored pages hold after the fragment, less what falls in
+    // the fragment's second: about a second of 6.25 Hz samples at most.
+    const auto runs = storedRuns(storedChunks(keptStoredPages(root.string(), night, "RespiratoryFlow6p25Hz")),
+                                 storedChunks(keptStoredPages(root.string(), night, "MaskPressure6p25Hz")),
+                                 {{sec + static_cast<int64_t>(n) * 40, sec + 120 * 1000}});
+    ASSERT_FALSE(runs.empty());
+    const auto run = static_cast<int>(runs.front().a.size());
+    const int kept = edf.dataSamples(edf.findSignal("Flow"));
+    EXPECT_LE(kept, run);
+    EXPECT_GE(kept, run - 8) << "only the samples in the fragment's second are left out";
+
+    const auto names = files(dir);
+    EXPECT_EQ(w.writeStoredGaps(kSerial, night, on), 0) << "nothing new to write";
+    EXPECT_EQ(files(dir), names) << "no run written twice under another name";
+}
+
 TEST_F(NightTest, DefaultPolicyStillTreatsAThirtySecondHoleAsAPause) {
     const fs::path root = dir_ / "as11" / kSerial;
     const int64_t t0 = keepBenchPages(root.string(), "probe");
