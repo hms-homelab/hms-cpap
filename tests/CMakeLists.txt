@@ -298,6 +298,8 @@ set(TEST_SOURCES
     # SDD-103: ring recordings saved as oximetry files (the CSV and the ring's
     # own file in <data_dir>/oximetry/, the switch, write past recordings).
     services/test_OximetryFiles.cpp
+    # PUT /api/config reads every switch the Settings page saves.
+    controllers/test_SettingsSaveKeys.cpp
     services/test_SleepHqClient.cpp
     services/test_DeviceDiscoveryService.cpp
     services/test_SetupService.cpp

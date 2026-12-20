@@ -770,6 +770,11 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
         oximetry_files::setEnabled(config_->download_oximetry.enabled);
     }
 
+    // SDD-104: the Settings switch for serving the card. The card routes and
+    // the mDNS advertisement read the flag at every request, so no restart.
+    if (j.isMember("serve_cards") && j["serve_cards"].isMember("enabled"))
+        config_->serve_cards.enabled = j["serve_cards"]["enabled"].asBool();
+
     // Save to disk
     config_->save(config_path_);
 

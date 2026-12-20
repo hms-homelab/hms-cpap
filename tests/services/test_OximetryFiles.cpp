@@ -345,7 +345,8 @@ TEST_F(OximetryFilesDbTest, WritePastWritesEveryStoredRecordingOnceAndAgainTheSa
     const auto first = contents();
     const std::set<std::string> want{"O2Ring_20260912223000.csv", "O2Ring_20260912223000.vld",
                                      of::csvName(up), of::csvName(gar)};
-    EXPECT_EQ(std::set<std::string>(names().begin(), names().end()), want);
+    const auto listed = names();   // one list: begin and end must come from the same vector
+    EXPECT_EQ(std::set<std::string>(listed.begin(), listed.end()), want);
     EXPECT_EQ(first.at("O2Ring_20260912223000.vld"), raw) << "the ring's own file, from the archive";
 
     // Running it again changes nothing: the same files, the same bytes.
