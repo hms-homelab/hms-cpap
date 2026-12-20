@@ -119,6 +119,7 @@ CpapDashDisconnect::Hooks hooksFor(World& w) {
         w.running = s;
     };
     h.announce = [&w] { w.note("announce"); };
+    h.pause_stream = [&w](bool p) { w.note(p ? "pause" : "resume"); };
     return h;
 }
 
@@ -395,10 +396,12 @@ TEST(CpapDashDisconnect, TheServicesAreQuietedBeforeTheCloudIsCalledAndClearedAf
     service(w)->disconnect(false);
 
     const std::vector<std::string> want = {
-        "apply stream=0 remote=0 token=kept",   // step 2: nothing dials during the call
+        "pause",                                 // step 2: the stream dials nothing during the call
+        "apply stream=1 remote=0 token=kept",    // ... the relay is quieted; the stream's switch is untouched
         "cloud",                                 // step 3
         "store",                                 // step 5: the config is cleared
         "apply stream=0 remote=0 token=none",    // ... and the services follow it
+        "resume",                                // ... the switch is off, so this dials nothing
         "persist",                               // ... then saved
         "announce",                              // step 7: the open tabs reload
     };
@@ -411,13 +414,31 @@ TEST(CpapDashDisconnect, ANotDoneAnswerPutsTheServicesBackAsTheConfigSays) {
     service(w)->disconnect(false);
 
     const std::vector<std::string> want = {
-        "apply stream=0 remote=0 token=kept",
+        "pause",
+        "apply stream=1 remote=0 token=kept",
         "cloud",
         "apply stream=1 remote=1 token=kept",   // back to the config's own values
+        "resume",
     };
     EXPECT_EQ(w.calls, want);
     EXPECT_TRUE(w.running.stream);
     EXPECT_TRUE(w.running.remote);
+}
+
+// Edge case 1 (Albin, 2026-12-19): flipping the stream's switch clears its
+// index, so a "not done" that switched it off and on sent the whole card
+// again. The stream is paused instead; its switch never changes on a failure.
+TEST(CpapDashDisconnect, ANotDoneAnswerNeverFlipsTheStreamSwitchSoTheCardIsNotSentAgain) {
+    for (const auto& r : {noAnswer("timeout"), reply(500), reply(429), reply(403)}) {
+        World w;
+        w.script = {r};
+        service(w)->disconnect(false);
+        for (const auto& c : w.calls)
+            EXPECT_EQ(c.rfind("apply stream=0", 0), std::string::npos)
+                << "status " << r.status << ": the stream switch went off (" << c << ")";
+        ASSERT_FALSE(w.calls.empty());
+        EXPECT_EQ(w.calls.back(), "resume") << "status " << r.status << ": the pause must be lifted";
+    }
 }
 
 // ── a save that fails ────────────────────────────────────────────────────────
@@ -460,4 +481,40 @@ TEST(CpapDashDisconnect, SaveFailingTwiceStaysClearedAndTheNextPressSavesWithout
     EXPECT_EQ(w.requests.size(), 1u) << "the next press must not call the cloud again";
     EXPECT_TRUE(w.disk.token.empty());
     EXPECT_FALSE(w.disk.stream);
+}
+
+// Edge case 2 (Albin, 2026-12-19): after an unsaved disconnect, a new token
+// links the install again. The next press must not just save that config and
+// say "disconnected"; it disconnects the new token in full.
+TEST(CpapDashDisconnect, ANewTokenAfterAnUnsavedDisconnectIsDisconnectedInFull) {
+    World w;
+    w.persist_failures = 2;
+    w.script           = {reply(200, R"({"unlinked":true})"), reply(200, R"({"unlinked":true})")};
+    auto d = service(w);
+
+    ASSERT_EQ(d->disconnect(false).status, 500);
+    ASSERT_EQ(w.requests.size(), 1u);
+
+    // The person pastes a new token and turns the stream back on.
+    const std::string fresh = "cpd_hms_freshtokenfreshtokenfreshtokenfreshtokenfreshtok";
+    {
+        std::lock_guard<std::mutex> lk(w.mu);
+        w.config.token   = fresh;
+        w.config.enabled = true;
+        w.config.stream  = true;
+    }
+
+    const auto second = d->disconnect(false);
+    EXPECT_EQ(second.status, 200);
+    EXPECT_EQ(second.body["state"].asString(), "disconnected");
+    ASSERT_EQ(w.requests.size(), 2u) << "the new token must be unlinked at the cloud";
+    bool carried = false;
+    for (const auto& h : w.requests[1].headers)
+        if (h.second.find(fresh) != std::string::npos) carried = true;
+    EXPECT_TRUE(carried) << "the second call must carry the new token";
+    EXPECT_TRUE(w.disk.token.empty());
+    EXPECT_FALSE(w.disk.stream);
+
+    // And the pending save is gone: a third press has no token and says so.
+    EXPECT_EQ(d->disconnect(false).status, 409);
 }

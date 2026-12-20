@@ -145,6 +145,9 @@ void CpapController::setDisconnectInstall(std::string install_id, std::string ve
     };
     h.persist = [] { return config_ != nullptr && config_->save(config_path_); };
     h.apply = [](const CpapDashDisconnect::Settings& s) { applyCpapDash(s); };
+    h.pause_stream = [](bool paused) {
+        if (stream_) stream_->setPaused(paused);
+    };
     // SDD-092: the other open Settings tabs reload, so none keeps a stale switch.
     h.announce = [] { liveChanged("settings"); };
     disconnect_ = std::make_shared<CpapDashDisconnect>(CpapDashEndpoint{}, std::move(install_id),

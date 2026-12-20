@@ -333,6 +333,12 @@ public:
     /// going off or on clears the index (D5), and any change reconnects.
     void apply(const Settings& s);
 
+    /// SDD-105: hold the connection closed for a moment (Disconnect's cloud
+    /// call) without touching the switch, so the index survives. While paused
+    /// the worker drops its link and does not dial; files written meanwhile
+    /// stay queued and go once it resumes.
+    void setPaused(bool paused);
+
     void start();
     void stop();
 
@@ -484,6 +490,7 @@ private:
     uint64_t                gen_ = 0;
     uint64_t                refused_gen_ = UINT64_MAX;   // a 401 stops it until the settings change
     bool                    clear_pending_ = false;
+    bool                    paused_ = false;   // SDD-105: no dialling, index kept
     std::deque<Work>        queue_;
     std::set<std::string>   queued_keys_;
     std::map<std::string, RootInfo> roots_;             // root -> machine and source, from the collectors

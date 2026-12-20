@@ -167,7 +167,15 @@ CpapDashDisconnect::Answer CpapDashDisconnect::disconnect(bool through_tunnel) {
 
     // Step 6: the cloud has already unlinked this install; only the save is
     // retried, and the cloud is not called again.
-    if (save_pending_) return finish(pending_, 1);
+    // A token set since then means the install was linked again: the pending
+    // save would store that token and answer "disconnected" while it is linked,
+    // so it is dropped and this press runs in full for the new token.
+    if (save_pending_) {
+        if (hooks_.load().token.empty()) return finish(pending_, 1);
+        save_pending_ = false;
+        std::cout << "CpapDash: a new token was set since the unsaved disconnect; disconnecting it in full"
+                  << std::endl;
+    }
 
     const Settings original = hooks_.load();
     if (original.token.empty()) {
@@ -177,19 +185,22 @@ CpapDashDisconnect::Answer CpapDashDisconnect::disconnect(bool through_tunnel) {
         return a;
     }
 
-    // Step 2: nothing that dials may run until the cloud has answered.
+    // Step 2: nothing that dials may run until the cloud has answered. The
+    // stream is paused rather than switched off: flipping its switch would
+    // clear its index and send the whole card again after a "not done".
     Settings quiet    = original;
-    quiet.stream      = false;
     quiet.remote      = false;
+    if (hooks_.pause_stream) hooks_.pause_stream(true);
     hooks_.apply(quiet);
 
     // Step 3.
     const Outcome o = classify(transport_(makeRequest(original.token)));
 
     // Step 4: not done. Nothing was changed, so the services go back as the
-    // config says.
+    // config says, and the stream carries on with its index intact.
     if (!o.done) {
         hooks_.apply(original);
+        if (hooks_.pause_stream) hooks_.pause_stream(false);
         std::cout << "CpapDash: disconnect not done (" << o.reason << "); nothing changed" << std::endl;
         Answer a;
         a.status = 502;
@@ -212,6 +223,8 @@ CpapDashDisconnect::Answer CpapDashDisconnect::disconnect(bool through_tunnel) {
     cleared.remote  = false;
     hooks_.store(cleared);
     hooks_.apply(cleared);
+    // The switch is off now, so lifting the pause dials nothing.
+    if (hooks_.pause_stream) hooks_.pause_stream(false);
     return finish(Done{o.status, o.cloud}, 2);
 }
 

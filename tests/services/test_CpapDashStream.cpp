@@ -1041,6 +1041,32 @@ TEST_F(StreamTest, AByeWithAReasonShowsInTheStatus) {
     EXPECT_EQ(streamer_->status().reason, "streaming is off for this account");
 }
 
+// SDD-105 edge case 1: Disconnect's pause holds the link closed and keeps the
+// index, so a cloud call that is not confirmed does not send the card again.
+TEST_F(StreamTest, APauseKeepsTheIndexAndResumingSendsNothingAgain) {
+    const auto eve = edf(3);
+    writeFile(root() / kEve, eve);
+    startStreamer();
+    ASSERT_TRUE(waitAcked(kEve, static_cast<long long>(eve.size())));
+    const size_t readies_before = server_->readies().size();
+    const int upgrades_before   = server_->upgrades();
+
+    streamer_->setPaused(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_FALSE(db_->listCpapDashSent("").empty()) << "a pause must not clear the index";
+    const int upgrades_paused = server_->upgrades();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(server_->upgrades(), upgrades_paused) << "nothing dials while paused";
+
+    streamer_->setPaused(false);
+    const auto by = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (server_->upgrades() <= upgrades_before && std::chrono::steady_clock::now() < by)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_GT(server_->upgrades(), upgrades_before) << "resuming dials again";
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(server_->readies().size(), readies_before) << "the acked file must not be sent again";
+}
+
 TEST_F(StreamTest, SwitchedOffItHoldsNoConnection) {
     writeFile(root() / kEve, edf(2));
     startStreamer(false);

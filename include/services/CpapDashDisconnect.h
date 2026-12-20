@@ -9,13 +9,15 @@
 // class (SDD-105, "Order of operations"):
 //   1. refuse through a paired phone's tunnel, one press at a time;
 //   2. quiet the stream and the relay in memory, so nothing can dial between
-//      the cloud's answer and the clear;
+//      the cloud's answer and the clear; the stream is paused, its switch is
+//      not flipped, so a "not done" does not wipe its list of sent files;
 //   3. call the cloud;
 //   4. not done (no answer, or any status but 200, 401, 404): put the services
 //      back as the config says, change nothing, answer 502;
 //   5. done: clear the token, the nights switch, the mirror and the relay, then
 //      save; a save that fails twice is retried by the next press, with no
-//      second call to the cloud.
+//      second call to the cloud, unless a token was set since: then the
+//      pending save is dropped and the press runs in full for the new token.
 //
 // No Drogon and no AppConfig here: the config, the running services and the
 // cloud call are injected, so the whole order runs in the unit tests.
@@ -76,6 +78,10 @@ public:
         /// Applies the block to the running services (mirror, stream, relay).
         /// Nothing is saved here.
         std::function<void(const Settings&)> apply;
+        /// Holds the card stream's connection closed (true) or lets it dial
+        /// again (false), without touching its switch, so the list of files
+        /// already sent survives a Disconnect the cloud does not confirm.
+        std::function<void(bool)> pause_stream;
         /// Tells the open Settings pages to reload (SDD-092).
         std::function<void()> announce;
     };
