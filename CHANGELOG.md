@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.1.1] - 2026-12-21
+
+### Fixed
+- **ez Share 4.4.0: every BRP inside one mask-on is found (#249).** A machine
+  can restart its session several times inside one STR mask-on/off pair, often
+  after one or two header-only starts (1 KB, no records). Only the first minutes
+  after a pair's start were searched, so a recording that started later was
+  never asked for, even after a restart (21 December: 16:34:49, 16:35:12 and the
+  41-minute 16:35:37). From each BRP a pair holds, the time up to the next BRP
+  or the mask-off is now searched, and searched again when a later STR moves the
+  mask-off on. The log names each STR start's BRP, each restart found and after
+  which BRP, and the BRPs each pair holds.
+
 ## [9.1.0] - 2026-12-19
 
 ### Added
