@@ -1348,8 +1348,13 @@ void EzShareClient::chainPairs(
     // BRP still being written (data, -1 records) stops the walk until it closes.
     const auto pairs = pairs_.find(folder);
     if (pairs == pairs_.end()) return;
-    if (!scope_.tonight && folder < folderForStart(static_cast<std::time_t>(scope_.now_s - kChainDays * 86400)))
-        return;
+    // A folder's age needs the burst's clock: with none (no scope set) only
+    // tonight is walked. A time before 1970 is refused by gmtime on Windows,
+    // and strftime then aborts the process.
+    if (!scope_.tonight) {
+        if (scope_.now_s <= kChainDays * 86400) return;
+        if (folder < folderForStart(static_cast<std::time_t>(scope_.now_s - kChainDays * 86400))) return;
+    }
     auto& done_set = chained_[folder];
     for (const auto& [on, off] : pairs->second) {
         if (off <= on) continue;
