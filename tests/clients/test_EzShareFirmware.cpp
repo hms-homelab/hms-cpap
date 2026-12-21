@@ -1199,6 +1199,36 @@ TEST_F(EzShareFirmwareTest, Sdd249AWalkStopsAtABrpStillBeingWrittenAndGoesOnWhen
     for (const auto* name : kAfternoonBrps) EXPECT_TRUE(hasName(files, name)) << name;
 }
 
+TEST_F(EzShareFirmwareTest, Sdd249APairThatAnSTRReadClosedEarlyIsWalkedOnWhenItsMaskOffMoves) {
+    // The reporter's log: the STR read at 16:39 closed the pair at 16:35 (the
+    // machine's restarts), and the reads after 17:16 moved its mask-off on.
+    FirmwareHttp http;
+    putAfternoon(http);
+    http.start(); client.setBaseURL(http.url); fallback();
+    pairsOf("20261221", {{decTime(21, 16, 30), decTime(21, 16, 35)}});
+    burst(decTime(21, 16, 39), true, false, false, true);
+    auto files = client.listFiles("20261221");
+    EXPECT_TRUE(hasName(files, "20261221_163449_BRP.edf"));
+    EXPECT_FALSE(hasName(files, "20261221_163537_BRP.edf")) << "past the pair as STR had it then";
+    pairsOf("20261221", {{decTime(21, 16, 30), decTime(21, 17, 16)}});
+    burst(decTime(21, 17, 26), true, false, false, true);
+    files = client.listFiles("20261221");
+    for (const auto* name : kAfternoonBrps) EXPECT_TRUE(hasName(files, name)) << name;
+}
+
+TEST_F(EzShareFirmwareTest, Sdd249TwoPairsSplitByTheRestartsAreBothWalked) {
+    // The other way STR can hold it: 16:30-16:35 and 16:35-17:16. The second
+    // pair's minute starts with a header-only BRP; the recording follows it.
+    FirmwareHttp http;
+    putAfternoon(http);
+    http.start(); client.setBaseURL(http.url); fallback();
+    pairsOf("20261221", {{decTime(21, 16, 30), decTime(21, 16, 35)},
+                         {decTime(21, 16, 35), decTime(21, 17, 16)}});
+    burst(decTime(21, 19, 0), true, false, false, true);
+    const auto files = client.listFiles("20261221");
+    for (const auto* name : kAfternoonBrps) EXPECT_TRUE(hasName(files, name)) << name;
+}
+
 TEST_F(EzShareFirmwareTest, Sdd249AnOldFolderIsNotWalked) {
     // Not tonight and more than three days back: the pair walk costs it nothing.
     FirmwareHttp http;

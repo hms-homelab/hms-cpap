@@ -228,9 +228,10 @@ private:
     // #249 (21 Dec): one STR mask pair can hold several BRPs (the machine restarts
     // a session inside it, often after one or two header-only starts), anywhere in
     // the pair, not only in the minutes after its start. Per folder: the pairs the
-    // STR named (on, off), and the BRPs whose follow-on search is done.
+    // STR named (on, off), and per BRP how far after it the search has gone (an
+    // STR read mid-therapy closes a pair early; a later one moves its mask-off on).
     std::map<std::string, std::vector<std::pair<std::time_t, std::time_t>>> pairs_;
-    std::map<std::string, std::set<std::string>> chained_;
+    std::map<std::string, std::map<std::string, std::time_t>> chained_;
     std::set<std::string> logged_;   ///< one-time log lines already written
     void chainPairs(
         const std::string& folder, std::set<std::string>& claimed,

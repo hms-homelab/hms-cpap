@@ -1366,7 +1366,10 @@ void EzShareClient::chainPairs(
         for (auto cur = brps.begin(); cur != brps.end() && probes_left > 0;) {
             const auto& name = cur->second;
             walked.push_back(name);
-            if (done_set.count(name)) { ++cur; continue; }
+            const auto next_known = std::next(cur);
+            const std::time_t window_end = next_known != brps.end() ? next_known->first : off + 1;
+            const auto searched = done_set.find(name);
+            if (searched != done_set.end() && searched->second >= window_end) { ++cur; continue; }
             // Bytes 184-191 header size, 236-243 records, 244-251 seconds a record.
             const auto head = readRange("DATALOG/" + folder + "/" + name, 184, 251);
             if (head.size() != 68) break;   // no answer decides nothing; next burst
@@ -1384,8 +1387,9 @@ void EzShareClient::chainPairs(
             } else {
                 end = cur->first + static_cast<std::time_t>(records * seconds);
             }
-            const auto next = std::next(cur);
-            const std::time_t until = next != brps.end() ? next->first : off + 1;
+            // Seconds already searched after this BRP on an earlier, shorter pair are not asked again.
+            if (searched != done_set.end()) end = std::max(end, searched->second);
+            const std::time_t until = window_end;
             std::map<std::string, std::string> names;
             if (end < until) {
                 const int count = static_cast<int>(std::min<long long>(until - end, probes_left));
@@ -1402,7 +1406,7 @@ void EzShareClient::chainPairs(
                 cur = brps.emplace(brp, names["BRP"]).first;   // walk on from the new one
                 continue;
             }
-            if (end >= until || probes_left > 0) done_set.insert(name);
+            if (end >= until || probes_left > 0) done_set[name] = until;
             ++cur;
         }
         const auto key = folder + "|" + std::to_string(on) + "|" + std::to_string(walked.size());
