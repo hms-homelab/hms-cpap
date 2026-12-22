@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Linux Bluetooth: no retries on a device BlueZ has dropped.** BlueZ forgets
+  an unpaired device it has not seen for 30 s, and a connect that timed out
+  (10 s) had often outlived it. The two retries after it went to the dropped
+  path and failed at once ("Method Connect ... doesn't exist"), 6 s lost before
+  the device was looked for by its advert. Now that search starts at once. A
+  connect that fails while the device is still held (le-connection-abort-by-local)
+  is retried as before. macOS and Windows are unchanged.
+
 ## [9.1.2] - 2026-12-22
 
 ### Fixed

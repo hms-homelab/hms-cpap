@@ -53,6 +53,25 @@ Device toDevice(const std::string& path, const Props& p) {
     return d;
 }
 
+// True when BlueZ answers a read of the device's own Address as for a path it
+// no longer holds. Any other failure (a timeout, a busy daemon) is not taken
+// as proof, so the retry it would have had is kept.
+bool deviceGone(sdbus::IProxy& dev) {
+    try {
+        sdbus::Variant v;
+        dev.callMethod("Get")
+            .onInterface(kProps)
+            .withTimeout(bluez::kCallTimeout)
+            .withArguments(std::string(kDevice1), std::string("Address"))
+            .storeResultsTo(v);
+        return false;
+    } catch (const sdbus::Error& e) {
+        return bluez::objectGone(e.getName());
+    } catch (...) {
+        return false;
+    }
+}
+
 class BlueZLink : public ILink {
 public:
     BlueZLink(std::unique_ptr<sdbus::IProxy> device, std::unique_ptr<sdbus::IProxy> write,
@@ -292,6 +311,15 @@ public:
                 try {
                     dev->callMethod("Disconnect").onInterface(kDevice1).withTimeout(bluez::kCallTimeout);
                 } catch (...) {}
+                // A connect that timed out has often outlived BlueZ's hold on
+                // an unpaired device, and every later Connect on its path
+                // fails at once. The caller is told now, so it can find the
+                // device again by its advert.
+                if (attempt < 2 && (bluez::objectGone(e.getName()) || deviceGone(*dev))) {
+                    std::cerr << tag_ << "BlueZ no longer holds " << device.name
+                              << "; not retrying on its old path" << std::endl;
+                    break;
+                }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2000));
             }
         }

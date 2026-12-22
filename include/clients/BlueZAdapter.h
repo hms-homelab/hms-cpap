@@ -87,6 +87,14 @@ std::string rfkillAdvice();
  */
 int scanMs(int timeout_ms);
 
+/**
+ * True when a D-Bus error name says the object a call went to is gone, so the
+ * same call on that path can only fail again. BlueZ drops a device it knows
+ * only from a scan (not paired) once it has gone unseen for TemporaryTimeout,
+ * 30 s by default; calls on the dropped path are answered UnknownMethod.
+ */
+bool objectGone(const std::string& error_name);
+
 /// `<sysfs_root>/rfkill*/soft` for every switch whose `type` is bluetooth and
 /// whose `soft` reads 1. The default root is the live one.
 std::vector<std::string> softBlockedBluetooth(const std::string& sysfs_root = "/sys/class/rfkill");

@@ -247,3 +247,19 @@ TEST(BlueZScan, AScanThatWouldEndAsBlueZRestartsItsOwnEndsInThePauseBefore) {
 TEST(BlueZScan, AnyOtherLengthIsKept) {
     for (const int ms : {0, 1000, 5000, 10000, 12000, 20000}) EXPECT_EQ(scanMs(ms), ms);
 }
+
+// ── A device BlueZ has dropped ─────────────────────────────────────────
+
+TEST(BlueZGone, ACallOnAPathBlueZNoLongerHoldsIsNotRetried) {
+    // What BlueZ answers a Connect on a dropped device's path with.
+    EXPECT_TRUE(objectGone("org.freedesktop.DBus.Error.UnknownMethod"));
+    EXPECT_TRUE(objectGone("org.freedesktop.DBus.Error.UnknownObject"));
+    EXPECT_TRUE(objectGone("org.freedesktop.DBus.Error.UnknownInterface"));
+}
+
+TEST(BlueZGone, AFailedOrSlowConnectIsRetried) {
+    for (const char* name : {"org.bluez.Error.Failed",   // le-connection-abort-by-local
+                             "org.bluez.Error.InProgress", "org.freedesktop.DBus.Error.NoReply",
+                             "org.freedesktop.DBus.Error.Timeout", ""})
+        EXPECT_FALSE(objectGone(name)) << name;
+}
