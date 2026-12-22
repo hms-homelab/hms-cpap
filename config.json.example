@@ -6,6 +6,7 @@
   "local_dir": "",
   "burst_interval": 300,
   "web_port": 8893,
+  "web_bind_address": "0.0.0.0",
   "static_dir": "./static/browser",
   "setup_complete": false,
   "sleep_bridge": {

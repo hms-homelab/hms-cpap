@@ -1496,6 +1496,13 @@ int main(int argc, char** argv) {
         // Start web UI server (Drogon blocks until shutdown)
         {
             int web_port = config.web_port;
+            // The effective bind address: config web_bind_address (or the
+            // HMS_CPAP_WEB_BIND_ADDRESS fallback applied in applyEnvFallbacks),
+            // defensively defaulted. "0.0.0.0" is the historical IPv4-only
+            // bind; "::" is dual-stack for IPv6-only networks.
+            const std::string web_bind =
+                config.web_bind_address.empty() ? std::string("0.0.0.0")
+                                                : config.web_bind_address;
             // SDD-006: the shipped layout puts the binary and static/browser
             // side by side, but the historical default was CWD-relative, so
             // double-clicking the binary from anywhere else served no UI.
@@ -2251,7 +2258,7 @@ int main(int argc, char** argv) {
 
             drogon::app()
                 .setLogLevel(trantor::Logger::kWarn)
-                .addListener("0.0.0.0", web_port)
+                .addListener(web_bind, web_port)
                 // SDD-039 D3: two threads was never a decision, and two means
                 // any two slow requests are an outage (support 129: a stalled
                 // mount held one and the dashboard never answered). Follow the
@@ -2761,7 +2768,7 @@ int main(int argc, char** argv) {
                 hms_cpap::devices::installRoutes(dd);
             }
 
-            std::cout << "Web UI: http://0.0.0.0:" << web_port << std::endl;
+            std::cout << "Web UI: http://" << web_bind << ":" << web_port << std::endl;
             std::cout << "  /health         - Health check" << std::endl;
             std::cout << "  /health/details - Every part and device (503 when not ok)" << std::endl;
             std::cout << "  /api/dashboard  - Dashboard data" << std::endl;

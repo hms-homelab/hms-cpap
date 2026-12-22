@@ -223,6 +223,12 @@ struct AppConfig {
 
     // Web server
     int web_port = 8893;
+    /// Address the web listener binds to. "0.0.0.0" (the default) is the
+    /// historical IPv4-only bind. "::" binds dual-stack, so the server also
+    /// answers on the container's IPv6 address — what an IPv6-only Docker
+    /// network needs. HMS_CPAP_WEB_BIND_ADDRESS applies while this is left at
+    /// the default (the HEALTH_CHECK_PORT convention).
+    std::string web_bind_address = "0.0.0.0";
     std::string static_dir = "./static/browser";
 
     // Database
@@ -615,6 +621,10 @@ struct AppConfig {
             int v = envInt("HEALTH_CHECK_PORT", 0);
             if (v > 0) web_port = v;
         }
+        if (web_bind_address == "0.0.0.0") {
+            auto v = env("HMS_CPAP_WEB_BIND_ADDRESS");
+            if (!v.empty()) web_bind_address = v;
+        }
 
         // Database — env vars imply postgresql
         if (database.host.empty()) database.host = env("DB_HOST");
@@ -902,6 +912,9 @@ struct AppConfig {
                 if (pct >= 1.0 && pct <= 10.0) config.desat_drop_pct = pct;
             }
             if (j.contains("web_port"))     config.web_port = j["web_port"];
+            if (j.contains("web_bind_address") && j["web_bind_address"].is_string() &&
+                !j["web_bind_address"].get<std::string>().empty())
+                config.web_bind_address = j["web_bind_address"];
             if (j.contains("static_dir"))   config.static_dir = j["static_dir"];
             if (j.contains("setup_complete")) config.setup_complete = j["setup_complete"];
 
@@ -1152,6 +1165,7 @@ struct AppConfig {
             j["burst_interval"] = burst_interval;
             j["desat_drop_pct"] = desat_drop_pct;   // SDD-001
             j["web_port"] = web_port;
+            j["web_bind_address"] = web_bind_address;
             j["static_dir"] = static_dir;
             j["setup_complete"] = setup_complete;
 
@@ -1335,6 +1349,7 @@ struct AppConfig {
         j["burst_interval"] = burst_interval;
         j["desat_drop_pct"] = desat_drop_pct;   // SDD-001
         j["web_port"] = web_port;
+        j["web_bind_address"] = web_bind_address;
         // SDD-012: save() has always written static_dir, mqtt.client_id and
         // llm.prompt_file, but toJson() did not emit them. That was harmless
         // while nothing rendered them. Once the Settings page does, an omitted

@@ -969,3 +969,61 @@ TEST_F(AppConfigTest, ServeCardsIsOffByDefaultAndRoundTrips) {
     EXPECT_TRUE(loaded.toJson()["serve_cards"]["enabled"].get<bool>())
         << "the Settings page reads it from the API";
 }
+
+// --- web_bind_address (configurable web listener bind) ---
+
+TEST_F(AppConfigTest, WebBindAddressDefaultsToIPv4Any) {
+    AppConfig config;
+    ASSERT_EQ(AppConfig::loadFile(config_path_, config), AppConfig::LoadStatus::Ok);
+    EXPECT_EQ(config.web_bind_address, "0.0.0.0");
+}
+
+TEST_F(AppConfigTest, WebBindAddressReadsFromFile) {
+    writeConfig(R"({"web_bind_address":"::"})");
+    AppConfig config;
+    ASSERT_EQ(AppConfig::loadFile(config_path_, config), AppConfig::LoadStatus::Ok);
+    EXPECT_EQ(config.web_bind_address, "::");
+}
+
+TEST_F(AppConfigTest, WebBindAddressEmptyStringFromFileIsIgnored) {
+    writeConfig(R"({"web_bind_address":""})");
+    AppConfig config;
+    ASSERT_EQ(AppConfig::loadFile(config_path_, config), AppConfig::LoadStatus::Ok);
+    EXPECT_EQ(config.web_bind_address, "0.0.0.0");
+}
+
+TEST_F(AppConfigTest, WebBindAddressNonStringFromFileIsIgnored) {
+    writeConfig(R"({"web_bind_address":8893})");
+    AppConfig config;
+    ASSERT_EQ(AppConfig::loadFile(config_path_, config), AppConfig::LoadStatus::Ok);
+    EXPECT_EQ(config.web_bind_address, "0.0.0.0");
+}
+
+TEST_F(AppConfigTest, WebBindAddressEnvFallbackAppliesAtDefault) {
+    saveAndSetEnv("HMS_CPAP_WEB_BIND_ADDRESS", "::");
+    writeConfig(R"({"web_port":8893})");
+    AppConfig config;
+    ASSERT_EQ(AppConfig::loadFile(config_path_, config), AppConfig::LoadStatus::Ok);
+    config.applyEnvFallbacks();
+    EXPECT_EQ(config.web_bind_address, "::");
+}
+
+TEST_F(AppConfigTest, WebBindAddressConfigValueWinsOverEnv) {
+    saveAndSetEnv("HMS_CPAP_WEB_BIND_ADDRESS", "::");
+    writeConfig(R"({"web_bind_address":"192.0.2.7"})");
+    AppConfig config;
+    ASSERT_EQ(AppConfig::loadFile(config_path_, config), AppConfig::LoadStatus::Ok);
+    config.applyEnvFallbacks();
+    EXPECT_EQ(config.web_bind_address, "192.0.2.7");
+}
+
+TEST_F(AppConfigTest, WebBindAddressRoundTripsThroughSave) {
+    AppConfig config;
+    config.web_bind_address = "::";
+    config.save(config_path_);
+    AppConfig loaded;
+    ASSERT_TRUE(AppConfig::load(config_path_, loaded));
+    EXPECT_EQ(loaded.web_bind_address, "::");
+    EXPECT_EQ(loaded.toJson()["web_bind_address"].get<std::string>(), "::")
+        << "the Settings page reads it from the API";
+}

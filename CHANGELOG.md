@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Configurable web bind address (`web_bind_address`).** The web listener
+  hardcoded `0.0.0.0`, so the app was unreachable over IPv6-only networks
+  (e.g. an IPv6-only Docker bridge, where clients dial the container's IPv6
+  address). `config.json`'s `web_bind_address` — or `HMS_CPAP_WEB_BIND_ADDRESS`,
+  applied while the config is at its default, like `HEALTH_CHECK_PORT` — now
+  selects the bind address; `::` gives a dual-stack listener answering on both
+  families. The default `0.0.0.0` is unchanged. The Sleep Bridge (:8894) and
+  data-move listeners keep their IPv4-only binds for now.
+
 ## [9.1.2] - 2026-12-22
 
 ### Fixed
