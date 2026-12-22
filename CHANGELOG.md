@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.1.2] - 2026-12-22
+
+### Fixed
+- **Windows: no crash when the ez Share pair walk has no clock (#249).** With
+  no burst clock set, the 9.1.1 pair walk worked out a folder's age from a time
+  before 1970; Windows refuses such a time and the program stopped
+  (0xC0000409). Without a clock only tonight's folder is walked now.
+
 ## [9.1.1] - 2026-12-21
 
 ### Fixed
