@@ -162,7 +162,58 @@ RebuildWorker::RebuildWorker(BatchStore& store, std::string sender, const Rebuil
     if (rebuilder_) {
         loadLearned();
         loadForgotten();
+        loadAddressing();
+        startMount(-1, nullptr);   // records before any statement
     }
+}
+
+// ── cpapdash-coyote SDD-019: byte-addressed cards ──────────────────────────
+
+void RebuildWorker::loadAddressing() {
+    proved_.clear();
+    std::string text;
+    if (!readAll(fs::path(store_.batchesDir(sender_)) / kAddressingFile, text)) return;
+    Json::CharReaderBuilder rb;
+    std::string errs;
+    std::istringstream in(text);
+    Json::Value v;
+    if (!Json::parseFromStream(rb, in, &v, &errs) || !v.isObject()) return;
+    for (const auto& k : v.getMemberNames()) {
+        if (!v[k].isString() || v[k].asString() != "byte") continue;
+        try {
+            proved_[std::stoll(k)] = addressing::Mode::Byte;
+        } catch (...) {
+        }
+    }
+}
+
+void RebuildWorker::saveAddressing() {
+    Json::Value v(Json::objectValue);
+    for (const auto& [at, mode] : proved_)
+        if (mode == addressing::Mode::Byte) v[std::to_string(at)] = "byte";
+    Json::StreamWriterBuilder wb;
+    wb["indentation"] = "";
+    const std::string text = Json::writeString(wb, v);
+    std::string err;
+    if (!durableWrite((fs::path(store_.batchesDir(sender_)) / kAddressingFile).string(), text.data(),
+                      text.size(), &err))
+        std::cout << "[sleepbridge] " << sender_ << " batches/" << kAddressingFile
+                  << " not written: " << err << std::endl;
+}
+
+void RebuildWorker::startMount(int64_t at, const CardStatement* card) {
+    mount_at_      = at;
+    volume_end_    = 0;
+    mount_records_ = 0;
+    mode_          = card ? addressing::ofStatement(card->ccs, card->csd) : addressing::Mode::Unknown;
+    if (mode_ == addressing::Mode::Unknown) {
+        const auto p = proved_.find(at);
+        if (p != proved_.end()) mode_ = p->second;
+    }
+    if (mode_ == addressing::Mode::Byte)
+        std::cout << "[sleepbridge] " << sender_ << " mount at seq " << at
+                  << " is byte-addressed (" << (card && card->ccs ? "its statement says so" : "its records said so")
+                  << "): addresses are divided by 512" << std::endl;
 }
 
 void RebuildWorker::giveStrBase() {
@@ -333,7 +384,7 @@ void RebuildWorker::applyLearned(int64_t seq, StepReport& r) {
               << std::endl;
 }
 
-void RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
+bool RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
     std::string bytes;
     Batch       b;
     if (!readAll(path, bytes) ||
@@ -343,7 +394,7 @@ void RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
         ++r.unreadable;
         std::cout << "[sleepbridge] " << sender_ << " banked file unreadable, skipped: " << path
                   << std::endl;
-        return;
+        return true;
     }
     for (size_t i = 0; i < b.records.size(); i++) {
         const auto seq = static_cast<int64_t>(b.first_sequence + i);
@@ -351,14 +402,49 @@ void RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
             ++r.records_skipped;
             continue;
         }
+        const uint32_t addr = b.records[i].lba;
+        const uint8_t* data = b.records[i].data;
+        // cpapdash-coyote SDD-019 D1 b: while the mount is unknown, its boot
+        // sector at address 0 gives the volume's end, and an address past that
+        // end that is a multiple of 512 makes the mount byte. Nothing else does.
+        if (mode_ == addressing::Mode::Unknown) {
+            if (addr == 0) {
+                if (const uint64_t end = addressing::volumeEndOf(data)) volume_end_ = end;
+            } else if (addressing::pastEnd(volume_end_, addr)) {
+                mode_            = addressing::Mode::Byte;
+                proved_[mount_at_] = addressing::Mode::Byte;
+                saveAddressing();
+                std::cout << "[sleepbridge] " << sender_ << " mount at seq " << mount_at_
+                          << " is byte-addressed: record " << seq << " at address " << addr
+                          << " is past the volume's " << volume_end_ << " sectors" << std::endl;
+                if (mount_records_ > 0) {
+                    // SDD-019 D3: its records already went in as blocks; a fresh
+                    // rebuild reads the bank again, this mount divided from its start.
+                    r.readdress = true;
+                    return false;
+                }
+            }
+        }
+        // SDD-019 D2: the one place an address becomes the block it names. A
+        // refused record is never fed, and never rounded.
+        uint32_t lba = 0;
+        if (!addressing::toBlock(mode_, addr, lba)) {
+            ++refused_;
+            std::cout << "[sleepbridge] " << sender_ << " REFUSED seq=" << seq << " address " << addr
+                      << ": not a multiple of 512 on a byte-addressed card" << std::endl;
+            fed_through_ = seq;
+            continue;
+        }
         // SDD-061: the card read, just before the first record past its place.
         while (readDue(seq)) applyLearned(seq, r);
-        rebuilder_->record(static_cast<uint64_t>(seq), b.records[i].lba, b.records[i].data, b.reads);
+        rebuilder_->record(static_cast<uint64_t>(seq), lba, data, b.reads);
         fed_through_ = seq;
+        ++mount_records_;
         ++r.records_fed;
         if (!pending_forgets_.empty()) applyForgetsThrough(seq);
     }
     ++r.batches_fed;
+    return true;
 }
 
 StepReport RebuildWorker::step(bool force) {
@@ -405,15 +491,21 @@ StepReport RebuildWorker::step(bool force) {
             const auto card = readAll(it.path, text) ? parseCardStatement(text, &why) : std::nullopt;
             if (card) {
                 rebuilder_->card(*card);
+                startMount(it.at, &*card);   // cpapdash-coyote SDD-019
                 ++r.cards_fed;
             } else {
                 ++r.unreadable;
             }
-        } else {
-            feedBatchFile(it.path, r);
+        } else if (!feedBatchFile(it.path, r)) {
+            // SDD-019 D3: stopped for a readdress; the service starts over.
+            r.addressing      = addressing::name(mode_);
+            r.refused_records = refused_;
+            return r;
         }
         fed_files_.insert(it.name);
     }
+    r.addressing      = addressing::name(mode_);
+    r.refused_records = refused_;
 
     // SDD-061: a card read whose place every banked record has reached is the
     // newest thing this bridge holds. It applies now, at the next sequence

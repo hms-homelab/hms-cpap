@@ -4,13 +4,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { indexLabelKey, isGradable, isSummaryOnlyNight } from './index-kind.ts';
+import { indexLabelKey, isGradable, isMachineSummaryNight, isSummaryOnlyNight } from './index-kind.ts';
 
-test('a prisma Bluetooth night is summary only, nothing else is', () => {
+test('a prisma Bluetooth night and an STR-only day are summary only, nothing else is', () => {
   assert.equal(isSummaryOnlyNight({ night_source: 'prisma_ble' }), true);
+  assert.equal(isSummaryOnlyNight({ night_source: 'str' }), true);   // SDD-106
   assert.equal(isSummaryOnlyNight({ night_source: null }), false);
   assert.equal(isSummaryOnlyNight({}), false);
   assert.equal(isSummaryOnlyNight(null), false);
+});
+
+test('only the STR-only day is the machine\'s summary (it has its AHI)', () => {
+  assert.equal(isMachineSummaryNight({ night_source: 'str' }), true);
+  assert.equal(isMachineSummaryNight({ night_source: 'prisma_ble' }), false);
+  assert.equal(isMachineSummaryNight({ night_source: null }), false);
+  assert.equal(isMachineSummaryNight(null), false);
 });
 
 test('an ungraded row is an apnea index; a row with no kind is an AHI', () => {

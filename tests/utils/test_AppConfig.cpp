@@ -954,3 +954,18 @@ TEST_F(AppConfigTest, ALegacyOnlyConfigMigratesOnLoad) {
     EXPECT_EQ(config.format,    "lowenstein");
     EXPECT_EQ(config.local_dir, "/mnt/prisma") << "migration must not disturb the rest";
 }
+
+// SDD-104 D3: the card switch is off by default and is saved and read back.
+TEST_F(AppConfigTest, ServeCardsIsOffByDefaultAndRoundTrips) {
+    AppConfig fresh;
+    EXPECT_FALSE(fresh.serve_cards.enabled);
+
+    AppConfig original;
+    original.serve_cards.enabled = true;
+    original.save(config_path_);
+    AppConfig loaded;
+    ASSERT_TRUE(AppConfig::load(config_path_, loaded));
+    EXPECT_TRUE(loaded.serve_cards.enabled);
+    EXPECT_TRUE(loaded.toJson()["serve_cards"]["enabled"].get<bool>())
+        << "the Settings page reads it from the API";
+}

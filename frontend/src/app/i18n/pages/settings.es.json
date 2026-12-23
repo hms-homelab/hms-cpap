@@ -223,6 +223,19 @@
         "revoked": "CpapDash terminó la conexión ({{reason}}). Las noches se siguen recogiendo aquí. Pega un token nuevo de cpapdash.com y guarda para volver a empezar.",
         "closed": "CpapDash cerró la conexión: {{reason}}. Las noches se siguen recogiendo aquí.",
         "unavailable": "Esta versión de hms-cpap no puede enviar noches a CpapDash."
+      },
+      "disconnect": {
+        "button": "Desconectar de CpapDash",
+        "hint": "Desvincula este hms-cpap de tu cuenta de CpapDash y deja de enviarle datos. Las noches que ya están en tu cuenta se quedan. El token sigue funcionando para cualquier otro hms-cpap que lo use.",
+        "confirm": "¿Desconectar este hms-cpap de CpapDash? Para volver a vincularlo más adelante necesitas tu token de hms-cpap. Si ya no lo tienes, puedes crear uno nuevo en cpapdash.com, pero un token nuevo reemplaza al anterior en todos los hms-cpap de tu cuenta.",
+        "confirmYes": "Desconectar",
+        "confirmNo": "Cancelar",
+        "working": "Desconectando de CpapDash.",
+        "done": "Desconectado de CpapDash. Este hms-cpap ya no envía nada a tu cuenta, y las noches que ya están allí se quedan. La recogida aquí sigue igual. Para volver a vincularlo, pega un token arriba y activa Enviar mis noches a CpapDash.",
+        "unreachable": "No se pudo contactar con CpapDash, así que no se cambió nada. Inténtalo más tarde.",
+        "refused": "CpapDash respondió HTTP {{status}}, así que no se cambió nada. Inténtalo más tarde.",
+        "atHome": "Desconectar de CpapDash solo funciona en casa, en la misma red que este hms-cpap.",
+        "saveFailed": "CpapDash desvinculó este hms-cpap, pero el ajuste no se pudo guardar aquí. Hasta que se guarde, un reinicio volvería a conectarlo y vincularlo. Comprueba que la carpeta de datos se puede escribir y luego pulsa Desconectar de CpapDash otra vez."
       }
     },
     "remote": {
@@ -248,6 +261,11 @@
       "qrLabel": "Código QR de la dirección de esta página",
       "qrHint": "O escanéalo con la app CpapDash para vincularla.",
       "notAvailable": "Esta función aún no está disponible"
+    },
+    "serveCards": {
+      "heading": "Tarjeta en la red de casa",
+      "switch": "Permitir que los dispositivos de la red de casa lean la tarjeta",
+      "hint": "Cualquiera en la red de casa puede leerla después, sin contraseña. El acceso remoto a través de CpapDash no llega a ella."
     },
     "sleepStage": {
       "heading": "Inferencia de fases del sueño",

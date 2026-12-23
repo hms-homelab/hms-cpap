@@ -292,14 +292,21 @@ std::string renderRange(const std::vector<NightFacts>& given, const std::string&
                         const std::optional<RangeOximetryFacts>& oximetry) {
     // SDD-082 D-082-8: only nights with a full session count in a weekly or
     // monthly summary; a summary-only night (#74) is left out.
+    // SDD-106 D4: except a night the machine's STR holds, which counts as a
+    // session night does, with the machine's own index (Q2).
     std::vector<NightFacts> nights;
     for (const auto& n : given)
-        if (n.daily_only.empty()) nights.push_back(n);
+        if (n.daily_only.empty() || n.daily_only == "str") nights.push_back(n);
+    const auto from_str = std::count_if(nights.begin(), nights.end(),
+                                        [](const NightFacts& n) { return n.daily_only == "str"; });
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(2);
 
     oss << label << " CPAP report (" << nights.size() << " nights)\n";
     oss << "─────────────────────────────────────\n\n";
+    if (from_str > 0)
+        oss << from_str << " of these nights are summary only: the machine's own daily record"
+               " (its usage and its AHI), with no session files, so no event counts.\n";
 
     oss << "Event codes: OA obstructive apnea, CA central apnea, CLR clear airway "
            "apnea, UA unclassified apnea, H hypopnea (these five make the AHI); "
@@ -317,7 +324,11 @@ std::string renderRange(const std::vector<NightFacts>& given, const std::string&
         oss << "  " << n.sleep_day;
         if (n.usage_hours) oss << " | " << *n.usage_hours << "h";
         else oss << " | usage not recorded";
-        if (n.graded) {
+        if (n.daily_only == "str") {
+            oss << " | summary only";
+            if (n.graded) oss << " | AHI " << n.index << " (the machine's)";
+            else oss << " | AHI not available";
+        } else if (n.graded) {
             // Issue #78: the same split as the daily text (codes above).
             oss << " | AHI " << n.index << " | events " << n.total
                 << " (in AHI " << n.inIndex() << ": OA=" << n.obstructive
@@ -699,6 +710,31 @@ std::optional<NightFacts> loadDailyOnlyNight(IDatabase& db, const std::string& d
     mf.mask_pairs = points("mask_pair_count");
     f.myair = mf;
     return f;
+}
+
+std::vector<NightFacts> strOnlyNights(IDatabase& db, const std::string& device_id,
+                                      const std::string& start_day, const std::string& end_day) {
+    std::vector<NightFacts> out;
+    if (!isIsoDay(start_day) || !isIsoDay(end_day) || end_day < start_day) return out;
+    const auto t = db.dbType();
+    // The days with use and no session; loadDailyOnlyNight reads each one.
+    const auto rows = db.executeQuery(
+        "SELECT d.record_date AS day FROM cpap_daily_summary d"
+        " WHERE d.device_id = " + sql::param(1, t) +
+        " AND d.record_date >= " + sql::castDate(2, t) +
+        " AND d.record_date <= " + sql::castDate(3, t) +
+        " AND d.duration_minutes > 0"
+        " AND (d.index_source IS NULL OR d.index_source <> 'prisma_ble')"
+        " AND d.record_date NOT IN (SELECT DISTINCT " + sql::sleepDay("s.session_start", t) +
+        " FROM cpap_sessions s WHERE s.device_id = " + sql::param(4, t) + ")"
+        " ORDER BY d.record_date",
+        {device_id, start_day, end_day, device_id});
+    for (const auto& r : rows) {
+        const std::string day = r.get("day", "").asString().substr(0, 10);
+        if (auto n = loadDailyOnlyNight(db, device_id, day); n && n->daily_only == "str")
+            out.push_back(std::move(*n));
+    }
+    return out;
 }
 
 std::string renderDailyOnly(const NightFacts& n) {

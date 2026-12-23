@@ -1041,6 +1041,32 @@ TEST_F(StreamTest, AByeWithAReasonShowsInTheStatus) {
     EXPECT_EQ(streamer_->status().reason, "streaming is off for this account");
 }
 
+// SDD-105 edge case 1: Disconnect's pause holds the link closed and keeps the
+// index, so a cloud call that is not confirmed does not send the card again.
+TEST_F(StreamTest, APauseKeepsTheIndexAndResumingSendsNothingAgain) {
+    const auto eve = edf(3);
+    writeFile(root() / kEve, eve);
+    startStreamer();
+    ASSERT_TRUE(waitAcked(kEve, static_cast<long long>(eve.size())));
+    const size_t readies_before = server_->readies().size();
+    const int upgrades_before   = server_->upgrades();
+
+    streamer_->setPaused(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_FALSE(db_->listCpapDashSent("").empty()) << "a pause must not clear the index";
+    const int upgrades_paused = server_->upgrades();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(server_->upgrades(), upgrades_paused) << "nothing dials while paused";
+
+    streamer_->setPaused(false);
+    const auto by = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (server_->upgrades() <= upgrades_before && std::chrono::steady_clock::now() < by)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_GT(server_->upgrades(), upgrades_before) << "resuming dials again";
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_EQ(server_->readies().size(), readies_before) << "the acked file must not be sent again";
+}
+
 TEST_F(StreamTest, SwitchedOffItHoldsNoConnection) {
     writeFile(root() / kEve, edf(2));
     startStreamer(false);
@@ -1841,6 +1867,61 @@ TEST_F(StreamTest, TheHelloSaysWhenTheOwnerAllowsLogReading) {
     streamer_->apply({true, kToken, true});
     ASSERT_TRUE(waitState("connected"));
     EXPECT_TRUE(server_->lastHello()["state"]["support_logs"].asBool());
+    streamer_->stop();
+}
+
+// ── hms-cpap SDD-105: Disconnect from CpapDash quiets the uploader and keeps it quiet ──
+
+TEST_F(StreamTest, TheSwitchOffWithTheTokenKeptHoldsNoConnectionOnceTheSocketCloses) {
+    startStreamer(true);
+    ASSERT_TRUE(waitState("connected"));
+    const int before = server_->upgrades();
+    // Disconnect's first step: the switch off, the token still in place.
+    streamer_->apply({false, kToken});
+    ASSERT_TRUE(waitState("off"));
+    // Well past backoff_max (200 ms in this fixture): nothing dials again.
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(server_->upgrades(), before);
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, TheSwitchOffAndTheTokenClearedTogetherCloseTheSocketAndNeverDialAgain) {
+    startStreamer(true);
+    ASSERT_TRUE(waitState("connected"));
+    const int before = server_->upgrades();
+    // Disconnect's end state: the switch off and the token cleared, in one apply.
+    streamer_->apply({false, ""});
+    ASSERT_TRUE(waitState("off"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(server_->upgrades(), before);
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, AClearedTokenWithTheSwitchOnNeverDialsAgain) {
+    startStreamer(true);
+    ASSERT_TRUE(waitState("connected"));
+    const int before = server_->upgrades();
+    // Disconnect's clear: the token gone, the switch still on.
+    streamer_->apply({true, ""});
+    ASSERT_TRUE(waitState("no_token"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(server_->upgrades(), before);
+    streamer_->stop();
+}
+
+TEST_F(StreamTest, RelinkWithANewTokenIsOneUpgradeWithTheSameInstallId) {
+    startStreamer(true);
+    ASSERT_TRUE(waitState("connected"));
+    streamer_->apply({false, ""});
+    ASSERT_TRUE(waitState("off"));
+    const int before = server_->upgrades();
+    const std::string fresh = "cpd_hms_freshtokenfreshtokenfreshtokenfreshtokenfreshtok";
+    streamer_->apply({true, fresh});
+    ASSERT_TRUE(waitState("connected"));
+    EXPECT_EQ(server_->upgrades(), before + 1);
+    const auto h = server_->lastHeaders();
+    EXPECT_EQ(h.at("authorization"), "Bearer " + fresh);
+    EXPECT_EQ(h.at("x-hms-install"), "11111111-2222-4333-8444-555555555555");
     streamer_->stop();
 }
 

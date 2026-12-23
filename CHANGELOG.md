@@ -18,6 +18,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report and export still uses today's rule. It is the first step toward a
   setting for shift workers, whose sleep crosses noon.
 
+## [9.1.2] - 2026-12-22
+
+### Fixed
+- **Windows: no crash when the ez Share pair walk has no clock (#249).** With
+  no burst clock set, the 9.1.1 pair walk worked out a folder's age from a time
+  before 1970; Windows refuses such a time and the program stopped
+  (0xC0000409). Without a clock only tonight's folder is walked now.
+
+## [9.1.1] - 2026-12-21
+
+### Fixed
+- **ez Share 4.4.0: every BRP inside one mask-on is found (#249).** A machine
+  can restart its session several times inside one STR mask-on/off pair, often
+  after one or two header-only starts (1 KB, no records). Only the first minutes
+  after a pair's start were searched, so a recording that started later was
+  never asked for, even after a restart (21 December: 16:34:49, 16:35:12 and the
+  41-minute 16:35:37). From each BRP a pair holds, the time up to the next BRP
+  or the mask-off is now searched, and searched again when a later STR moves the
+  mask-off on. The log names each STR start's BRP, each restart found and after
+  which BRP, and the BRPs each pair holds.
+
+## [9.1.0] - 2026-12-19
+
+### Added
+- **hms-cpap can serve its machine's card on the home network the way an ez
+  Share does.** A new Settings switch, "Let devices on the home network read the
+  card", off by default, answers `GET /dir`, `GET /download` (with ranges) and
+  `GET /api/status` like an ez Share card, so a tool that reads an ez Share can
+  read the card hms-cpap holds. Only the card's own files are served; nothing
+  answers through a paired phone's relay, and an empty card serves nothing.
+- **Disconnect from CpapDash.** Settings > CpapDash has a button that asks
+  CpapDash to unlink this install, then stops it connecting with that token, so
+  the cloud cannot link it back on its own. If CpapDash does not confirm,
+  nothing changes. To link again later, paste a token. A paired phone cannot
+  disconnect the install.
+- **A day your machine's STR holds without session files is a night (#250).**
+  A ResMed given a new card writes up to a year of its daily records to STR.edf,
+  while the session files stay on the old card. Those days now show in the night
+  list and on the night page with a "Summary only" badge and the machine's own
+  AHI, and count in the weekly and monthly summaries.
+
+### Fixed
+- **ez Share 4.4.0: a new night and its restarts are found without a full scan
+  (#249).** A night whose first folder alias was missing was never found, and a
+  restart inside a night was found only on a full scan. The quiet-night STR
+  check now runs at most every 11 minutes and only when the card gives no
+  listing.
+- **AirSense 11 Bluetooth: a recovered run in a short stream fragment's second
+  is kept (#212).** The recovered data was skipped as already there when a
+  fragment under a second held its file name. On the reporter's night of
+  19-20 December this keeps 101 more BRP files (13,732 of 13,821 samples that
+  9.0.4 left out); a second recovery adds nothing twice.
+- **On a phone, a two-word status badge in the night list wraps as one box with
+  its lines centered**, instead of splitting its box across two lines
+  ("Summary only", and "EN VIVO" or "EN DIRECT" in Spanish and French).
+
+## [9.0.5] - 2026-12-18
+
+### Fixed
+- **A Sefam S.Box night counts the machine's own events (#247).** The parser
+  moves to v12.16.0: a Sefam night now has its hypopneas (obstructive or
+  central) and every apnea the machine marked, where it read only apneas of 10
+  seconds or more. Checked against the machine's events as OSCAR 2.2.0 shows
+  them on a 241-session card: 984 apneas and 2,714 hypopneas against 876 and
+  2,708, AHI 6.35 against 6.15. The night's index is now an AHI. Apneas are not
+  yet split into obstructive and central. A night already imported is read again
+  with **Reparse** on the Sessions page.
+- **A Sleep Bridge Lite on a small card (2 GB and under, as in a DreamStation 1)
+  is read.** Such a card (SDSC) is addressed in bytes, not in 512-byte sectors,
+  and hms-cpap read every address as a sector, so the rebuild never found the
+  card's layout and held every night. A mount is now byte-addressed when its
+  card statement says so (bridge firmware 1.1.1 states the card's OCR; a CSD of
+  structure 0 says so too), or when the sector at address 0 gives the volume's
+  size and a record arrives past it; its addresses are divided by 512 before the
+  rebuild reads them, and one that is not a multiple of 512 is refused, never
+  rounded. A mount found byte-addressed after some of its records were read is
+  read again from the bank, divided from its start (kept in
+  `batches/addressing.json`). The same rules as the CpapDash cloud
+  (cpapdash-coyote SDD-019).
+
 ## [9.0.4] - 2026-12-16
 
 ### Added

@@ -21,6 +21,8 @@
       "summaryOnly": "Csak összegzés",
       "summaryOnlyTitle": "A prisma Bluetooth-án olvasva: használat, nyomás, szivárgás és légzésszám. Nincs AHI, nincsenek események és görbék. Az SD-kártya marad a teljes éjszaka.",
       "noAhi": "Bluetooth-on nincs AHI",
+      "summaryOnlyStrTitle": "A készülék saját napi rekordja, a memóriájából: használat, a saját AHI-ja, nyomás és szivárgás. Az éjszaka munkamenet-fájljai azon a kártyán vannak, amely akkor a készülékben volt, ezért nincsenek események és görbék.",
+      "machineAhi": "A készülék saját AHI-ja, a napi rekordjából",
       "oxiOnly": "Csak O2",
       "oxiOnlyTitle": "Csak az oxigéngyűrű felvétele van meg; ezen az éjszakán nem rögzült CPAP-alvásidőszak.",
       "live": "ÉLŐ",

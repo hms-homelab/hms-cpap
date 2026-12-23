@@ -420,6 +420,14 @@ struct AppConfig {
         std::string release_feed = "https://fw.cpapdash.com/public/tapper/latest.json";
     } sleep_bridge;
 
+    // SDD-104 (D3): "Let devices on the home network read the card". Off by
+    // default. On, /dir, /download and /api/status answer with this install's
+    // one machine's card to anyone on the network, with no credential, the way
+    // an ez Share card does. Refused through the remote relay.
+    struct ServeCards {
+        bool enabled = false;
+    } serve_cards;
+
     // Sleep Stage Inference (optional)
     struct SleepStage {
         bool enabled = false;
@@ -1017,6 +1025,9 @@ struct AppConfig {
                     config.sleep_bridge.release_feed = sb["release_feed"];
             }
 
+            if (j.contains("serve_cards") && j["serve_cards"].contains("enabled"))
+                config.serve_cards.enabled = j["serve_cards"]["enabled"];
+
             if (j.contains("sleep_stage")) {
                 auto& ss = j["sleep_stage"];
                 if (ss.contains("enabled"))        config.sleep_stage.enabled = ss["enabled"];
@@ -1214,6 +1225,8 @@ struct AppConfig {
             j["sleep_bridge"]["port"] = sleep_bridge.port;
             j["sleep_bridge"]["release_feed"] = sleep_bridge.release_feed;
 
+            j["serve_cards"]["enabled"] = serve_cards.enabled;
+
             j["sleep_stage"]["enabled"] = sleep_stage.enabled;
             j["sleep_stage"]["live_inference"] = sleep_stage.live_inference;
             j["sleep_stage"]["model_dir"] = sleep_stage.model_dir;
@@ -1397,6 +1410,8 @@ struct AppConfig {
         j["sleep_bridge"]["enabled"] = sleep_bridge.enabled;
         j["sleep_bridge"]["port"] = sleep_bridge.port;
         j["sleep_bridge"]["release_feed"] = sleep_bridge.release_feed;
+
+        j["serve_cards"]["enabled"] = serve_cards.enabled;
 
         j["sleep_stage"]["enabled"] = sleep_stage.enabled;
         j["sleep_stage"]["live_inference"] = sleep_stage.live_inference;

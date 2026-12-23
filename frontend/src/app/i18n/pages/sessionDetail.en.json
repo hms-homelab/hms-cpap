@@ -11,6 +11,8 @@
     "oximetryFrom": "Oximetry - {{device}}",
     "summaryOnly": "Summary only: read over the prisma's Bluetooth while hms-cpap was connected. No AHI, no events and no waveforms come over Bluetooth; the SD card stays the full night. Not exported to OSCAR.",
     "summaryPressure": "Pressure (median)",
+    "summaryOnlyStr": "Summary only: the machine's own daily record, from its memory. The session files for this night are on the card that was in the machine then, so there are no events and no waveforms. Reading that card brings the full night.",
+    "summaryAhi": "AHI (the machine's)",
     "summaryLeak": "Leak (median)",
     "summaryBreath": "Breath rate (median)",
     "oximetryOnly":"Oximetry only ({{device}}); no CPAP session was recorded for this night",

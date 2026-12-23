@@ -296,6 +296,18 @@ long long QueryService::clockShiftOf(const std::string& stored_start) const {
     return label ? machine_clocks::displayShift(device_id_, *label) : 0;
 }
 
+namespace {
+// SDD-085: a daily row a prisma's Bluetooth wrote.
+std::string isPrisma(const std::string& d) {
+    return d + ".index_source = 'prisma_ble'";
+}
+// SDD-085, SDD-106 D1: a daily row that is a night of its own when no session
+// reached its day: every prisma row, and a machine's (STR) row with use.
+std::string summaryOnlyDay(const std::string& d) {
+    return "(" + isPrisma(d) + " OR " + d + ".duration_minutes > 0)";
+}
+}  // namespace
+
 Json::Value QueryService::getSessions(int limit, int offset) {
     // Group by sleep day (date shifted -12h) so multiple mask-on/off
     // events in the same night appear as one row. Returns the most recent
@@ -437,24 +449,29 @@ Json::Value QueryService::getSessions(int limit, int offset) {
         " AND " + sql::sleepDay("o.start_time", dt_) + " NOT IN ("
         "SELECT DISTINCT " + sql::sleepDay("s2.session_start", dt_) +
         " FROM cpap_sessions s2 WHERE s2.device_id = " + sql::param(3, dt_) + ")"
-        // SDD-085: a prisma summary-only night is that night's row.
+        // SDD-085, SDD-106: a summary-only night is that night's row.
         " AND " + sql::sleepDay("o.start_time", dt_) + " NOT IN ("
         "SELECT p.record_date FROM cpap_daily_summary p WHERE p.device_id = " + sql::param(4, dt_) +
-        " AND p.index_source = 'prisma_ble')"
+        " AND " + summaryOnlyDay("p") + ")"
         " GROUP BY " + sql::sleepDay("o.start_time", dt_);
 
     // SDD-085 D4: a night read over a prisma's Bluetooth has no sessions,
     // only its daily row, so it gets an arm of its own: usage, no index of any
     // kind (NULL, never 0) and no events, marked by night_source. A night the
     // card's sessions reached is the CPAP arm's, never this one's.
-    std::string prisma_arm =
+    // SDD-106 D1: so does a day the machine's STR holds with no session files
+    // (a new card's STR carries up to a year of the machine's daily records,
+    // and the session files stay on the card that was in it then), with the
+    // machine's own index (Q1) and night_source 'str'. A day with no use is
+    // not a night.
+    std::string summary_arm =
         "SELECT d.record_date as sleep_day,"
         " NULL as session_start,"
         " NULL as session_end,"
         " " + sql::round("d.duration_minutes * 60.0", 0, dt_) + " as duration_seconds,"
         " " + sql::round("d.duration_minutes / 60.0", 2, dt_) + " as duration_hours,"
-        " NULL as ahi,"
-        " 'ungraded' as index_kind,"
+        " CASE WHEN " + isPrisma("d") + " THEN NULL ELSE " + sql::round("d.ahi", 2, dt_) + " END as ahi,"
+        " CASE WHEN " + isPrisma("d") + " THEN 'ungraded' ELSE COALESCE(d.index_kind, 'ahi') END as index_kind,"
         " NULL as total_events,"
         " NULL as obstructive_apneas,"
         " NULL as central_apneas,"
@@ -466,11 +483,11 @@ Json::Value QueryService::getSessions(int limit, int offset) {
         " " + sql::round("ox.hr", 0, dt_) + " as avg_heart_rate,"
         " 0 as has_live,"
         " 0 as oximetry_only,"
-        " 'prisma_ble' as night_source"
+        " CASE WHEN " + isPrisma("d") + " THEN 'prisma_ble' ELSE 'str' END as night_source"
         " FROM cpap_daily_summary d"
         " LEFT JOIN " + ringByDay(5) + " ox ON ox.ox_day = d.record_date"
         " WHERE d.device_id = " + sql::param(6, dt_) +
-        " AND d.index_source = 'prisma_ble'"
+        " AND " + summaryOnlyDay("d") +
         " AND d.record_date NOT IN ("
         "SELECT DISTINCT " + sql::sleepDay("s3.session_start", dt_) +
         " FROM cpap_sessions s3 WHERE s3.device_id = " + sql::param(7, dt_) + ")";
@@ -480,7 +497,7 @@ Json::Value QueryService::getSessions(int limit, int offset) {
     // offset-by-rows-loaded "load more" walks past nights.
     const auto archive = archive_chart::load(AppConfig::dataDir(), device_id_);
     const bool archive_enabled = archive["nights"].isObject() && !archive["nights"].empty();
-    std::string q = cpap_arm + " UNION ALL " + oxi_arm + " UNION ALL " + prisma_arm +
+    std::string q = cpap_arm + " UNION ALL " + oxi_arm + " UNION ALL " + summary_arm +
         " ORDER BY sleep_day DESC"
         " LIMIT " + std::to_string(archive_enabled ? limit + offset + static_cast<int>(archive["nights"].size()) : limit) +
         " OFFSET " + std::to_string(archive_enabled ? 0 : offset);
@@ -540,8 +557,13 @@ Json::Value QueryService::getSessions(int limit, int offset) {
     }
 
     if (archive_enabled) {
+        // SDD-106: an STR-only row gives way to the archive's row for that day,
+        // which carries the night's chart.
+        const auto strOnly = [](const Json::Value& row) { return row.get("night_source", "").asString() == "str"; };
         std::set<std::string> present;
-        for (const auto& row : rows) present.insert(row["sleep_day"].asString());
+        for (const auto& row : rows)
+            if (!strOnly(row)) present.insert(row["sleep_day"].asString());
+        std::set<std::string> from_archive;
         const auto removed = db_->removedNights(device_id_);
         const auto summaries = query("SELECT record_date AS sleep_day, duration_minutes_str, ahi_str FROM cpap_daily_summary WHERE device_id = " + sql::param(1, dt_), {device_id_});
         for (const auto& summary : summaries) {
@@ -549,10 +571,11 @@ Json::Value QueryService::getSessions(int limit, int offset) {
             if (present.count(date) || archive_chart::removed(date, removed)) continue;
             const auto day = archive_chart::day(archive, date);
             const auto row = archive_chart::summaryRow(summary, day);
-            if (!row.isNull()) rows.append(row);
+            if (!row.isNull()) { rows.append(row); from_archive.insert(date); }
         }
         std::vector<Json::Value> sorted;
-        for (const auto& row : rows) sorted.push_back(row);
+        for (const auto& row : rows)
+            if (!(strOnly(row) && from_archive.count(row["sleep_day"].asString()))) sorted.push_back(row);
         std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a["sleep_day"].asString() > b["sleep_day"].asString(); });
         rows = Json::Value(Json::arrayValue);
         for (int i = std::max(0, offset); i < static_cast<int>(sorted.size()) && static_cast<int>(rows.size()) < limit; ++i) rows.append(sorted[i]);
@@ -603,6 +626,8 @@ Json::Value QueryService::getSessionDetail(const std::string& date) {
     // SDD-085 D4: a night that is only a prisma's Bluetooth summary answers
     // with that summary as its one row: usage and the machine's figures, no
     // index (NULL), no events, and night_source saying what it is.
+    // SDD-106 D2: so does a day only the machine's STR holds, with the
+    // machine's own index (Q1) and its leak in L/min.
     if (sessions.empty()) {
         const auto p = query(
             "SELECT record_date as sleep_day,"
@@ -610,18 +635,26 @@ Json::Value QueryService::getSessionDetail(const std::string& date) {
             " " + sql::round("duration_minutes / 60.0", 2, dt_) + " as duration_hours,"
             // The leak is the machine's own figure (leak_raw_*), unit not confirmed.
             " mask_press_50, mask_press_95, mask_press_max, leak_raw_50, leak_raw_95, leak_raw_max, resp_rate_50,"
-            " mask_events"
+            " mask_events,"
+            " CASE WHEN " + isPrisma("cpap_daily_summary") + " THEN 'prisma_ble' ELSE 'str' END as night_source,"
+            " " + sql::round("ahi", 2, dt_) + " as ahi_machine, COALESCE(index_kind, 'ahi') as index_kind_machine,"
+            " oai, cai, hi, uai, rin, leak_50, leak_95, leak_max"
             " FROM cpap_daily_summary WHERE device_id = " + sql::param(1, dt_) +
-            " AND record_date = " + sql::castDate(2, dt_) + " AND index_source = 'prisma_ble'",
+            " AND record_date = " + sql::castDate(2, dt_) + " AND " + summaryOnlyDay("cpap_daily_summary"),
             {device_id_, date});
         if (!p.empty()) {
             Json::Value row = p[0];
+            const bool str = row.get("night_source", "").asString() == "str";
             row["session_start"] = Json::nullValue;
             row["session_end"] = Json::nullValue;
-            row["ahi"] = Json::nullValue;
-            row["index_kind"] = "ungraded";
+            row["ahi"] = str ? row["ahi_machine"] : Json::Value(Json::nullValue);
+            row["index_kind"] = str ? row["index_kind_machine"] : Json::Value("ungraded");
+            row.removeMember("ahi_machine");
+            row.removeMember("index_kind_machine");
+            if (!str)
+                for (const char* k : {"oai", "cai", "hi", "uai", "rin", "leak_50", "leak_95", "leak_max"})
+                    row.removeMember(k);
             row["total_events"] = Json::nullValue;
-            row["night_source"] = "prisma_ble";
             row["summary_only"] = true;
             row["events"] = Json::Value(Json::arrayValue);
             row["night_state"] = "complete";

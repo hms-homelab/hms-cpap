@@ -763,6 +763,16 @@ void CpapDashStreamer::apply(const Settings& s) {
     cv_.notify_all();
 }
 
+void CpapDashStreamer::setPaused(bool paused) {
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        if (paused_ == paused) return;
+        paused_ = paused;
+        ++gen_;   // the open link ends and the worker reads the flag again; the index stays
+    }
+    cv_.notify_all();
+}
+
 void CpapDashStreamer::setDiagnosticsSource(DiagSource source) {
     std::lock_guard<std::mutex> lk(mu_);
     diag_source_ = std::move(source);
@@ -1086,14 +1096,21 @@ void CpapDashStreamer::run() {
         uint64_t gen = 0;
         Timing t;
         bool refused = false;
+        bool paused = false;
         {
             std::lock_guard<std::mutex> lk(mu_);
             s = settings_;
             gen = gen_;
             t = timing_;
             refused = refused_gen_ == gen_;
+            paused = paused_;
         }
         if (backoff.count() == 0) backoff = t.backoff_min;
+        if (paused) {
+            // SDD-105: Disconnect is asking the cloud; nothing dials meanwhile.
+            waitForChange(gen, std::nullopt);
+            continue;
+        }
         if (!s.stream) {
             setState("off");
             waitForChange(gen, std::nullopt);

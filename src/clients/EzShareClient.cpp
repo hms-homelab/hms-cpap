@@ -26,6 +26,37 @@ namespace hms_cpap {
 
 namespace {
 
+// #249: a night the STR does not name yet. While tonight is quiet the STR is
+// read at most this often (seconds); the minutes after each STR start are
+// searched for a restart at most kGapAttempts times per start, kGapMinutes deep.
+// AS10 and AS11 rewrite STR every 10 minutes, so an 11-minute timer.
+constexpr long long kStrRereadEvery = 11 * 60;
+constexpr int kGapMinutes = 3;
+constexpr int kGapAttempts = 2;
+// #249 (21 Dec): the follow-on search inside one STR mask pair. Names asked per
+// pair per burst at most (a card answers about one a second), and how many days
+// back a folder is still searched this way.
+constexpr int kChainMaxProbes = 900;
+constexpr long long kChainDays = 3;
+
+/// "20261221_163537_BRP.edf" -> its start as a wall-clock label; -1 if not a session name.
+std::time_t nameStart(const std::string& name) {
+    std::tm tm{};
+    if (name.size() < 15 || std::sscanf(name.c_str(), "%4d%2d%2d_%2d%2d%2d", &tm.tm_year, &tm.tm_mon,
+                                        &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) != 6)
+        return -1;
+    tm.tm_year -= 1900;
+    tm.tm_mon -= 1;
+    return static_cast<std::time_t>(wall::labelOf(tm));
+}
+
+std::string hhmmss(std::time_t at) {
+    const auto tm = wall::fieldsOf(static_cast<long long>(at));
+    char out[16];
+    std::strftime(out, sizeof(out), "%H:%M:%S", &tm);
+    return out;
+}
+
 bool isListing(const std::string& html) {
     if (html.find("publicdir/welcome.htm") != std::string::npos) return false;
     // Parent entries count too: an empty directory is still a listing.
@@ -975,11 +1006,15 @@ void EzShareClient::refreshSessions() {
 void EzShareClient::loadSessions(const std::string& path) {
     cpapdash::parser::WallClockLabels labels;   // SDD-074 D4
     auto records = EDFParser::parseSTRFile(path, "ezshare");
+    str_read_at_ = scope_.now_s;
     starts_.clear();
+    pairs_.clear();
     for (const auto& record : records) {
         for (const auto& pair : record.mask_pairs) {
             const auto start = std::chrono::system_clock::to_time_t(pair.first);
+            const auto end = std::chrono::system_clock::to_time_t(pair.second);
             starts_[folderForStart(start)].push_back(start);
+            pairs_[folderForStart(start)].push_back({start, end});
         }
         // STR has a fixed number of mask-on slots per day (20 on an
         // AirSense 11). A day with more sessions counts them in MaskEvents
@@ -1024,7 +1059,7 @@ std::string EzShareClient::readRange(const std::string& path, size_t first, size
 }
 
 std::set<std::time_t> EzShareClient::scanAliases(const std::string& folder, int misses_allowed,
-                                                 std::set<std::time_t>* fresh) {
+                                                 std::set<std::time_t>* fresh, bool widen_unhit) {
     if (folder.size() != 8 || !std::all_of(folder.begin(), folder.end(), ::isdigit)) return {};
     // Session files in a noon-split folder are named after its own day or
     // the next one. Each name date is its own alias stem; in a month the two
@@ -1047,7 +1082,7 @@ std::set<std::time_t> EzShareClient::scanAliases(const std::string& folder, int 
         // freed by a deleted file or taken by a name of the other stem.
         // SDD-069 P1: that tolerance is the full scan's; any other burst asks
         // for the next number only, and a miss is "nothing new".
-        for (int misses = 0, n = number; misses < misses_allowed && n < 1000000; ++n) {
+        for (int misses = 0, allowed = misses_allowed, n = number; misses < allowed && n < 1000000; ++n) {
             const auto digits = std::to_string(n);
             const auto alias = stem.substr(0, 7 - digits.size()) + "~" + digits + ".EDF";
             if (!tried.insert(alias).second) break; // the other stem's numbering
@@ -1058,6 +1093,10 @@ std::set<std::time_t> EzShareClient::scanAliases(const std::string& folder, int 
                 std::sscanf(stamp.c_str(), "%2d.%2d.%2d%2d.%2d.%2d", &tm.tm_mday, &tm.tm_mon,
                             &tm.tm_year, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) != 6) {
                 ++misses;
+                // #249: tonight's folder with no alias found yet, whose first
+                // number is gone (a card that numbered its names from 2): the
+                // full tolerance from here. A card with ~1 keeps the one miss.
+                if (widen_unhit && n == 1 && found.empty()) allowed = std::max(allowed, 3);
                 continue;
             }
             misses = 0;
@@ -1069,6 +1108,11 @@ std::set<std::time_t> EzShareClient::scanAliases(const std::string& folder, int 
             if (found.insert(start).second && fresh) fresh->insert(start);
         }
     }
+    // #249: a card that gives hashed short names (20OW4W~1.EDF) answers no
+    // numbered alias at all; its files are found by their STR minutes only.
+    if (found.empty() && misses_allowed > 1 && logged_.insert(folder + "|no-alias").second)
+        std::cout << "ez Share: no numbered 8.3 alias answers in " << folder
+                  << "; its files are searched by their STR minutes" << std::endl;
     return found;
 }
 
@@ -1085,6 +1129,27 @@ std::vector<EzShareFileEntry> EzShareClient::enumerateFiles(const std::string& f
     // SDD-054 D6 reason) asks the card only what can have changed: the next
     // alias of each stem, and the files of the open session.
     const bool full = scope_.full_scan;
+    // #249: tonight found nothing new on the last burst. Its STR is read again,
+    // at most every 11 minutes, and this burst searches the folder as a full scan
+    // does (the three-miss alias scan, the STR minutes, the minutes after them).
+    // Not while the night grows: the STR is not read then (SDD-069 P7). Only on
+    // the no-listing path (ez Share 4.4.0): a card that lists its folders never
+    // gets this read.
+    const bool discovery = no_listing_ && !full && scope_.tonight && tonight_quiet_ &&
+                           !scope_.night_growing &&
+                           (str_read_at_ < 0 || scope_.now_s - str_read_at_ >= kStrRereadEvery);
+    const bool search = full || discovery;
+    const size_t known_before = discovered_.size();
+    if (discovery) {
+        str_read_at_ = scope_.now_s;   // an attempt counts, whether or not it reads
+        sessions_loaded_ = false;
+        try {
+            refreshSessions();
+        } catch (const std::exception& e) {
+            // The starts already known stand; the next attempt is 11 minutes on.
+            std::cerr << "ez Share: no STR for night discovery: " << e.what() << std::endl;
+        }
+    }
     const auto probed = full ? std::set<std::string>{} : probedThisBurst(folder);
     const auto add = [&](const std::string& name) {
         if (!returned.insert(name).second) return;
@@ -1109,7 +1174,7 @@ std::vector<EzShareFileEntry> EzShareClient::enumerateFiles(const std::string& f
     // Every file found through its alias has a known start second, so its
     // long name is one of a few candidates.
     std::set<std::time_t> fresh;
-    const auto aliased = scanAliases(folder, full ? 3 : 1, &fresh);
+    const auto aliased = scanAliases(folder, search ? 3 : 1, &fresh, scope_.tonight);
     if (full && ++alias_scan_attempts_[folder] % LISTING_RETRY_ATTEMPTS == 0)
         alias_missing_[folder].clear();
     for (auto start : aliased) {
@@ -1156,16 +1221,25 @@ std::vector<EzShareFileEntry> EzShareClient::enumerateFiles(const std::string& f
         for (const auto& name : names) add(name);
     }
     const auto it = starts_.find(folder);
-    if (it == starts_.end()) return files;
-    if (!full) {
-        // P1: the STR-minute search is the full scan's. What it found stays.
-        std::map<std::time_t, int> seen;
-        for (auto start : it->second) {
-            const auto known = session_names_.find({start, seen[start]++});
-            if (known == session_names_.end()) continue;
-            for (const auto& name : known->second) add(name.second);
-        }
+    // Whatever this burst searched, the restarts found for tonight stay listed,
+    // and the quiet state says whether the next burst is a discovery one.
+    const auto done = [&] {
+        for (const auto& gap : gap_sessions_[folder])
+            for (const auto& name : gap.second) add(name.second);
+        if (scope_.tonight) tonight_quiet_ = discovered_.size() == known_before;
         return files;
+    };
+    if (it == starts_.end() || !search) {
+        if (it != starts_.end()) {
+            // P1: the STR-minute search is the full scan's. What it found stays.
+            std::map<std::time_t, int> seen;
+            for (auto start : it->second) {
+                const auto known = session_names_.find({start, seen[start]++});
+                if (known == session_names_.end()) continue;
+                for (const auto& name : known->second) add(name.second);
+            }
+        }
+        return done();
     }
     // Names already taken by an earlier session of this folder; a session
     // that shares its STR minute with another must find the next file set.
@@ -1174,6 +1248,37 @@ std::vector<EzShareFileEntry> EzShareClient::enumerateFiles(const std::string& f
         for (const auto& name : known.second) claimed.insert(name.second);
     for (const auto& known : alias_names_[folder])
         claimed.insert(known.second.begin(), known.second.end());
+    for (const auto& known : gap_sessions_[folder])
+        for (const auto& name : known.second) claimed.insert(name.second);
+    // The first unclaimed file of [type] named within [count] seconds of [from].
+    const auto findIn = [&](std::map<std::string, std::string>& names, const std::string& type,
+                            std::time_t from, int count) {
+        if (names.count(type)) return;
+        for (int second = 0; second < count; ++second) {
+            auto name = candidate(from + second, type);
+            if (claimed.count(name)) continue;
+            const auto size = probe("DATALOG/" + folder + "/" + name);
+            if (size) {
+                names[type] = name;
+                claimed.insert(name);
+                EzShareFileEntry e; e.name = name; e.size_bytes = size;
+                e.size_kb = (size + 1023) / 1024;
+                discovered_[folder + "/" + name] = e;
+                return;
+            }
+        }
+    };
+    // The companions of a BRP, named within seconds of it.
+    const auto companions = [&](std::map<std::string, std::string>& names, std::time_t brp) {
+        for (const auto* type : {"PLD", "SA2", "SAD", "EVE", "CSL", "TCV"}) {
+            if ((std::string(type) == "SAD" && names.count("SA2")) ||
+                (std::string(type) == "SA2" && names.count("SAD"))) continue;
+            // TCV is a checkpoint companion with the same filename prefix
+            // (SessionDiscoveryService pairs it by that exact prefix).
+            if (std::string(type) == "TCV") findIn(names, type, brp, 1);
+            else findIn(names, type, brp - 15, 31);
+        }
+    };
     std::map<std::time_t, int> seen;
     for (auto start : it->second) {
         const int ordinal = seen[start]++;
@@ -1187,39 +1292,139 @@ std::vector<EzShareFileEntry> EzShareClient::enumerateFiles(const std::string& f
                 if (name.find("_BRP.edf") != std::string::npos) covered.insert(name);
         }
         if (static_cast<size_t>(ordinal) < covered.size()) continue;
-        auto find = [&](const std::string& type, std::time_t from, int count) {
-            if (names.count(type)) return;
-            for (int second = 0; second < count; ++second) {
-                auto name = candidate(from + second, type);
-                if (claimed.count(name)) continue;
-                const auto size = probe("DATALOG/" + folder + "/" + name);
-                if (size) {
-                    names[type] = name;
-                    claimed.insert(name);
-                    EzShareFileEntry e; e.name = name; e.size_bytes = size;
-                    e.size_kb = (size + 1023) / 1024;
-                    discovered_[folder + "/" + name] = e;
-                    return;
-                }
-            }
-        };
-        find("BRP", start, 60);
+        findIn(names, "BRP", start, 60);
+        if (logged_.insert(folder + "|start|" + std::to_string(start) + "|" + std::to_string(ordinal) +
+                           "|" + (names.count("BRP") ? names["BRP"] : "-")).second)
+            std::cout << "ez Share: " << folder << " STR start " << hhmmss(start) << " -> "
+                      << (names.count("BRP") ? names["BRP"] : "no BRP in its minute") << std::endl;
         if (!names.count("BRP")) continue;
         // Recover the BRP's second without interpreting a timestamp as UTC.
         auto tm = wall::fieldsOf(static_cast<long long>(start));
         tm.tm_sec = std::stoi(names["BRP"].substr(13, 2));
-        const auto brp = static_cast<std::time_t>(wall::labelOf(tm));
-        for (const auto* type : {"PLD", "SA2", "SAD", "EVE", "CSL", "TCV"}) {
-            if ((std::string(type) == "SAD" && names.count("SA2")) ||
-                (std::string(type) == "SA2" && names.count("SAD"))) continue;
-            // TCV is a checkpoint companion with the same filename prefix
-            // (SessionDiscoveryService pairs it by that exact prefix).
-            if (std::string(type) == "TCV") find(type, brp, 1);
-            else find(type, brp - 15, 31);
-        }
+        companions(names, static_cast<std::time_t>(wall::labelOf(tm)));
         for (const auto& name : names) add(name.second);
     }
-    return files;
+    if (scope_.tonight) {
+        // #249: a restart inside a night can have a BRP at a minute that no STR
+        // start names. The minutes after each tonight start, up to the next
+        // start, are searched for one: kGapMinutes deep, kGapAttempts times.
+        std::vector<std::time_t> sorted(it->second);
+        std::sort(sorted.begin(), sorted.end());
+        sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+        for (size_t i = 0; i < sorted.size(); ++i) {
+            int& attempts = gap_attempts_[{folder, sorted[i]}];
+            if (attempts >= kGapAttempts) continue;
+            ++attempts;
+            const std::time_t minute = sorted[i] - sorted[i] % 60;
+            for (int k = 1; k <= kGapMinutes; ++k) {
+                const std::time_t at = minute + 60 * k;
+                if (i + 1 < sorted.size() && at >= sorted[i + 1] - sorted[i + 1] % 60) break;
+                std::map<std::string, std::string> names;
+                findIn(names, "BRP", at, 60);
+                if (!names.count("BRP")) continue;
+                auto tm = wall::fieldsOf(static_cast<long long>(at));
+                tm.tm_sec = std::stoi(names["BRP"].substr(13, 2));
+                const auto brp = static_cast<std::time_t>(wall::labelOf(tm));
+                companions(names, brp);
+                gap_sessions_[folder][brp] = names;
+                std::cout << "ez Share: " << folder << " restart " << names["BRP"] << " found "
+                          << k << " min after the STR start " << hhmmss(sorted[i]) << std::endl;
+            }
+        }
+    }
+    chainPairs(folder, claimed, findIn, companions);
+    return done();
+}
+
+void EzShareClient::chainPairs(
+    const std::string& folder, std::set<std::string>& claimed,
+    const std::function<void(std::map<std::string, std::string>&, const std::string&, std::time_t, int)>& findIn,
+    const std::function<void(std::map<std::string, std::string>&, std::time_t)>& companions) {
+    // #249 (21 Dec): inside one STR mask pair the machine can restart its session
+    // any number of times, often after one or two header-only starts (1 KB, -1
+    // records) a few seconds apart. From each BRP the pair holds, the seconds from
+    // its end to the next known BRP (or the pair's mask-off) are searched for one
+    // more, until the pair is walked. A header-only BRP ends where it starts; a
+    // BRP still being written (data, -1 records) stops the walk until it closes.
+    const auto pairs = pairs_.find(folder);
+    if (pairs == pairs_.end()) return;
+    // A folder's age needs the burst's clock: with none (no scope set) only
+    // tonight is walked. A time before 1970 is refused by gmtime on Windows,
+    // and strftime then aborts the process.
+    if (!scope_.tonight) {
+        if (scope_.now_s <= kChainDays * 86400) return;
+        if (folder < folderForStart(static_cast<std::time_t>(scope_.now_s - kChainDays * 86400))) return;
+    }
+    auto& done_set = chained_[folder];
+    for (const auto& [on, off] : pairs->second) {
+        if (off <= on) continue;
+        int probes_left = kChainMaxProbes;
+        // The BRPs known in this pair, by start.
+        std::map<std::time_t, std::string> brps;
+        for (const auto& name : claimed) {
+            if (name.find("_BRP.edf") == std::string::npos) continue;
+            const auto at = nameStart(name);
+            if (at >= on - 60 && at <= off) brps[at] = name;
+        }
+        if (brps.empty()) continue;   // the STR-minute search finds a pair's first
+        std::vector<std::string> walked;
+        for (auto cur = brps.begin(); cur != brps.end() && probes_left > 0;) {
+            const auto& name = cur->second;
+            walked.push_back(name);
+            const auto next_known = std::next(cur);
+            const std::time_t window_end = next_known != brps.end() ? next_known->first : off + 1;
+            const auto searched = done_set.find(name);
+            if (searched != done_set.end() && searched->second >= window_end) { ++cur; continue; }
+            // Bytes 184-191 header size, 236-243 records, 244-251 seconds a record.
+            const auto head = readRange("DATALOG/" + folder + "/" + name, 184, 251);
+            if (head.size() != 68) break;   // no answer decides nothing; next burst
+            long long header = std::atoll(head.substr(0, 8).c_str());
+            long long records = std::atoll(head.substr(52, 8).c_str());
+            long long seconds = std::atoll(head.substr(60, 8).c_str());
+            const auto known = discovered_.find(folder + "/" + name);
+            const uint64_t size = known != discovered_.end() ? known->second.size_bytes : 0;
+            const bool header_only = header > 0 && size > 0 && size <= static_cast<uint64_t>(header);
+            std::time_t end;
+            if (header_only) {
+                end = cur->first + 1;
+            } else if (records < 0 || seconds <= 0) {
+                break;   // still being written: the rest of the pair waits for it
+            } else {
+                end = cur->first + static_cast<std::time_t>(records * seconds);
+            }
+            // Seconds already searched after this BRP on an earlier, shorter pair are not asked again.
+            if (searched != done_set.end()) end = std::max(end, searched->second);
+            const std::time_t until = window_end;
+            std::map<std::string, std::string> names;
+            if (end < until) {
+                const int count = static_cast<int>(std::min<long long>(until - end, probes_left));
+                findIn(names, "BRP", end, count);
+                probes_left -= names.count("BRP") ? static_cast<int>(nameStart(names["BRP"]) - end + 1) : count;
+            }
+            if (names.count("BRP")) {
+                const auto brp = nameStart(names["BRP"]);
+                companions(names, brp);
+                gap_sessions_[folder][brp] = names;
+                std::cout << "ez Share: " << folder << " restart " << names["BRP"] << " found after "
+                          << name << (header_only ? " (header only)" : "") << " inside the STR pair "
+                          << hhmmss(on) << "-" << hhmmss(off) << std::endl;
+                cur = brps.emplace(brp, names["BRP"]).first;   // walk on from the new one
+                continue;
+            }
+            if (end >= until || probes_left > 0) done_set[name] = until;
+            ++cur;
+        }
+        const auto key = folder + "|" + std::to_string(on) + "|" + std::to_string(walked.size());
+        if (logged_.insert(key).second) {
+            std::cout << "ez Share: " << folder << " STR pair " << hhmmss(on) << "-" << hhmmss(off)
+                      << " holds " << walked.size() << " BRP(s):";
+            for (const auto& n : walked) std::cout << " " << n;
+            std::cout << std::endl;
+        }
+        if (probes_left <= 0)
+            std::cerr << "ez Share: " << folder << " STR pair " << hhmmss(on) << "-" << hhmmss(off)
+                      << " not fully searched this burst (" << kChainMaxProbes << " names asked)" << std::endl;
+    }
 }
 
 std::string EzShareClient::encodeCardPath(const std::string& path) {

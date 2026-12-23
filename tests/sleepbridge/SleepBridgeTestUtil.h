@@ -146,6 +146,7 @@ inline RebuildGeometry fakeGeometry(const std::string& origin) {
 /// cut from it.
 struct FakeLog {
     std::vector<uint64_t> seqs;   // every sequence fed, in order
+    std::vector<uint32_t> lbas;   // the block each was fed at (SDD-019: divided)
     int cards{0};
     int reads{0};
     std::vector<uint64_t> card_reads;   // the sequence each card read was handed at
@@ -173,6 +174,7 @@ public:
     }
     void record(uint64_t seq, uint32_t lba, const uint8_t* s, bool read) override {
         log_->seqs.push_back(seq);
+        log_->lbas.push_back(lba);
         if (read) {
             ++log_->reads;
             if (lba == 0) geometry_ = fakeGeometry("read");   // the boot sector wins

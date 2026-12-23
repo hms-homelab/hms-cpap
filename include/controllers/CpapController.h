@@ -5,6 +5,7 @@
 #include "web/QueryService.h"
 #include "utils/AppConfig.h"
 #include "services/BurstCollectorService.h"
+#include "services/CpapDashDisconnect.h"
 #include "services/CpapDashStream.h"
 #include "services/CpapDashSyncService.h"
 #include "services/GarminService.h"
@@ -52,6 +53,8 @@ public:
     ADD_METHOD_TO(CpapController::myairCompare,  "/api/myair/compare",       drogon::Get);
     ADD_METHOD_TO(CpapController::myairStatus,   "/api/myair/status",        drogon::Get);
     ADD_METHOD_TO(CpapController::cpapdashStreamStatus, "/api/cpapdash/stream", drogon::Get);
+    // hms-cpap SDD-105: the install unlinks itself from CpapDash, then stops dialling.
+    ADD_METHOD_TO(CpapController::cpapdashDisconnect, "/api/cpapdash/disconnect", drogon::Post);
     ADD_METHOD_TO(CpapController::myairConnect,  "/api/myair/connect",       drogon::Post);
     ADD_METHOD_TO(CpapController::myairVerify,   "/api/myair/verify",        drogon::Post);
     ADD_METHOD_TO(CpapController::myairDisconnect, "/api/myair/disconnect",  drogon::Post);
@@ -209,6 +212,11 @@ public:
     /// refused with a 401, unreachable), for Settings.
     void cpapdashStreamStatus(const drogon::HttpRequestPtr& req,
                               std::function<void(const drogon::HttpResponsePtr&)>&& cb);
+
+    /// hms-cpap SDD-105: POST /api/cpapdash/disconnect. Asks CpapDash to unlink
+    /// this install, then clears the token and stops the services that dial.
+    void cpapdashDisconnect(const drogon::HttpRequestPtr& req,
+                            std::function<void(const drogon::HttpResponsePtr&)>&& cb);
 
     /// SDD-020 settings page. connect takes the password ONCE and exchanges it
     /// for a refresh token; nothing here ever returns a credential back.
@@ -398,6 +406,10 @@ public:
     /// switch and the token to it.
     static void setStreamService(std::shared_ptr<CpapDashStreamer> stream);
 
+    /// hms-cpap SDD-105: the install's id and version, for "Disconnect from
+    /// CpapDash". The config and the live services are the statics above.
+    static void setDisconnectInstall(std::string install_id, std::string version);
+
     /// hms-cpap SDD-100 R1: told the remote switch and the token after every
     /// save, so the relay socket follows Settings with no restart.
     static void setRemoteApply(std::function<void(bool enabled, const std::string& token)> apply) {
@@ -461,6 +473,10 @@ private:
     static std::shared_ptr<CpapDashSyncService>   sync_;
     static std::shared_ptr<CpapDashStreamer>      stream_;
     static std::function<void(bool, const std::string&)> remote_apply_;
+    static std::shared_ptr<CpapDashDisconnect>    disconnect_;
+    /// SDD-105: the mirror, the stream and the relay take this block now. Save
+    /// and Disconnect both go through here.
+    static void applyCpapDash(const CpapDashDisconnect::Settings& s);
     static std::shared_ptr<GarminService>         garmin_;
     static std::shared_ptr<hms_cpap::MyAirService> myair_;
     static std::shared_ptr<UpdateService>         update_;

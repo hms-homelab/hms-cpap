@@ -172,6 +172,12 @@ std::optional<NightFacts> loadNight(IDatabase& db, const std::string& device_id,
 std::optional<NightFacts> loadDailyOnlyNight(IDatabase& db, const std::string& device_id,
                                              const std::string& sleep_day);
 
+/// SDD-106 D4: the summary-only nights in [start_day, end_day] that the
+/// machine's STR holds (a day with use and no session), oldest first, as
+/// loadDailyOnlyNight reads each. Never a prisma's or myAir's.
+std::vector<NightFacts> strOnlyNights(IDatabase& db, const std::string& device_id,
+                                      const std::string& start_day, const std::string& end_day);
+
 /// The block renderNight gives a summary-only night: marked as such, every
 /// figure the daily record has and nothing it does not.
 std::string renderDailyOnly(const NightFacts& night);

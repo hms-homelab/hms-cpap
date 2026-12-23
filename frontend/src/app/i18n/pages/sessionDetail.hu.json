@@ -11,6 +11,8 @@
     "oximetryFrom": "Oximetria - {{device}}",
     "summaryOnly": "Csak összegzés: a prisma Bluetooth-án olvasva, amíg a hms-cpap csatlakoztatva volt. Bluetooth-on nem jön AHI, esemény és görbe; az SD-kártya marad a teljes éjszaka. Nem kerül exportálásra az OSCAR-ba.",
     "summaryPressure": "Nyomás (medián)",
+    "summaryOnlyStr": "Csak összegzés: a készülék saját napi rekordja, a memóriájából. Az éjszaka munkamenet-fájljai azon a kártyán vannak, amely akkor a készülékben volt, ezért nincsenek események és görbék. Annak a kártyának a beolvasása hozza a teljes éjszakát.",
+    "summaryAhi": "AHI (a készüléké)",
     "summaryLeak": "Szivárgás (medián)",
     "summaryBreath": "Légzésszám (medián)",
     "oximetryOnly":"Csak oximetria ({{device}}); ezen az éjszakán nem rögzült CPAP-alkalom",

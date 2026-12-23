@@ -115,6 +115,12 @@ struct CardStatement {
     uint32_t                data_begin_lba{0};
     std::optional<uint32_t> mount;
     std::optional<uint64_t> seq;
+    // cpapdash-coyote SDD-019 (tapper firmware 1.1.1): the OCR CMD58 answered,
+    // 8 lowercase hex digits, "" when not stated (a 1.1.0 statement has none);
+    // CCS as stated, else from the OCR once it has powered up; absent: unknown.
+    // Read here only, for the card's addressing: the component is not told.
+    std::string             ocr;
+    std::optional<bool>     ccs;
 };
 
 /// nullopt with `why` set when the statement says nothing usable: cid is

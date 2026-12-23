@@ -223,6 +223,19 @@
         "revoked": "A CpapDash bontotta a kapcsolatot ({{reason}}). Az éjszakák gyűjtése itt folytatódik. Illessz be egy új tokent a cpapdash.com-ról, és mentsd az újraindításhoz.",
         "closed": "A CpapDash lezárta a kapcsolatot: {{reason}}. Az éjszakák gyűjtése itt folytatódik.",
         "unavailable": "A hms-cpap ezen változata nem tud éjszakákat küldeni a CpapDash-be."
+      },
+      "disconnect": {
+        "button": "Leválasztás a CpapDash-ről",
+        "hint": "Leválasztja ezt a hms-cpap-ot az Ön CpapDash-fiókjáról, és leáll a küldés oda. A fiókjában már meglévő éjszakák megmaradnak. A token tovább működik minden más hms-cpap számára, amely használja.",
+        "confirm": "Leválasztja ezt a hms-cpap-ot a CpapDash-ről? A későbbi újracsatlakozáshoz szüksége lesz a hms-cpap tokenjére. Ha már nincs meg, új tokent készíthet a cpapdash.com oldalon, de az új token minden, a fiókjához tartozó hms-cpap számára lecseréli a régit.",
+        "confirmYes": "Leválasztás",
+        "confirmNo": "Mégse",
+        "working": "Leválasztás a CpapDash-ről folyamatban.",
+        "done": "Leválasztva a CpapDash-ről. Ez a hms-cpap már semmit nem küld a fiókjába, a benne lévő éjszakák megmaradnak. A gyűjtés itt folytatódik. Az újracsatlakoztatáshoz illessze be fent a tokent, és kapcsolja be az Éjszakáim küldése a CpapDash-be opciót.",
+        "unreachable": "A CpapDash nem érhető el, ezért semmi nem változott. Próbálja újra később.",
+        "refused": "A CpapDash a HTTP {{status}} választ adta, ezért semmi nem változott. Próbálja újra később.",
+        "atHome": "A leválasztás a CpapDash-ről csak otthon, ugyanazon a hálózaton működik, mint ez a hms-cpap.",
+        "saveFailed": "A CpapDash leválasztotta ezt a hms-cpap-ot, de a beállítást itt nem lehetett menteni. Addig, amíg nem mentődik, az újraindítás újra csatlakoztatná és összekapcsolná. Ellenőrizze, hogy az adatmappa írható-e, majd nyomja meg újra a Leválasztás a CpapDash-ről gombot."
       }
     },
     "remote": {
@@ -248,6 +261,11 @@
       "qrLabel": "Az oldal címének QR-kódja",
       "qrHint": "Vagy olvassa be a CpapDash alkalmazással a párosításhoz.",
       "notAvailable": "Ez a funkció még nem érhető el"
+    },
+    "serveCards": {
+      "heading": "Kártya a otthoni hálózaton",
+      "switch": "Az otthoni hálózat eszközei olvashatják a kártyát",
+      "hint": "Az otthoni hálózaton bárki olvashatja jelszó nélkül. A CpapDash távoli elérése nem jut el hozzá."
     },
     "sleepStage": {
       "heading": "Alvásfázis-következtetés",
