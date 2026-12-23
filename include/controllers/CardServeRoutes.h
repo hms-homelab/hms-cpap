@@ -13,7 +13,13 @@
 #include <functional>
 #include <string>
 
+namespace Json {
+class Value;
+}
+
 namespace hms_cpap {
+
+struct AppConfig;
 
 /// What the routes read on each request. Providers, not values, so a Settings
 /// change or a card that appears later is seen without a restart.
@@ -26,5 +32,10 @@ struct CardServe {
 
 /// Registers the three routes on drogon::app(). Call before app().run().
 void installCardServeRoutes(CardServe serve);
+
+/// The switch from a settings body, {"serve_cards": {"enabled": bool}}, into
+/// `config`. The Settings save and the wizard's finish both call it. A body
+/// without the switch leaves it as it was.
+void applyCardServeSetting(const Json::Value& body, AppConfig& config);
 
 }  // namespace hms_cpap

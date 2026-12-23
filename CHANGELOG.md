@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Settings: "Let devices on the home network read the card" can be turned
+  on.** Only the setup wizard's save read the switch. A save on the Settings
+  page left it out, answered as saved, and the switch was off again on reload.
+
 ## [9.1.2] - 2026-12-22
 
 ### Fixed

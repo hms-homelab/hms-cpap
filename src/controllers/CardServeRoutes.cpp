@@ -4,6 +4,7 @@
 
 #include "remote/Channel.h"
 #include "services/CardTree.h"
+#include "utils/AppConfig.h"
 
 #include <drogon/drogon.h>
 #include <json/json.h>
@@ -128,6 +129,11 @@ void installCardServeRoutes(CardServe serve) {
         "/api/status",
         [serve](const drogon::HttpRequestPtr& req, Callback&& cb) { handleStatus(req, std::move(cb), serve); },
         {drogon::Get});
+}
+
+void applyCardServeSetting(const Json::Value& body, AppConfig& config) {
+    if (!body.isMember("serve_cards") || !body["serve_cards"].isMember("enabled")) return;
+    config.serve_cards.enabled = body["serve_cards"]["enabled"].asBool();
 }
 
 }  // namespace hms_cpap
