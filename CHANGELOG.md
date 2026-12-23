@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A read-only comparison of today's nights with nights derived from the
+  sessions' own times (#176).** `GET /api/nights/compare?start=&end=&gap_hours=4`
+  lists, for a date range, each night as today's noon rule files it beside the
+  night the sessions make by themselves: sessions closer than the gap are one
+  night, dated by its first session. Each night carries its sessions, hours,
+  events and AHI, and says when today's rule cuts it at noon or when two derived
+  nights share a date. Nothing is written and nothing else changes: every page,
+  report and export still uses today's rule. It is the first step toward a
+  setting for shift workers, whose sleep crosses noon.
+
 ## [9.1.2] - 2026-12-22
 
 ### Fixed

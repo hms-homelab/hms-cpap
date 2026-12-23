@@ -1,4 +1,6 @@
 #include "web/QueryService.h"
+#include "services/DerivedNights.h"
+#include <stdexcept>
 #include "utils/MachineZone.h"
 #include "utils/MachineClocks.h"
 #include "utils/AppConfig.h"
@@ -761,6 +763,121 @@ Json::Value QueryService::getDailySummary(const std::string& start, const std::s
     auto rows = query(q, {device_id_, start, end});
     for (auto& row : rows) annotateIndex(row);  // SDD-019
     return rows;
+}
+
+namespace {
+
+// One night as the comparison shows it.
+Json::Value nightJson(const derived_nights::Night& n,
+                      const std::map<int64_t, std::string>& starts) {
+    Json::Value j(Json::objectValue);
+    j["label"] = n.label;
+    j["start"] = n.start;
+    j["end"] = n.end;
+    j["hours"] = std::round(n.hours() * 100.0) / 100.0;
+    j["events"] = static_cast<Json::Int64>(n.ah_events);
+    if (const auto a = n.ahi()) j["ahi"] = *a; else j["ahi"] = Json::nullValue;
+    Json::Value ss(Json::arrayValue);
+    for (const auto id : n.session_ids) {
+        Json::Value one(Json::objectValue);
+        one["id"] = static_cast<Json::Int64>(id);
+        const auto it = starts.find(id);
+        one["start"] = it == starts.end() ? std::string() : it->second;
+        ss.append(one);
+    }
+    j["sessions"] = ss;
+    return j;
+}
+
+std::string shiftDate(const std::string& ymd, int days) {
+    const auto s = derived_nights::wallSeconds(ymd);
+    return s ? derived_nights::wallString(*s + days * 86400).substr(0, 10) : ymd;
+}
+
+}  // namespace
+
+Json::Value QueryService::getNightComparison(const std::string& start, const std::string& end,
+                                             double gap_hours) {
+    namespace dn = derived_nights;
+    if (!dn::wallSeconds(start) || !dn::wallSeconds(end))
+        throw std::invalid_argument("start and end are dates, YYYY-MM-DD");
+    if (!(gap_hours >= 0.25 && gap_hours <= 24.0))
+        throw std::invalid_argument("gap_hours is between 0.25 and 24");
+    // The sessions the daily summary counts (those with metrics), a day either
+    // side of the range, so a night that starts the evening before [start] or
+    // runs past [end] is whole when it's grouped.
+    const std::string q =
+        "SELECT s.id, s.session_start, s.session_end, s.duration_seconds,"
+        " (COALESCE(m.obstructive_apneas, 0) + COALESCE(m.central_apneas, 0)"
+        " + COALESCE(m.clear_airway_apneas, 0) + COALESCE(m.unclassified_apneas, 0)"
+        " + COALESCE(m.hypopneas, 0)) AS ah_events"
+        " FROM cpap_sessions s JOIN cpap_session_metrics m ON m.session_id = s.id"
+        " WHERE s.device_id = " + sql::param(1, dt_) +
+        " AND " + sql::sleepDay("s.session_start", dt_) + " >= " + sql::castDate(2, dt_) +
+        " AND " + sql::sleepDay("s.session_start", dt_) + " <= " + sql::castDate(3, dt_) +
+        " ORDER BY s.session_start";
+    const auto rows = query(q, {device_id_, shiftDate(start, -1), shiftDate(end, 1)});
+
+    std::vector<dn::Session> sessions;
+    std::map<int64_t, std::string> starts;
+    const auto num = [](const Json::Value& v) -> int64_t {
+        if (v.isNull()) return 0;
+        if (v.isNumeric()) return v.asInt64();
+        try { return static_cast<int64_t>(std::stod(v.asString())); } catch (...) { return 0; }
+    };
+    for (const auto& r : rows) {
+        dn::Session s;
+        s.id = num(r["id"]);
+        s.start = r["session_start"].isNull() ? "" : r["session_start"].asString();
+        s.end = r["session_end"].isNull() ? "" : r["session_end"].asString();
+        s.duration_s = num(r["duration_seconds"]);
+        s.ah_events = num(r["ah_events"]);
+        if (const auto w = dn::wallSeconds(s.start)) starts[s.id] = dn::wallString(*w);
+        sessions.push_back(std::move(s));
+    }
+
+    const auto noon = dn::byNoon(sessions);
+    const auto derived = dn::byGap(sessions, static_cast<int64_t>(gap_hours * 3600.0));
+    const auto inRange = [&](const std::string& label) { return label >= start && label <= end; };
+
+    std::map<std::string, std::vector<int64_t>> noon_ids;
+    for (const auto& n : noon) noon_ids[n.label] = n.session_ids;
+
+    Json::Value out(Json::objectValue);
+    out["start"] = start;
+    out["end"] = end;
+    out["gap_hours"] = gap_hours;
+    Json::Value jn(Json::arrayValue), jd(Json::arrayValue);
+    int noon_count = 0, derived_count = 0, regrouped = 0, crossing = 0, shared = 0;
+    for (const auto& n : noon) {
+        if (!inRange(n.label)) continue;
+        jn.append(nightJson(n, starts));
+        ++noon_count;
+    }
+    for (const auto& n : derived) {
+        if (!inRange(n.label)) continue;
+        Json::Value j = nightJson(n, starts);
+        const auto it = noon_ids.find(n.label);
+        const bool same = it != noon_ids.end() && it->second == n.session_ids;
+        j["same_as_noon"] = same;
+        j["crosses_noon"] = n.crosses_noon;
+        j["shared_label"] = n.shared_label;
+        jd.append(j);
+        ++derived_count;
+        regrouped += !same;
+        crossing += n.crosses_noon;
+        shared += n.shared_label;
+    }
+    out["noon"] = jn;
+    out["derived"] = jd;
+    Json::Value sum(Json::objectValue);
+    sum["noon_nights"] = noon_count;
+    sum["derived_nights"] = derived_count;
+    sum["regrouped"] = regrouped;          // derived nights that aren't one of today's as they stand
+    sum["crosses_noon"] = crossing;        // ... of which today's rule cuts through
+    sum["shared_label"] = shared;          // ... that share a date with another derived night
+    out["summary"] = sum;
+    return out;
 }
 
 Json::Value QueryService::getMyAirComparison(const std::string& start, const std::string& end) {

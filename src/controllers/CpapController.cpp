@@ -1,6 +1,7 @@
 #ifdef BUILD_WITH_WEB
 
 #include "controllers/CpapController.h"
+#include <stdexcept>
 #include "controllers/DevicesRoutes.h"
 #include "ha/HaWatch.h"
 #include "health/Health.h"
@@ -283,6 +284,27 @@ void CpapController::dailySummary(const drogon::HttpRequestPtr& req,
     }
     try {
         cb(jsonResp(qs_->getDailySummary(start, end)));
+    } catch (const std::exception& e) {
+        cb(jsonError(e.what(), drogon::k500InternalServerError));
+    }
+}
+
+// #176: today's noon-to-noon nights beside nights derived from the sessions'
+// own timestamps, for the sleep days [start, end]. Nothing is written.
+void CpapController::nightComparison(const drogon::HttpRequestPtr& req,
+                                     std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
+    const std::string start = req->getParameter("start");
+    const std::string end = req->getParameter("end");
+    if (start.empty() || end.empty()) {
+        cb(jsonError("start and end params required", drogon::k400BadRequest));
+        return;
+    }
+    double gap_hours = 4.0;
+    if (auto p = req->getOptionalParameter<double>("gap_hours")) gap_hours = *p;
+    try {
+        cb(jsonResp(qs_->getNightComparison(start, end, gap_hours)));
+    } catch (const std::invalid_argument& e) {
+        cb(jsonError(e.what(), drogon::k400BadRequest));
     } catch (const std::exception& e) {
         cb(jsonError(e.what(), drogon::k500InternalServerError));
     }
