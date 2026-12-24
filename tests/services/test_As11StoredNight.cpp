@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 
 namespace fs = std::filesystem;
 using namespace hms_cpap;
@@ -266,9 +267,44 @@ TEST(As11StoredNight, ANightStartsFromItsFirstMaskOnAndEndsAfterItsLast) {
 }
 
 TEST(As11StoredNight, EventTypesTakeTheStreamsNames) {
+    EXPECT_EQ(storedEventName(2), "HypopneaEnd");        // #257
     EXPECT_EQ(storedEventName(3), "CentralApneaEnd");
     EXPECT_EQ(storedEventName(4), "ObstructiveApneaEnd");
+    EXPECT_EQ(storedEventName(5), "ApneaEnd");          // #257
     EXPECT_EQ(storedEventName(9), "");
     EXPECT_EQ(storedSpools().front(), kStoredEventsSpool);
     EXPECT_EQ(storedSpools().size(), 5u);
+}
+
+// #257: the reporter's 115-byte stored page (no serial in it). Five hypopneas
+// (type 2, no duration on the page) and one unclassified apnea (type 5, 13 s)
+// were all on the machine; storedEvents must return every one of them.
+TEST(As11StoredNight, TheReportersStoredPageKeepsEveryHypopneaAndTheUnclassifiedApnea) {
+    std::vector<uint8_t> bytes;
+    for (const char* base : {"tests/fixtures/airsense11_pages/", "../tests/fixtures/airsense11_pages/",
+                             "../../tests/fixtures/airsense11_pages/"}) {
+        std::ifstream in(std::string(base) + "TherapyEvents-RespiratoryEvents-asv.bin", std::ios::binary);
+        if (in) {
+            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            break;
+        }
+    }
+    ASSERT_EQ(bytes.size(), 115u) << "the fixture is tests/fixtures/airsense11_pages/TherapyEvents-RespiratoryEvents-asv.bin";
+
+    const auto events = storedEvents({bytes});
+    ASSERT_EQ(events.size(), 6u);
+    int hypopneas = 0, apneas = 0;
+    for (const auto& e : events) {
+        if (e.type == 2) {
+            hypopneas++;
+            EXPECT_EQ(e.duration_ms, 0) << "a stored hypopnea has no duration on the page";
+        } else if (e.type == 5) {
+            apneas++;
+            EXPECT_EQ(e.duration_ms, 13000);
+        } else {
+            ADD_FAILURE() << "unexpected stored type " << e.type;
+        }
+    }
+    EXPECT_EQ(hypopneas, 5);
+    EXPECT_EQ(apneas, 1);
 }
