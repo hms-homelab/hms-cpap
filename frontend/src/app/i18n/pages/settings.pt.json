@@ -101,6 +101,14 @@
       "bleRadioOff": "O Bluetooth está desligado neste computador. Ligue-o e verifique de novo.",
       "bleUnauthorized": "O CpapDash não tem permissão para usar o Bluetooth neste Mac. Permita em Ajustes do Sistema, Privacidade e Segurança, Bluetooth.",
       "setClock": "Corrigir o relógio do anel",
+      "sourceMule": "Lido pelo Mule & Miner ({{serial}})",
+      "sourceBle": "Bluetooth direto",
+      "sourceUrl": "De {{address}}",
+      "sourceNone": "Não lido: nenhuma fonte de anel está definida, e nenhum Mule & Miner conectado tem o anel O2 ligado.",
+      "muleBothNote": "O Mule & Miner {{serial}} está conectado com o anel O2 ligado. Um anel mantém uma só conexão Bluetooth por vez, então os dois leitores podem disputá-lo.",
+      "muleOffButton": "Desligar o anel O2 do Mule & Miner",
+      "muleOffSent": "Enviado. O miner do Mule & Miner reinicia com o anel O2 desligado.",
+      "muleOffFailed": "O Mule & Miner não aceitou a mudança. Tente de novo na página Dispositivos.",
       "setClockHint": "Um O2Ring-S com mais de um minuto de diferença do relógio do anel é ajustado para ele, nunca enquanto está medindo. O relógio do anel fica na página Dispositivos. Com o relógio do anel em Igual ao relógio do aparelho ou em Diferença fixa, apenas diferenças de até 14 minutos são corrigidas; com um Fuso horário, qualquer diferença."
     },
     "garmin": {

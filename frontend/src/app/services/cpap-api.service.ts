@@ -7,6 +7,7 @@ import { EquipmentType, EquipmentProfile, EquipmentItem, EquipmentItemPayload } 
 import { CleaningTask, CleaningTaskType, CleaningSuggestResult } from '../models/cleaning.model';
 import type { ClockView, DevicesAnswer } from '../pages/devices/devices-model';
 import type { WatchNight } from '../utils/watch-night';
+import type { O2RingSourceView } from '../utils/o2-ring-source';
 
 @Injectable({ providedIn: 'root' })
 export class CpapApiService {
@@ -190,6 +191,11 @@ export class CpapApiService {
    */
   sendMuleCommand(serial: string, cmd: string, args: Record<string, any> = {}): Observable<any> {
     return this.http.post('/api/mule/command', { serial, cmd, ...args });
+  }
+
+  /** SDD-107 D6: where the O2 ring is read from (GET /api/o2ring/source). */
+  o2RingSource(): Observable<O2RingSourceView> {
+    return this.http.get<O2RingSourceView>('/api/o2ring/source');
   }
 
   /** SDD-065: a DreamStation 2 read through the unit now, from the stored bookmarks. */

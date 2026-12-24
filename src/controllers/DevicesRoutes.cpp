@@ -314,6 +314,22 @@ void installRoutes(const RouteDeps& deps) {
         },
         {drogon::Get});
 
+    // SDD-107 D6: where the O2 ring is read from, for the Settings page: the
+    // source, and the connected Mule & Miners whose ring is on (D4). Always
+    // answers; {"source": "none"} when no burst service runs.
+    drogon::app().registerHandler(
+        "/api/o2ring/source",
+        [](const drogon::HttpRequestPtr&, Callback&& cb) {
+            Json::Value v = g.burst ? g.burst->o2RingSource() : Json::Value(Json::objectValue);
+            if (!g.burst) {
+                v["source"]  = "none";
+                v["reason"]  = "the service is not running";
+                v["mule_ring_on"] = Json::Value(Json::arrayValue);
+            }
+            cb(json(v));
+        },
+        {drogon::Get});
+
     if (!g.store) return;
 
     drogon::app().registerHandler(

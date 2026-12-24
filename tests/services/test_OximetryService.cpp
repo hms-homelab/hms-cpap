@@ -669,6 +669,34 @@ static std::string freshTmp(const char* tag) {
 }
 
 // A saved file is kept byte-for-byte at <archive>/DATALOG/<name>.
+// SDD-107 D5: the stored hook gets the night and the parsed file when the file
+// is stored, and is not called for a file the database did not take.
+TEST_F(OximetryServiceTest, StoredHookRunsOnlyForAFileTheDatabaseTook) {
+    client->files = {"20260418_220000.vld"};
+    client->contents["20260418_220000.vld"] = makeVld(20);
+    EXPECT_CALL(*db, oximetrySessionExists(_, _)).WillRepeatedly(Return(false));
+    int calls = 0;
+    std::string night;
+    size_t samples = 0;
+    svc->setStoredHook([&](const std::string& n, const OximetrySession& s) {
+        ++calls;
+        night = n;
+        samples = s.samples.size();
+    });
+
+    EXPECT_CALL(*db, saveOximetrySession(_, _)).WillOnce(Return(false));
+    EXPECT_FALSE(svc->collectAndPublish());
+    EXPECT_EQ(calls, 0);
+
+    client->files = {"20260419_220000.vld"};
+    client->contents["20260419_220000.vld"] = makeVld(20);
+    EXPECT_CALL(*db, saveOximetrySession(_, _)).WillOnce(Return(true));
+    EXPECT_TRUE(svc->collectAndPublish());
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(night.size(), 8u) << "a YYYYMMDD night";
+    EXPECT_GT(samples, 0u);
+}
+
 TEST_F(OximetryServiceTest, SavedFile_RetainedInDatalog) {
     const auto dir = freshTmp("keep");
     client->files = {"20260418_220000.vld"};

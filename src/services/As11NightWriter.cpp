@@ -510,6 +510,43 @@ std::string As11NightWriter::nightFor(const std::string& serial, int64_t utc_ms)
     return sleepDayFolder(clockFor(serial)(utc_ms));
 }
 
+int64_t As11NightWriter::labelMsOf(const std::string& serial, int64_t utc_ms) const {
+    const cpapdash::parser::WallClock wc = clockFor(serial)(utc_ms);
+    std::tm tm{};
+    tm.tm_year = wc.year - 1900;
+    tm.tm_mon = wc.month - 1;
+    tm.tm_mday = wc.day;
+    tm.tm_hour = wc.hour;
+    tm.tm_min = wc.minute;
+    tm.tm_sec = wc.second;
+    const int64_t frac = ((utc_ms % 1000) + 1000) % 1000;
+    return static_cast<int64_t>(wall::labelOf(tm)) * 1000 + frac;
+}
+
+int As11NightWriter::applyRingRecording(const std::string& serial, const std::string& night,
+                                        const std::vector<RingReading>& readings) {
+    int written = 0;
+    std::function<void(const std::string&)> hook;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        Machine& m = machine(serial);
+        bool streamed = false;
+        for (const auto& s : m.segments) streamed = streamed || (s.night == night && !s.starts.empty());
+        if (!streamed) return 0;   // no stream of this night: nothing to replace
+        ring_[serial + '/' + night] = readings;
+        for (auto& s : m.segments) {
+            if (s.night != night || s.starts.empty()) continue;
+            writeSegment(serial, s);
+            s.written_end = s.end_ms;
+            written++;
+        }
+        hook = night_ended_;
+    }
+    // Outside the lock, as after writeStoredGaps: the night is imported again.
+    if (hook) hook(serial);
+    return written;
+}
+
 int As11NightWriter::writeStoredGaps(const std::string& serial, const std::string& night,
                                      const std::vector<StoredSpan>& mask_on) {
     int written = 0;
@@ -712,6 +749,25 @@ void As11NightWriter::writeSegment(const std::string& serial, const Segment& seg
         // the machine sent it.
         writeCardFile(rootFor(serial), dir / resmedFileName(wc, "PLD"),
                       writeCardPLD(p, mid, vid, col(as11::kTargetVent2s)), serial);
+    }
+    // SDD-107 D5: the ring's own recording takes the seconds it covers over
+    // this segment's span; the seconds it does not cover keep the stream's.
+    if (const auto ring = ring_.find(serial + '/' + seg.night); ring != ring_.end()) {
+        const int64_t off = labelMsOf(serial, t0) - t0;   // a label minus the UTC instant
+        int64_t covered = 0;
+        for (const auto& r : ring->second) {
+            const int64_t at = r.label_ms - off;
+            if (at < t0 || at >= t_end) continue;
+            const int64_t end = std::min(t_end, at + std::max<int64_t>(r.span_ms, 1000));
+            const int64_t first = (at - t0) / 1000;
+            const int64_t last = (end - 1 - t0) / 1000;
+            for (int64_t i = first; i <= last && i < static_cast<int64_t>(spo2.size()); i++) {
+                spo2[static_cast<size_t>(i)] = r.spo2;
+                pulse[static_cast<size_t>(i)] = r.heart_rate;
+                covered++;
+            }
+        }
+        if (covered > 0) have_sad = true;
     }
     if (have_sad) {
         StreamedSAD s;

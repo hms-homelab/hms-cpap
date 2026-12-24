@@ -2704,6 +2704,10 @@ int main(int argc, char** argv) {
                             live->setState(live_state, hms_cpap::LiveState::kMuleBle);
                         auto* bs = burst_service.get();
                         mule_stream->setLive([bs] { bs->requestSyncNow(); }, live);
+                        // SDD-107: the O2 ring follows the connected Mule & Miners
+                        // (D2), and a night that lands asks for the ring's file (D3).
+                        bs->setMuleUnits([ms = mule_stream.get()] { return ms->units(); });
+                        mule_stream->setNightLandedHook([bs](const std::string& serial) { bs->muleNightLanded(serial); });
                     }
                 }
             }
@@ -2801,6 +2805,9 @@ int main(int argc, char** argv) {
             }
 
             drogon::app().run();  // Blocks until quit()
+            // SDD-107: the burst thread stops asking the Mule & Miner service
+            // before that service is let go below.
+            if (burst_service) burst_service->setMuleUnits(nullptr);
             // SDD-100: the relay socket and every phone's channel close while
             // the link's loop is still alive.
             hms_cpap::CpapController::setRemoteApply(nullptr);

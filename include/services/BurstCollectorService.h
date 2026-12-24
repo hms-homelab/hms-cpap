@@ -21,6 +21,7 @@
 #include "clients/PrismaBleReader.h"
 #include "web/PrismaBleApi.h"
 #include "services/OximetryImport.h"
+#include "services/O2RingSource.h"
 #include "services/OximetryService.h"
 #include "services/PrismaIngestion.h"
 #include "services/SefamIngestion.h"
@@ -48,9 +49,11 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <json/json.h>
 #include <map>
 #include <mutex>
 #include <set>
+#include <vector>
 
 namespace hms_cpap {
 
@@ -697,6 +700,16 @@ private:
     // O2 Ring oximetry
 public:
     OximetryService* getOximetryService() const { return oximetry_service_.get(); }
+    /// SDD-107: the Mule & Miners this host knows (MuleService::units()). Read
+    /// on the burst thread, each cycle, to choose the O2 ring's source.
+    void setMuleUnits(std::function<std::vector<MuleUnitFacts>()> units);
+    /// SDD-107 D3: a night landed on a Mule & Miner (MuleService::setNightLandedHook).
+    /// Any thread: the burst thread asks for the ring's files on its next cycle.
+    void muleNightLanded(const std::string& serial);
+    /// SDD-107 D6: where the O2 ring is read from, for the Settings page: the
+    /// source as applied, the O2 settings and the Mule & Miners whose ring is on.
+    /// Any thread.
+    Json::Value o2RingSource() const;
     /// The house broker's client, for a live publisher beside this service's
     /// own (the Mule & Miner's events); null when MQTT is off.
     std::shared_ptr<hms::MqttClient> getMqttClient() const { return mqtt_client_; }
@@ -750,6 +763,22 @@ private:
     CardMask card_mask_;
     std::string str_read_key_;   // SDD-093 D2: the session and BRP end the STR was read for
     std::unique_ptr<OximetryService> oximetry_service_;
+    // SDD-107: the ring source. The burst thread owns these; the members the
+    // web and Mule threads reach sit under o2_mtx_.
+    /// The O2 ring settings as applied (Settings, o2ring.*).
+    struct O2Settings {
+        bool        enabled{false};
+        std::string mode{"http"};
+        std::string url;
+        bool        set_clock{true};
+    };
+    O2Settings                 o2_cfg_;             // burst thread
+    O2RingSource               o2_source_;          // o2_mtx_ for other threads
+    bool                       o2_mule_streaming_{false};   // burst thread: the default's night is open
+    std::function<std::vector<MuleUnitFacts>()> mule_units_;   // o2_mtx_
+    std::set<std::string>      mule_landed_;        // o2_mtx_: nights landed, by serial
+    MuleNightAsk               mule_night_ask_;     // D3: the default's landed night, asked for
+    mutable std::mutex         o2_mtx_;
 
     // An AirSense 11 read over its own Bluetooth, through the bridge or
     // directly (SDD-057): the machine's daily summary, pulled on a pace
@@ -1709,6 +1738,17 @@ private:
     void initDataPublisher();
     void initLlm();
     void initO2Ring();
+    /// SDD-107: the O2 ring settings as applied, and the source they resolve
+    /// to, rebuilt when the source changes (or when `force`, for a changed
+    /// setting such as the clock). Burst thread.
+    void applyO2Ring(const O2Settings& cfg, bool force);
+    void refreshO2Ring(bool force);                       // resolves, rebuilds on a change
+    O2RingSource resolveO2Ring(const std::vector<MuleUnitFacts>& mules) const;
+    void buildO2Ring(const O2RingSource& src);
+    std::vector<MuleUnitFacts> muleUnits() const;
+    /// SDD-107 D5: a ring file was stored: the night a Mule & Miner streamed
+    /// takes the recording in its SA2.
+    void onRingStored(const std::string& night, const OximetrySession& session);
     void initAirSense11();
     /// SDD-071: the capture setting onto the running Bluetooth client.
     void applyAirSense11Capture(bool on);

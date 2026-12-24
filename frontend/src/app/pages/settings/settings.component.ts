@@ -8,6 +8,7 @@ import { switchMap, takeUntil, takeWhile, tap } from 'rxjs/operators';
 import { RouterLink } from '@angular/router';
 import { CpapApiService, CpapDashStreamStatus, RemoteStatus, SleepBridge, UpdateStatus } from '../../services/cpap-api.service';
 import { SleepBridgeWatch } from '../../services/sleepbridge-watch';
+import { muleRingToSwitchOff, o2RingSourceLine, O2RingSourceView } from '../../utils/o2-ring-source';
 import { localModelOfFrame, remoteOfFrame, streamOfFrame } from '../setup/bridge-setup';
 import { RemoteAccessComponent } from '../../components/remote/remote-access.component';
 import { usageTargetHoursOf } from '../dashboard/card-data';
@@ -301,6 +302,15 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
               {{ 'settings.o2ring.enabled' | translate }}
               <input type="checkbox" [(ngModel)]="config.o2ring.enabled" name="o2ring_enabled" />
             </label>
+            <p class="hint o2-source" *ngIf="o2Source">{{ o2SourceText() }}</p>
+            <div class="o2-mule-note" *ngIf="o2MuleToSwitchOff">
+              <p class="hint">{{ 'settings.o2ring.muleBothNote' | translate: { serial: o2MuleToSwitchOff } }}</p>
+              <button type="button" (click)="turnOffMuleRing(o2MuleToSwitchOff)" [disabled]="o2MuleOffBusy">
+                {{ 'settings.o2ring.muleOffButton' | translate }}
+              </button>
+              <span class="hint" *ngIf="o2MuleOffSent">{{ 'settings.o2ring.muleOffSent' | translate }}</span>
+              <span class="hint" *ngIf="o2MuleOffFailed" style="color: #ef4444;">{{ 'settings.o2ring.muleOffFailed' | translate }}</span>
+            </div>
             <ng-container *ngIf="config.o2ring.enabled">
               <label>
                 {{ 'settings.o2ring.mode' | translate }}
@@ -1853,6 +1863,11 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   // BLE adapter status
   bleStatus = '';
+  /** SDD-107 D6: where the O2 ring is read from; D4: the Mule & Miner offer. */
+  o2Source: O2RingSourceView | null = null;
+  o2MuleOffBusy = false;
+  o2MuleOffSent = false;
+  o2MuleOffFailed = false;
 
   // SDD-041: the last update check, and whether "check now" is in flight.
   update: UpdateStatus | null = null;
@@ -2134,6 +2149,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.loadStreamStatus();
     this.loadLocalModel();
     this.loadOscar();
+    this.loadO2RingSource();
     // hms-cpap SDD-105 step 7 (SDD-092): another open Settings tab saved, or a
     // disconnect was made. A page with no unsaved edits reads the config again;
     // a page with edits keeps them, and its own Save sends them.
@@ -2282,6 +2298,7 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.open[section] = !this.open[section];
     if (section === 'cpapdash' && this.open[section]) this.loadStreamStatus();
     if (section === 'as11' && this.open[section]) this.loadCaptureStatus();
+    if (section === 'o2ring' && this.open[section]) this.loadO2RingSource();
   }
 
   save(): void {
@@ -2643,6 +2660,42 @@ export class SettingsComponent implements OnInit, OnDestroy {
 
   resetLlmPrompt(): void {
     this.llmPrompt = this.defaultPrompt;
+  }
+
+  /** SDD-107 D6: reads where the O2 ring is read from. */
+  loadO2RingSource(): void {
+    this.api.o2RingSource().subscribe({
+      next: (v) => { this.o2Source = v; },
+      error: () => { this.o2Source = null; },
+    });
+  }
+
+  o2SourceText(): string {
+    const line = o2RingSourceLine(this.o2Source);
+    return line ? this.t.instant(line.key, line.params) : '';
+  }
+
+  /** SDD-107 D4: the connected Mule & Miner to offer switching its ring off, or "". */
+  get o2MuleToSwitchOff(): string {
+    return muleRingToSwitchOff(this.o2Source);
+  }
+
+  /** SDD-107 D4: sent on the owner's click only, as the Devices page sends it. */
+  turnOffMuleRing(serial: string): void {
+    this.o2MuleOffBusy = true;
+    this.o2MuleOffSent = false;
+    this.o2MuleOffFailed = false;
+    this.api.sendMuleCommand(serial, 'config', { o2_enabled: false }).subscribe({
+      next: () => {
+        this.o2MuleOffBusy = false;
+        this.o2MuleOffSent = true;
+        this.loadO2RingSource();
+      },
+      error: () => {
+        this.o2MuleOffBusy = false;
+        this.o2MuleOffFailed = true;
+      },
+    });
   }
 
   checkBleAdapter(): void {

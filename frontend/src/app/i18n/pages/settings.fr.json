@@ -101,6 +101,14 @@
       "bleRadioOff": "Le Bluetooth est désactivé sur cet ordinateur. Activez-le puis vérifiez à nouveau.",
       "bleUnauthorized": "CpapDash n'est pas autorisé à utiliser le Bluetooth sur ce Mac. Autorisez-le dans Réglages Système, Confidentialité et sécurité, Bluetooth.",
       "setClock": "Corriger l'horloge de la bague",
+      "sourceMule": "Lu par le Mule & Miner ({{serial}})",
+      "sourceBle": "Bluetooth direct",
+      "sourceUrl": "Depuis {{address}}",
+      "sourceNone": "Non lu : aucune source n'est réglée, et aucun Mule & Miner connecté n'a son anneau O2 allumé.",
+      "muleBothNote": "Le Mule & Miner {{serial}} est connecté avec son anneau O2 allumé. Un anneau ne garde qu'une connexion Bluetooth à la fois : les deux lecteurs peuvent donc se disputer l'anneau.",
+      "muleOffButton": "Éteindre l'anneau O2 du Mule & Miner",
+      "muleOffSent": "Envoyé. Le miner du Mule & Miner redémarre avec son anneau O2 éteint.",
+      "muleOffFailed": "Le Mule & Miner n'a pas pris le changement. Réessayez depuis la page Appareils.",
       "setClockHint": "Une O2Ring-S qui a plus d'une minute d'écart avec l'horloge de la bague est remise à son heure, jamais pendant une mesure. L'horloge de la bague se règle sur la page Appareils. Avec l'horloge de la bague sur Comme l'horloge de l'appareil ou sur un Décalage fixe, seuls les écarts jusqu'à 14 minutes sont corrigés ; avec un Fuseau horaire, tout écart l'est."
     },
     "garmin": {

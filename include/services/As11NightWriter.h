@@ -23,6 +23,17 @@ struct SampleGrid {
     int64_t stamped_end_ms = 0;
 };
 
+/// SDD-107 D5: one valid reading of an O2 ring's recording. `label_ms` is its
+/// instant on the machine's wall clock as a label (ms since the epoch with the
+/// six wall-clock fields counted as UTC), as the ring parsers give it; `span_ms`
+/// is how long the reading stands for.
+struct RingReading {
+    int64_t label_ms = 0;
+    int     spo2 = 0;
+    int     heart_rate = 0;
+    int64_t span_ms = 1000;
+};
+
 /**
  * Whatever feeds an AirSense 11's night (SDD-057 step 4). Two producers drive
  * it: hms-cpap's own Bluetooth session (the machine's StreamData assembled
@@ -115,6 +126,16 @@ public:
     /// machine's wall clock, as a streamed segment's is named.
     std::string nightFor(const std::string& serial, int64_t utc_ms) const;
 
+    /// SDD-107 D5: a night a Mule & Miner streamed takes its O2 ring's own
+    /// recording. Every second of the night's streamed segments that a valid
+    /// reading covers takes that reading's SpO2 and pulse, and the SA2 is
+    /// written again; the seconds no reading covers keep what the stream had.
+    /// The readings stay for the night, so a later write of it keeps them.
+    /// Returns the segments written (0 when the machine streamed no part of
+    /// that night, and nothing is kept). The night-ended hook follows.
+    int applyRingRecording(const std::string& serial, const std::string& night,
+                           const std::vector<RingReading>& readings);
+
     static constexpr int64_t kSegmentGapMs = 60 * 1000;
     /// Issue #212: with strict stream gaps, the shortest hole filled from the
     /// stored pages: one slow (PLD) sample.
@@ -159,6 +180,8 @@ private:
     void load(const std::string& serial, Machine& m);  // mtx_ held
     WallClockFn clockFor(const std::string& serial) const;
     void writeSegment(const std::string& serial, const Segment& s);
+    /// A UTC instant on the machine's wall clock as a label, in ms (mtx_ held).
+    int64_t labelMsOf(const std::string& serial, int64_t utc_ms) const;
     void writeEvents(const std::string& serial, const std::string& night);
     int fillStoredGaps(const std::string& serial, const std::string& night,
                        const std::vector<StoredSpan>& mask_on);   // mtx_ held
@@ -168,6 +191,8 @@ private:
     WallClockFn default_clock_;
     std::map<std::string, WallClockFn> clocks_;
     std::map<std::string, Machine> machines_;
+    /// SDD-107 D5: the O2 ring's readings per machine and night ("serial/night").
+    std::map<std::string, std::vector<RingReading>> ring_;
     mutable std::mutex mtx_;
     std::function<void(const std::string&)> night_ended_;
 };

@@ -1050,3 +1050,67 @@ TEST_F(NightTest, AFailedSa2WriteKeepsTheOlderSad) {
     w.onStreamEnd(kSerial);
     EXPECT_TRUE(fs::is_regular_file(sad)) << "the SAD was removed before its SA2 was written";
 }
+
+// SDD-107 D5: a night a Mule & Miner streamed takes its O2 ring's recording in
+// its SA2. The NightTest writer's clock is UTC-5, so a UTC instant's label is
+// 300 minutes earlier.
+namespace {
+constexpr int64_t kLabelOffsetMs = -300LL * 60 * 1000;
+
+RingReading ringAt(int64_t utc_ms, int spo2, int hr) {
+    RingReading r;
+    r.label_ms = utc_ms + kLabelOffsetMs;
+    r.spo2 = spo2;
+    r.heart_rate = hr;
+    r.span_ms = 1000;
+    return r;
+}
+}  // namespace
+
+TEST_F(NightTest, ARingRecordingTakesTheSecondsItCoversAndTheStreamKeepsTheRest) {
+    auto w = writer();
+    for (int i = 0; i < 20; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+    std::vector<RingReading> ring;
+    for (int i = 5; i < 10; i++) ring.push_back(ringAt(kT0 + i * 1000, 88, 70));
+    EXPECT_EQ(w.applyRingRecording(kSerial, "20261016", ring), 1);
+
+    cpapdash::parser::EDFFile edf;
+    ASSERT_TRUE(edf.open((night() / "20261016_220000_SA2.edf").string()));
+    std::vector<double> spo2, pulse;
+    edf.readSignal(edf.findSignal("SpO2.1s"), spo2);
+    edf.readSignal(edf.findSignal("Pulse.1s"), pulse);
+    ASSERT_GE(spo2.size(), 20u);
+    ASSERT_GE(pulse.size(), 20u);
+    for (int i = 0; i < 20; i++) {
+        const bool covered = i >= 5 && i < 10;
+        EXPECT_DOUBLE_EQ(spo2[i], covered ? 88.0 : 96.0) << "second " << i;
+        EXPECT_DOUBLE_EQ(pulse[i], covered ? 70.0 : 62.0) << "second " << i;
+    }
+}
+
+TEST_F(NightTest, ARingRecordingGivesAStreamWithNoSpO2AnSa2ForTheSecondsItCovers) {
+    auto w = writer();
+    for (int i = 0; i < 10; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kLeak, 200}}));
+    w.onStreamEnd(kSerial);
+    EXPECT_FALSE(fs::exists(night() / "20261016_220000_SA2.edf"));
+    EXPECT_EQ(w.applyRingRecording(kSerial, "20261016", {ringAt(kT0 + 3000, 91, 58)}), 1);
+
+    cpapdash::parser::EDFFile edf;
+    ASSERT_TRUE(edf.open((night() / "20261016_220000_SA2.edf").string()));
+    std::vector<double> spo2;
+    edf.readSignal(edf.findSignal("SpO2.1s"), spo2);
+    ASSERT_GE(spo2.size(), 4u);
+    EXPECT_DOUBLE_EQ(spo2[3], 91.0);
+}
+
+TEST_F(NightTest, ARingRecordingForANightNotStreamedIsKeptNowhere) {
+    auto w = writer();
+    for (int i = 0; i < 10; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+    EXPECT_EQ(w.applyRingRecording(kSerial, "20990101", {ringAt(kT0, 90, 60)}), 0);
+    EXPECT_FALSE(fs::exists(dir_ / "as11" / kSerial / "DATALOG" / "20990101"));
+}
