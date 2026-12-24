@@ -2,10 +2,13 @@
 
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
+#include <openssl/sha.h>
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <iostream>
 #include <stdexcept>
 #include <filesystem>
 #include <fstream>
@@ -400,6 +403,23 @@ std::optional<std::string> str(const nlohmann::ordered_json& obj, const char* ke
 }
 } // namespace
 
+namespace {
+
+constexpr const char* kPairTag = "AirSense 11 pairing: ";
+
+// #245: a short fingerprint of the machine's public value, so two attempts
+// can be told apart in the log: the first 8 hex of SHA-256 of serverPk as it
+// was sent. It is no secret; the value itself is never logged.
+std::string pairFingerprint(const std::string& server_pk) {
+    unsigned char md[SHA256_DIGEST_LENGTH];
+    SHA256(reinterpret_cast<const unsigned char*>(server_pk.data()), server_pk.size(), md);
+    char hex[9];
+    std::snprintf(hex, sizeof(hex), "%02x%02x%02x%02x", md[0], md[1], md[2], md[3]);
+    return hex;
+}
+
+} // namespace
+
 // ── pairing ──
 
 Result Session::pairStart() {
@@ -431,6 +451,10 @@ Result Session::pairStart() {
     auto salt = res ? str(*res, "salt") : std::nullopt;
 
     std::lock_guard<std::mutex> lk(m_);
+    // #245: sizes and a fingerprint only, so two attempts can be told apart.
+    std::cout << kPairTag << "StartKeyExchange: serverPk " << (server_pk ? server_pk->size() : 0)
+              << " chars, salt " << (salt ? salt->size() : 0) << " chars, serverPk sha256 "
+              << (server_pk ? pairFingerprint(*server_pk) : std::string("none")) << std::endl;
     if (!server_pk || !salt) {
         wipePairing();
         if (!connected_ && !res) {
@@ -492,6 +516,13 @@ Result Session::pairConfirm(const std::string& code, Credentials* out) {
     auto res = call(1, "ConfirmKeyExchange", params, "2.0", false, &ec);
 
     std::lock_guard<std::mutex> lk(m_);
+    // #245: the code's digit count (never its digits), the exchange's sizes and
+    // the fingerprint of the serverPk it was checked against.
+    const auto digits = std::count_if(code.begin(), code.end(), [](unsigned char c) { return std::isdigit(c); });
+    std::cout << kPairTag << "ConfirmKeyExchange: code of " << digits << " digits, serverPk " << server_pk_.size()
+              << " chars, salt " << salt_.size() << " chars, serverPk sha256 " << pairFingerprint(server_pk_) << ", "
+              << (res ? std::string("answered") : (ec ? "refused " + std::to_string(ec) : std::string("no answer")))
+              << std::endl;
     Result r = Result::Ok;
     const auto client_id = res ? str(*res, "clientId") : std::nullopt;
     const auto m2 = res ? str(*res, "serverConfirmation") : std::nullopt;
