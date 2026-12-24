@@ -16,16 +16,33 @@ std::string baseUrlOf(const std::string& ip) {
 
 }  // namespace
 
-O2RingSource resolveO2RingSource(bool ble_set, bool ble_compiled, const std::string& mule_url,
+bool o2RingNamedInSettings(const O2RingChoice& c) {
+    if (c.policy == "off") return false;
+    if (c.policy == "set") return true;
+    return c.enabled || !c.url.empty();
+}
+
+O2RingSource resolveO2RingSource(const O2RingChoice& c, bool ble_compiled,
                                  const std::vector<MuleUnitFacts>& mules) {
-    // D1: a source set in Settings wins, and no Mule & Miner replaces it.
+    // SDD-107 D7: "off" is no ring, and no Mule & Miner's either.
+    if (c.policy == "off") return {"none", "", "", "O2 Ring Oximetry is off in Settings"};
+    // Under "set" the choice is the source. Under "auto" the configuration's
+    // own rules name it, as they always have: Bluetooth needs the checkbox or
+    // an address, and an address alone is a source.
+    const bool set = c.policy == "set";
+    const bool url_set = !c.url.empty();
+    const bool ble_set = c.mode == "ble" && (set || c.enabled || url_set);
+
+    // D1: a source named in Settings wins, and no Mule & Miner replaces it.
     if (ble_set && ble_compiled) return {"ble", "", "", "direct Bluetooth, set in Settings"};
-    if (!mule_url.empty()) return {"url", mule_url, "", "the address set in Settings"};
+    if (url_set) return {"url", c.url, "", "the address set in Settings"};
     if (ble_set)
         return {"none", "", "",
                 "direct Bluetooth is set in Settings, but this build has no Bluetooth support"};
+    if (set)
+        return {"none", "", "", "no Mule & Miner address is set in Settings"};
 
-    // D2: with neither set, the connected Mule & Miner whose ring is on.
+    // D2: with nothing named, the connected Mule & Miner whose ring is on.
     std::vector<const MuleUnitFacts*> on;
     for (const auto& m : mules)
         if (m.connected && m.ring_on && !m.ip.empty()) on.push_back(&m);

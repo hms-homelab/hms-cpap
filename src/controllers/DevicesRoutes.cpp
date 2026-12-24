@@ -10,6 +10,7 @@
 #include "services/BurstCollectorService.h"
 #include "services/AppleHealthIntake.h"
 #include "services/GarminService.h"
+#include "services/O2RingSource.h"
 #include "services/OscarHelperDiscovery.h"
 #include "services/WatchStore.h"
 #include "services/WatchView.h"
@@ -147,7 +148,10 @@ Json::Value sourceStatus() {
 Json::Value oximetryStatus() {
     Json::Value v(Json::objectValue);
     v["compiled"] = bleCompiled();
-    v["enabled"]  = g.config && g.config->o2ring.enabled;
+    v["enabled"]  = g.config && o2RingNamedInSettings(o2RingChoiceOf(
+                        g.config->o2ring.source, g.config->o2ring.enabled,
+                        g.config->o2ring.mode, g.config->o2ring.mule_url));
+    v["policy"]   = g.config ? g.config->o2ring.source : "auto";   // SDD-107 D7
     v["mode"]     = g.config ? g.config->o2ring.mode : "";
     v["url"]      = g.config ? g.config->o2ring.mule_url : "";
     OximetryService* svc = g.burst ? g.burst->getOximetryService() : nullptr;
@@ -232,7 +236,9 @@ Json::Value currentDevices(bool fresh) {
         in.source_url    = in.transport == "flashair" ? g.config->flashair_url : g.config->ezshare_url;
         in.format        = g.config->format;
         in.ezshare_range = g.config->ezshare_range;
-        in.o2_enabled    = g.config->o2ring.enabled;
+        in.o2_enabled    = o2RingNamedInSettings(o2RingChoiceOf(
+                               g.config->o2ring.source, g.config->o2ring.enabled,
+                               g.config->o2ring.mode, g.config->o2ring.mule_url));
         in.o2_mode       = g.config->o2ring.mode;
         in.o2_url        = g.config->o2ring.mule_url;
         in.as11_enabled  = g.config->airsense11_ble.enabled;

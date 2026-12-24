@@ -767,6 +767,7 @@ private:
     // web and Mule threads reach sit under o2_mtx_.
     /// The O2 ring settings as applied (Settings, o2ring.*).
     struct O2Settings {
+        std::string policy{"auto"};   // SDD-107 D7: "auto", "off" or "set"
         bool        enabled{false};
         std::string mode{"http"};
         std::string url;
@@ -1706,6 +1707,7 @@ private:
         std::string llm_provider, llm_endpoint, llm_model, llm_api_key;
         std::string device_id, device_name;
         int burst_interval = 0;
+        std::string o2ring_source{"auto"};
         bool o2ring_enabled = false;
         std::string o2ring_mode, o2ring_mule_url;
         bool o2ring_set_clock = true;
@@ -1748,7 +1750,7 @@ private:
     std::vector<MuleUnitFacts> muleUnits() const;
     /// SDD-107 D5: a ring file was stored: the night a Mule & Miner streamed
     /// takes the recording in its SA2.
-    void onRingStored(const std::string& night, const OximetrySession& session);
+    void onRingStored(const std::string& night);
     void initAirSense11();
     /// SDD-071: the capture setting onto the running Bluetooth client.
     void applyAirSense11Capture(bool on);

@@ -35,16 +35,38 @@ struct O2RingSource {
     bool operator!=(const O2RingSource& o) const { return !(*this == o); }
 };
 
+/// What Settings asks of the O2 ring (SDD-107 D7). `policy` is "auto" (the
+/// default, and what a configuration with no o2ring.source means), "off", or
+/// "set". The other fields are Settings' own; `url` is the address after the
+/// environment's fallback has been applied.
+struct O2RingChoice {
+    std::string policy{"auto"};
+    bool        enabled{false};   // o2ring.enabled
+    std::string mode{"http"};     // o2ring.mode: "http" or "ble"
+    std::string url;              // o2ring.mule_url, or the environment's; "" for none
+};
+
+/// The choice the o2ring.* settings make, with the address already resolved.
+inline O2RingChoice o2RingChoiceOf(const std::string& policy, bool enabled, const std::string& mode,
+                                   const std::string& url) {
+    return O2RingChoice{policy, enabled, mode, url};
+}
+
+/// Whether Settings names a ring to read, the way a configuration always has:
+/// under "set" always; under "auto" when the checkbox is on or an address is
+/// given (both turn a named ring on, as before); never under "off".
+bool o2RingNamedInSettings(const O2RingChoice& choice);
+
 /// The ring source for this host.
-///   ble_set       Settings says direct Bluetooth (o2ring.mode == "ble")
+///   choice        what Settings asks (see O2RingChoice)
 ///   ble_compiled  this build has Bluetooth
-///   mule_url      the address Settings gives, or the environment's; "" for none
 ///   mules         every Mule & Miner this host knows
-/// A source set in Settings always wins and is never replaced by a Mule &
-/// Miner (D1). With neither set, the one connected Mule & Miner whose ring is
-/// on is the source, read on its own address (D2). Two with the ring on: none,
-/// and the reason says to pick one.
-O2RingSource resolveO2RingSource(bool ble_set, bool ble_compiled, const std::string& mule_url,
+/// "off" gives none, whatever else is connected. A source named in Settings
+/// always wins and is never replaced by a Mule & Miner (D1). Under "auto" with
+/// nothing named, the one connected Mule & Miner whose ring is on is the source,
+/// read on its own address (D2). Two with the ring on: none, and the reason
+/// says to pick one. Under "set" with no address, there is no default: none.
+O2RingSource resolveO2RingSource(const O2RingChoice& choice, bool ble_compiled,
                                  const std::vector<MuleUnitFacts>& mules);
 
 /// When the default (Mule & Miner) source asks for its ring files (SDD-107 D3).

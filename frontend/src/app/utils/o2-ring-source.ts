@@ -10,6 +10,8 @@ export interface O2RingSourceView {
   reason?: string;
   enabled?: boolean;
   mode?: string;
+  /** SDD-107 D7: the source Settings asks for: 'auto', 'off' or 'set'. */
+  policy?: 'auto' | 'off' | 'set';
   /** The connected Mule & Miners whose O2 ring is on. */
   mule_ring_on?: string[];
 }
@@ -27,6 +29,8 @@ export function o2RingSourceLine(
     case 'url':
       return { key: 'settings.o2ring.sourceUrl', params: { address: v.url ?? '' } };
     default:
+      // SDD-107 D7: "off" reads nothing by choice, not for want of a source.
+      if (v.policy === 'off') return { key: 'settings.o2ring.sourceOffHint', params: {} };
       return { key: 'settings.o2ring.sourceNone', params: {} };
   }
 }

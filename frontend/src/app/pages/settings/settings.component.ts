@@ -292,15 +292,22 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
           <div class="section-header" (click)="toggle('o2ring')">
             <span class="chevron" [class.open]="open['o2ring']">&#9654;</span>
             {{ 'settings.o2ring.heading' | translate }}
-            <span class="badge" *ngIf="!config.o2ring?.enabled">{{ 'settings.tag.optional' | translate }}</span>
+            <span class="badge" *ngIf="config.o2ring?.source !== 'set'">{{ 'settings.tag.optional' | translate }}</span>
           </div>
           <div class="section-body" *ngIf="open['o2ring']">
-            <p class="devices-link" *ngIf="config.o2ring.enabled">
+            <p class="devices-link" *ngIf="config.o2ring.source !== 'off'">
               <a routerLink="/devices">{{ 'settings.devicesLink' | translate }}</a>
             </p>
-            <label class="toggle-row">
-              {{ 'settings.o2ring.enabled' | translate }}
-              <input type="checkbox" [(ngModel)]="config.o2ring.enabled" name="o2ring_enabled" />
+            <label>
+              {{ 'settings.o2ring.source' | translate }}
+              <select [(ngModel)]="config.o2ring.source" name="o2ring_source">
+                <option value="auto">{{ 'settings.o2ring.sourceAuto' | translate }}</option>
+                <option value="off">{{ 'settings.o2ring.sourceOff' | translate }}</option>
+                <option value="set">{{ 'settings.o2ring.sourceSet' | translate }}</option>
+              </select>
+              <span class="hint" *ngIf="config.o2ring.source === 'auto'">{{ 'settings.o2ring.sourceAutoHint' | translate }}</span>
+              <span class="hint" *ngIf="config.o2ring.source === 'off'">{{ 'settings.o2ring.sourceOffHint' | translate }}</span>
+              <span class="hint" *ngIf="config.o2ring.source === 'set'">{{ 'settings.o2ring.sourceSetHint' | translate }}</span>
             </label>
             <p class="hint o2-source" *ngIf="o2Source">{{ o2SourceText() }}</p>
             <div class="o2-mule-note" *ngIf="o2MuleToSwitchOff">
@@ -311,7 +318,7 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
               <span class="hint" *ngIf="o2MuleOffSent">{{ 'settings.o2ring.muleOffSent' | translate }}</span>
               <span class="hint" *ngIf="o2MuleOffFailed" style="color: #ef4444;">{{ 'settings.o2ring.muleOffFailed' | translate }}</span>
             </div>
-            <ng-container *ngIf="config.o2ring.enabled">
+            <ng-container *ngIf="config.o2ring.source !== 'off'">
               <label>
                 {{ 'settings.o2ring.mode' | translate }}
                 <select [(ngModel)]="config.o2ring.mode" name="o2ring_mode">
@@ -2194,8 +2201,10 @@ export class SettingsComponent implements OnInit, OnDestroy {
       cfg.ml_training = { enabled: false, schedule: 'weekly', model_dir: '', min_days: 30, max_training_days: 0 };
     }
     if (!cfg.o2ring) {
-      cfg.o2ring = { enabled: false, mode: 'http', mule_url: '' };
+      cfg.o2ring = { source: 'auto', enabled: false, mode: 'http', mule_url: '' };
     }
+    // SDD-107 D7: a server before the source existed reads as the default.
+    if (cfg.o2ring.source === undefined) cfg.o2ring.source = 'auto';
     if (cfg.o2ring.set_clock === undefined) cfg.o2ring.set_clock = true;
     if (!cfg.airsense11_ble) {
       cfg.airsense11_ble = { enabled: false, address: '', capture: false, live_stats: false, strict_stream_gaps: false };

@@ -56,9 +56,10 @@ public:
     void setArchiveDirProvider(std::function<std::string()> p) { archive_dir_ = std::move(p); }
 
     /// SDD-107 D5: runs after a ring file is stored, with the night it is
-    /// filed under (the ring's own night rule) and the file as parsed. Inside
-    /// collect(), on its thread, after the database has the file.
-    using StoredHook = std::function<void(const std::string& night, const OximetrySession& session)>;
+    /// filed under (the ring's own night rule). Inside collect(), on its
+    /// thread, after the database has the file; the night's recording is read
+    /// back from the database, so the hook needs nothing else.
+    using StoredHook = std::function<void(const std::string& night)>;
     void setStoredHook(StoredHook hook) { stored_hook_ = std::move(hook); }
 
     /// Writes [bytes] to <archive_dir>/DATALOG/<basename of filename>. Returns

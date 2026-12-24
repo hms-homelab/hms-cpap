@@ -109,6 +109,13 @@
       "muleOffButton": "O2-Ring des Mule & Miner ausschalten",
       "muleOffSent": "Gesendet. Der Miner des Mule & Miner startet neu, mit ausgeschaltetem O2-Ring.",
       "muleOffFailed": "Der Mule & Miner hat die Änderung nicht übernommen. Versuchen Sie es erneut auf der Seite „Geräte“.",
+      "source": "O2-Ring auslesen über",
+      "sourceAuto": "Automatisch",
+      "sourceOff": "Aus",
+      "sourceSet": "Unten festgelegt",
+      "sourceAutoHint": "Nutzt die unten eingetragene Adresse oder Bluetooth, falls eine eingetragen ist; sonst den Mule & Miner, der mit eingeschaltetem O2-Ring verbunden ist.",
+      "sourceOffHint": "Es wird kein O2-Ring gelesen. Der Ring eines Mule & Miner bleibt unberührt.",
+      "sourceSetHint": "Liest nur die unten eingetragene Adresse oder Bluetooth. Ein Mule & Miner wird nicht genutzt.",
       "setClockHint": "Ein O2Ring-S, der mehr als eine Minute von der Ringuhr abweicht, wird darauf gestellt, nie während einer Messung. Die Ringuhr finden Sie auf der Seite „Geräte“. Steht „Ringuhr“ auf „Wie dieser Computer“ oder auf einem festen Versatz, werden nur Abweichungen bis 14 Minuten korrigiert; mit einer Zeitzone jede Abweichung."
     },
     "garmin": {

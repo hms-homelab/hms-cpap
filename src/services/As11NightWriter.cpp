@@ -523,8 +523,38 @@ int64_t As11NightWriter::labelMsOf(const std::string& serial, int64_t utc_ms) co
     return static_cast<int64_t>(wall::labelOf(tm)) * 1000 + frac;
 }
 
-int As11NightWriter::applyRingRecording(const std::string& serial, const std::string& night,
-                                        const std::vector<RingReading>& readings) {
+void As11NightWriter::setRingReader(RingNightReader reader) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    ring_reader_ = std::move(reader);
+    ring_night_.clear();
+    ring_readings_.clear();
+}
+
+void As11NightWriter::setRingMachines(std::set<std::string> serials) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    ring_machines_ = std::move(serials);
+}
+
+bool As11NightWriter::loadRingNight(const std::string& night, bool reload) {
+    if (!reload && night == ring_night_) return true;
+    ring_night_.clear();
+    ring_readings_.clear();
+    if (!ring_reader_) {
+        ring_night_ = night;   // no database: this night has no recording, and that is cached too
+        return true;
+    }
+    try {
+        ring_readings_ = ring_reader_(night);
+        ring_night_ = night;
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "As11: the O2 ring's recording of " << night << " could not be read: "
+                  << e.what() << std::endl;
+        return false;
+    }
+}
+
+int As11NightWriter::rewriteRingNight(const std::string& serial, const std::string& night) {
     int written = 0;
     std::function<void(const std::string&)> hook;
     {
@@ -533,7 +563,10 @@ int As11NightWriter::applyRingRecording(const std::string& serial, const std::st
         bool streamed = false;
         for (const auto& s : m.segments) streamed = streamed || (s.night == night && !s.starts.empty());
         if (!streamed) return 0;   // no stream of this night: nothing to replace
-        ring_[serial + '/' + night] = readings;
+        // A failed read leaves the SA2 files as they are, rather than writing
+        // them again without the recording.
+        if (!loadRingNight(night, /*reload=*/true)) return 0;
+        ring_machines_.insert(serial);
         for (auto& s : m.segments) {
             if (s.night != night || s.starts.empty()) continue;
             writeSegment(serial, s);
@@ -752,10 +785,12 @@ void As11NightWriter::writeSegment(const std::string& serial, const Segment& seg
     }
     // SDD-107 D5: the ring's own recording takes the seconds it covers over
     // this segment's span; the seconds it does not cover keep the stream's.
-    if (const auto ring = ring_.find(serial + '/' + seg.night); ring != ring_.end()) {
+    // A failed read here writes the stream's values; the next write reads again.
+    if (ring_machines_.count(serial) && loadRingNight(seg.night, /*reload=*/false) &&
+        !ring_readings_.empty()) {
         const int64_t off = labelMsOf(serial, t0) - t0;   // a label minus the UTC instant
         int64_t covered = 0;
-        for (const auto& r : ring->second) {
+        for (const auto& r : ring_readings_) {
             const int64_t at = r.label_ms - off;
             if (at < t0 || at >= t_end) continue;
             const int64_t end = std::min(t_end, at + std::max<int64_t>(r.span_ms, 1000));

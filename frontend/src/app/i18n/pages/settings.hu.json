@@ -109,6 +109,13 @@
       "muleOffButton": "A Mule & Miner O2-gyűrűjének kikapcsolása",
       "muleOffSent": "Elküldve. A Mule & Miner minere újraindul, az O2-gyűrű kikapcsolt állapotában.",
       "muleOffFailed": "A Mule & Miner nem fogadta el a módosítást. Próbálja újra az Eszközök oldalról.",
+      "source": "Az O2-gyűrű forrása",
+      "sourceAuto": "Automatikus",
+      "sourceOff": "Ki",
+      "sourceSet": "Lent megadott",
+      "sourceAutoHint": "A lent megadott címet vagy Bluetooth-t használja, ha van ilyen; egyébként a csatlakoztatott, O2-gyűrűjét bekapcsolt Mule & Minert.",
+      "sourceOffHint": "Nem olvasódik O2-gyűrű. Egy Mule & Miner gyűrűje nem változik.",
+      "sourceSetHint": "Csak a lent megadott címet vagy Bluetooth-t olvassa. Mule & Miner nem kerül használatba.",
       "setClockHint": "A gyűrű órájának idejétől egy percnél jobban eltérő O2Ring-S erre az időre áll át, mérés közben soha. A gyűrű órája az Eszközök oldalon állítható. Ha a gyűrű órája „Ugyanaz, mint a gép órája” vagy „Rögzített eltérés”, csak a legfeljebb 14 perces eltérés javul; „Időzóna” esetén bármekkora."
     },
     "garmin": {

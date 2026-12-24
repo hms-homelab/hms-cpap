@@ -109,6 +109,13 @@
       "muleOffButton": "Apagar el anillo O2 del Mule & Miner",
       "muleOffSent": "Enviado. El miner del Mule & Miner se reinicia con el anillo O2 apagado.",
       "muleOffFailed": "El Mule & Miner no aceptó el cambio. Vuelve a intentarlo desde la página Dispositivos.",
+      "source": "Leer el anillo O2 desde",
+      "sourceAuto": "Automático",
+      "sourceOff": "Desactivado",
+      "sourceSet": "Según lo indicado abajo",
+      "sourceAutoHint": "Usa la dirección o el Bluetooth indicados abajo si hay alguno; si no, el Mule & Miner conectado con su anillo O2 encendido.",
+      "sourceOffHint": "No se lee ningún anillo O2. El anillo de un Mule & Miner no se toca.",
+      "sourceSetHint": "Lee solo la dirección o el Bluetooth indicados abajo. No se usa ningún Mule & Miner.",
       "setClockHint": "Un O2Ring-S con más de un minuto de diferencia respecto al reloj del anillo se ajusta a él, nunca mientras está midiendo. El reloj del anillo está en la página Dispositivos. Con el reloj del anillo en Igual que el reloj del equipo o en Desfase fijo, solo se corrigen diferencias de hasta 14 minutos; con una Zona horaria, cualquier diferencia."
     },
     "garmin": {

@@ -46,6 +46,7 @@
 #include "utils/ArchiveRecordCount.h"
 #include "services/OximetryImport.h"
 #include "services/O2RingFileWatch.h"
+#include "services/OximetryRingNight.h"
 #include "services/RemovedNights.h"
 #include "services/SetupService.h"
 #include "services/Ds2ReadTime.h"
@@ -588,6 +589,7 @@ std::shared_ptr<O2RingBleClient> makeO2RingBleClient(bool set_clock) {
 void BurstCollectorService::initO2Ring() {
     O2Settings cfg;
     if (app_config_) {
+        cfg.policy    = app_config_->o2ring.source;
         cfg.enabled   = app_config_->o2ring.enabled;
         cfg.mode      = app_config_->o2ring.mode;
         cfg.url       = app_config_->o2ring.mule_url;
@@ -613,17 +615,26 @@ O2RingSource BurstCollectorService::resolveO2Ring(const std::vector<MuleUnitFact
 #else
     const bool ble_compiled = false;
 #endif
-    O2RingSource src = resolveO2RingSource(o2_cfg_.mode == "ble", ble_compiled, url, mules);
-    // Direct Bluetooth runs only while O2 Ring Oximetry is on. Its choice is
-    // kept either way: a Mule & Miner does not take its place (D1).
-    if (src.source == "ble" && !o2_cfg_.enabled)
-        return O2RingSource{"none", "", "", "O2 Ring Oximetry is off in Settings"};
-    return src;
+    return resolveO2RingSource(
+        o2RingChoiceOf(o2_cfg_.policy, o2_cfg_.enabled, o2_cfg_.mode, url), ble_compiled, mules);
 }
 
 void BurstCollectorService::refreshO2Ring(bool force) {
     const auto mules = muleUnits();
     const O2RingSource src = resolveO2Ring(mules);
+    // SDD-107 D5: every machine a Mule & Miner streams takes a stored ring
+    // recording of its nights. Set each cycle, so a restart is covered.
+    {
+        std::set<std::string> machines;
+        for (const auto& m : mules)
+            if (!m.machine.empty()) machines.insert(m.machine);
+        std::shared_ptr<As11NightWriter> writer;
+        {
+            std::lock_guard<std::mutex> lk(airsense11_mtx_);
+            writer = as11_night_writer_;
+        }
+        if (writer) writer->setRingMachines(std::move(machines));
+    }
     // Only the burst thread writes o2_source_ and o2_mule_streaming_, so it
     // reads them here without the lock.
     o2_mule_streaming_ = false;
@@ -674,8 +685,7 @@ void BurstCollectorService::buildO2Ring(const O2RingSource& src) {
     oximetry_service_->setArchiveDirProvider(
         [] { return ConfigManager::get("CPAP_ARCHIVE_DIR", ""); });
     // SDD-107 D5: a stored ring file reaches the night a Mule & Miner streamed.
-    oximetry_service_->setStoredHook(
-        [this](const std::string& night, const OximetrySession& session) { onRingStored(night, session); });
+    oximetry_service_->setStoredHook([this](const std::string& night) { onRingStored(night); });
 }
 
 void BurstCollectorService::setMuleUnits(std::function<std::vector<MuleUnitFacts>()> units) {
@@ -710,6 +720,7 @@ Json::Value BurstCollectorService::o2RingSource() const {
     v["serial"]  = src.serial;
     v["url"]     = src.url;
     v["reason"]  = src.reason;
+    v["policy"]  = cfg.policy;   // SDD-107 D7: "auto", "off" or "set"
     v["enabled"] = cfg.enabled;
     v["mode"]    = cfg.mode;
     // D4: the Mule & Miners connected with their O2 ring on.
@@ -720,30 +731,17 @@ Json::Value BurstCollectorService::o2RingSource() const {
     return v;
 }
 
-void BurstCollectorService::onRingStored(const std::string& night, const OximetrySession& s) {
+void BurstCollectorService::onRingStored(const std::string& night) {
     std::shared_ptr<As11NightWriter> writer;
     {
         std::lock_guard<std::mutex> lk(airsense11_mtx_);
         writer = as11_night_writer_;
     }
     if (!writer) return;
-    const int64_t span_ms = s.sample_interval > 0 ? static_cast<int64_t>(s.sample_interval * 1000.0) : 1000;
-    std::vector<RingReading> readings;
-    readings.reserve(s.samples.size());
-    for (const auto& x : s.samples) {
-        if (!x.valid()) continue;
-        RingReading r;
-        r.label_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                         x.timestamp.time_since_epoch()).count();
-        r.spo2       = x.spo2;
-        r.heart_rate = x.heart_rate;
-        r.span_ms    = span_ms;
-        readings.push_back(r);
-    }
-    if (readings.empty()) return;
+    // The recording itself is read back from the database by the writer.
     for (const auto& u : muleUnits()) {
         if (u.machine.empty()) continue;
-        const int n = writer->applyRingRecording(u.machine, night, readings);
+        const int n = writer->rewriteRingNight(u.machine, night);
         if (n > 0)
             std::cout << "O2Ring: night " << night << " of " << u.machine << " (Mule & Miner "
                       << u.serial << "): " << n << " segment(s) rewritten from the ring's recording"
@@ -767,6 +765,14 @@ std::shared_ptr<IAs11NightSink> BurstCollectorService::getAs11NightSink() {
         // reloadConfig().
         as11_night_writer_ = std::make_shared<As11NightWriter>(AppConfig::dataDir(), hostLocalClock(),
             app_config_ && app_config_->airsense11_ble.strict_stream_gaps);
+        // SDD-107 D5: a night's O2 ring recording is read back from the database
+        // every time its SA2 is written, so it survives a restart.
+        if (db_service_) {
+            std::shared_ptr<IDatabase> db = db_service_;
+            as11_night_writer_->setRingReader([db](const std::string& night) {
+                return ringReadingsOfNight(*db, night);
+            });
+        }
         // SDD-057 D9: a night whose files are complete is imported by the
         // worker, whichever source streamed it. Only a flag here: the hook
         // runs on the stream's thread.
@@ -889,7 +895,11 @@ std::vector<std::string> BurstCollectorService::ds2NightSources() const {
         std::lock_guard<std::mutex> lk(ds2_src_mtx_);
         s = ds2_sources_heard_;
     }
-    if (app_config_ && app_config_->o2ring.enabled) s.insert("o2ring");
+    if (app_config_ && o2RingNamedInSettings(o2RingChoiceOf(app_config_->o2ring.source,
+                                                            app_config_->o2ring.enabled,
+                                                            app_config_->o2ring.mode,
+                                                            app_config_->o2ring.mule_url)))
+        s.insert("o2ring");
     return {s.begin(), s.end()};
 }
 
@@ -6820,6 +6830,7 @@ void BurstCollectorService::snapshotConfig(ConfigSnapshot& snap) {
     snap.device_id = app_config_->device_id;
     snap.device_name = app_config_->device_name;
     snap.burst_interval = app_config_->burst_interval;
+    snap.o2ring_source = app_config_->o2ring.source;
     snap.o2ring_enabled = app_config_->o2ring.enabled;
     snap.o2ring_mode = app_config_->o2ring.mode;
     snap.o2ring_mule_url = app_config_->o2ring.mule_url;
@@ -7115,17 +7126,18 @@ void BurstCollectorService::reloadConfig() {
     }
 
     // O2 Ring
-    if (nc.o2ring_enabled != last_config_.o2ring_enabled ||
+    if (nc.o2ring_source != last_config_.o2ring_source ||
+        nc.o2ring_enabled != last_config_.o2ring_enabled ||
         nc.o2ring_mule_url != last_config_.o2ring_mule_url ||
         nc.o2ring_mode != last_config_.o2ring_mode ||
         nc.o2ring_set_clock != last_config_.o2ring_set_clock) {
         // SDD-107: the same resolution as at start; the source it gives is
         // logged when it is built.
-        std::cout << "Config reload: O2Ring settings changed (enabled="
-                  << (nc.o2ring_enabled ? "on" : "off") << ", mode=" << nc.o2ring_mode << ")"
-                  << std::endl;
-        applyO2Ring(O2Settings{nc.o2ring_enabled, nc.o2ring_mode, nc.o2ring_mule_url,
-                               nc.o2ring_set_clock},
+        std::cout << "Config reload: O2Ring settings changed (source=" << nc.o2ring_source
+                  << ", enabled=" << (nc.o2ring_enabled ? "on" : "off")
+                  << ", mode=" << nc.o2ring_mode << ")" << std::endl;
+        applyO2Ring(O2Settings{nc.o2ring_source, nc.o2ring_enabled, nc.o2ring_mode,
+                               nc.o2ring_mule_url, nc.o2ring_set_clock},
                     true);
     }
 

@@ -168,7 +168,7 @@ OximetryService::CollectResult OximetryService::collect() {
                 saved_nights_.insert(oximetryNightOf(session->start_time));
             }
             // SDD-107 D5: the night a Mule & Miner streamed takes this recording.
-            if (stored_hook_) stored_hook_(oximetryNightOf(session->start_time), *session);
+            if (stored_hook_) stored_hook_(oximetryNightOf(session->start_time));
             if (archive_dir_) {
                 const std::string dir = archive_dir_();
                 if (!dir.empty()) {

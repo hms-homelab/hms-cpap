@@ -11,8 +11,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1065,6 +1067,25 @@ RingReading ringAt(int64_t utc_ms, int spo2, int hr) {
     r.span_ms = 1000;
     return r;
 }
+
+// A reader that hands back the same readings for any night, as a database
+// holding that one recording would.
+As11NightWriter::RingNightReader readerOf(std::vector<RingReading> readings) {
+    return [readings](const std::string&) { return readings; };
+}
+
+std::string readAll(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+std::vector<double> sa2Spo2(const fs::path& sa2) {
+    cpapdash::parser::EDFFile edf;
+    EXPECT_TRUE(edf.open(sa2.string()));
+    std::vector<double> spo2;
+    edf.readSignal(edf.findSignal("SpO2.1s"), spo2);
+    return spo2;
+}
 }  // namespace
 
 TEST_F(NightTest, ARingRecordingTakesTheSecondsItCoversAndTheStreamKeepsTheRest) {
@@ -1074,7 +1095,8 @@ TEST_F(NightTest, ARingRecordingTakesTheSecondsItCoversAndTheStreamKeepsTheRest)
     w.onStreamEnd(kSerial);
     std::vector<RingReading> ring;
     for (int i = 5; i < 10; i++) ring.push_back(ringAt(kT0 + i * 1000, 88, 70));
-    EXPECT_EQ(w.applyRingRecording(kSerial, "20261016", ring), 1);
+    w.setRingReader(readerOf(ring));
+    EXPECT_EQ(w.rewriteRingNight(kSerial, "20261016"), 1);
 
     cpapdash::parser::EDFFile edf;
     ASSERT_TRUE(edf.open((night() / "20261016_220000_SA2.edf").string()));
@@ -1096,7 +1118,8 @@ TEST_F(NightTest, ARingRecordingGivesAStreamWithNoSpO2AnSa2ForTheSecondsItCovers
         w.onBlock(second(kT0 + i * 1000, {{kLeak, 200}}));
     w.onStreamEnd(kSerial);
     EXPECT_FALSE(fs::exists(night() / "20261016_220000_SA2.edf"));
-    EXPECT_EQ(w.applyRingRecording(kSerial, "20261016", {ringAt(kT0 + 3000, 91, 58)}), 1);
+    w.setRingReader(readerOf({ringAt(kT0 + 3000, 91, 58)}));
+    EXPECT_EQ(w.rewriteRingNight(kSerial, "20261016"), 1);
 
     cpapdash::parser::EDFFile edf;
     ASSERT_TRUE(edf.open((night() / "20261016_220000_SA2.edf").string()));
@@ -1111,6 +1134,73 @@ TEST_F(NightTest, ARingRecordingForANightNotStreamedIsKeptNowhere) {
     for (int i = 0; i < 10; i++)
         w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
     w.onStreamEnd(kSerial);
-    EXPECT_EQ(w.applyRingRecording(kSerial, "20990101", {ringAt(kT0, 90, 60)}), 0);
+    w.setRingReader(readerOf({ringAt(kT0, 90, 60)}));
+    EXPECT_EQ(w.rewriteRingNight(kSerial, "20990101"), 0);
     EXPECT_FALSE(fs::exists(dir_ / "as11" / kSerial / "DATALOG" / "20990101"));
+}
+
+// SDD-107 D5: the recording comes from the reader each time, so a new writer
+// (a restart) that reads the same database writes the same SA2.
+TEST_F(NightTest, ARingRecordingSurvivesARestart) {
+    const std::vector<RingReading> ring = {ringAt(kT0 + 5000, 88, 70), ringAt(kT0 + 6000, 88, 70)};
+    {
+        auto w = writer();
+        for (int i = 0; i < 10; i++)
+            w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+        w.onStreamEnd(kSerial);
+        w.setRingReader(readerOf(ring));
+        ASSERT_EQ(w.rewriteRingNight(kSerial, "20261016"), 1);
+    }
+    // The process restarts: a fresh writer on the same folder, with nothing in
+    // memory. Its rewrite reads the recording again and writes it.
+    auto after = writer();
+    after.setRingReader(readerOf(ring));
+    ASSERT_EQ(after.rewriteRingNight(kSerial, "20261016"), 1);
+
+    const auto spo2 = sa2Spo2(night() / "20261016_220000_SA2.edf");
+    ASSERT_GE(spo2.size(), 10u);
+    for (int i = 0; i < 10; i++)
+        EXPECT_DOUBLE_EQ(spo2[i], (i == 5 || i == 6) ? 88.0 : 96.0) << "second " << i;
+}
+
+// The night's readings are read once per night, not for every live write:
+// the writes after a rewrite use what it read.
+TEST_F(NightTest, ALiveWriteAfterARingRecordingKeepsItAndReadsOnce) {
+    auto w = writer();
+    int reads = 0;
+    const std::vector<RingReading> ring = {ringAt(kT0 + 5000, 88, 70), ringAt(kT0 + 6000, 88, 70)};
+    w.setRingReader([&](const std::string&) {
+        reads++;
+        return ring;
+    });
+    for (int i = 0; i < 10; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    ASSERT_EQ(w.rewriteRingNight(kSerial, "20261016"), 1);
+    for (int i = 10; i < 20; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+
+    EXPECT_EQ(reads, 1) << "the rewrite read it; the live writes after it did not";
+    const auto spo2 = sa2Spo2(night() / "20261016_220000_SA2.edf");
+    ASSERT_GE(spo2.size(), 20u);
+    for (int i = 0; i < 20; i++)
+        EXPECT_DOUBLE_EQ(spo2[i], (i == 5 || i == 6) ? 88.0 : 96.0) << "second " << i;
+}
+
+// A failed read leaves the night's SA2 as it was on disk, not rewritten
+// without the recording.
+TEST_F(NightTest, AFailedReadLeavesTheSa2AsItWas) {
+    auto w = writer();
+    for (int i = 0; i < 10; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+    const auto sa2 = night() / "20261016_220000_SA2.edf";
+    const std::string before = readAll(sa2);
+    ASSERT_FALSE(before.empty());
+
+    w.setRingReader([](const std::string&) -> std::vector<RingReading> {
+        throw std::runtime_error("database unavailable");
+    });
+    EXPECT_EQ(w.rewriteRingNight(kSerial, "20261016"), 0);
+    EXPECT_EQ(readAll(sa2), before);
 }

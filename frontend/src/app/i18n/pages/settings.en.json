@@ -109,6 +109,13 @@
       "muleOffButton": "Turn off the Mule & Miner's O2 ring",
       "muleOffSent": "Sent. The Mule & Miner's miner restarts with its O2 ring off.",
       "muleOffFailed": "The Mule & Miner did not take the change. Try again from the Devices page.",
+      "source": "Read the O2 ring from",
+      "sourceAuto": "Automatic",
+      "sourceOff": "Off",
+      "sourceSet": "Set below",
+      "sourceAutoHint": "Uses the address or Bluetooth set below if one is filled in; otherwise the Mule & Miner that is connected with its O2 ring on.",
+      "sourceOffHint": "No O2 ring is read. A Mule & Miner's ring is left alone.",
+      "sourceSetHint": "Reads only the address or Bluetooth set below. A Mule & Miner is not used.",
       "setClockHint": "An O2Ring-S more than a minute off the Ring clock's time is set to it, never while it is measuring. The Ring clock is on the Devices page. With Ring clock set to Same as the Machine clock or a Fixed offset, only differences up to 14 minutes are corrected; with a Time zone, any difference is."
     },
     "garmin": {

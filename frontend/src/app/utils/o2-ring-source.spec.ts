@@ -21,6 +21,11 @@ test('nothing set and no Mule & Miner: the none line; no view: no line', () => {
   assert.equal(o2RingSourceLine(null), null);
 });
 
+test('D7: a source switched off in Settings says so, rather than that nothing is set', () => {
+  assert.equal(o2RingSourceLine({ source: 'none', policy: 'off' })?.key, 'settings.o2ring.sourceOffHint');
+  assert.equal(o2RingSourceLine({ source: 'none', policy: 'set' })?.key, 'settings.o2ring.sourceNone');
+});
+
 test('D4: the offer appears only when this host reads over Bluetooth and a Mule ring is on', () => {
   assert.equal(muleRingToSwitchOff({ source: 'ble', mule_ring_on: ['FE-C3-00000105'] }), 'FE-C3-00000105');
   assert.equal(muleRingToSwitchOff({ source: 'ble', mule_ring_on: [] }), '');
