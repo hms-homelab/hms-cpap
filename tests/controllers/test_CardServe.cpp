@@ -11,6 +11,7 @@
 #include "controllers/CardServeRoutes.h"
 #include "remote/Channel.h"
 #include "services/CardTree.h"
+#include "utils/AppConfig.h"
 #include "utils/TimeCompat.h"
 #include "web/SpaShell.h"
 
@@ -419,4 +420,29 @@ TEST_F(CardServeHttp, EzShareClientListsAndDownloadsTheServedCardByteForByte) {
     ASSERT_TRUE(client.downloadFileRange("20261216", "20261216_010203_BRP.edf", (out / "rmid.edf").string(),
                                          1234, got));
     EXPECT_EQ(readFile(out / "rmid.edf"), whole);
+}
+
+// The switch as the Settings page and the wizard send it.
+TEST(CardServeSetting, ASavedSwitchIsTakenBothWays) {
+    AppConfig config;
+    Json::Value body;
+    body["serve_cards"]["enabled"] = true;
+    applyCardServeSetting(body, config);
+    EXPECT_TRUE(config.serve_cards.enabled);
+
+    body["serve_cards"]["enabled"] = false;
+    applyCardServeSetting(body, config);
+    EXPECT_FALSE(config.serve_cards.enabled);
+}
+
+TEST(CardServeSetting, ABodyWithoutTheSwitchLeavesItAsItWas) {
+    AppConfig config;
+    config.serve_cards.enabled = true;
+    Json::Value body(Json::objectValue);
+    applyCardServeSetting(body, config);
+    EXPECT_TRUE(config.serve_cards.enabled);
+
+    body["serve_cards"] = Json::Value(Json::objectValue);
+    applyCardServeSetting(body, config);
+    EXPECT_TRUE(config.serve_cards.enabled);
 }
