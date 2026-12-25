@@ -81,6 +81,9 @@ export interface AppConfig {
     /** Set a drifted O2Ring-S to the time now, when it is not measuring.
      *  Direct Bluetooth only. */
     set_clock?: boolean;
+    /** SDD-107 D7: 'auto' (default; a named ring, else a connected Mule & Miner's),
+     *  'off' (no ring), or 'set' (the mode and mule_url below only). */
+    source: 'auto' | 'off' | 'set';
     enabled: boolean;
     mode: string;          // 'http' | 'ble'
     mule_url: string;      // for HTTP mode

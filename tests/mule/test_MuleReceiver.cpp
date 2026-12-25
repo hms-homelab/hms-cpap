@@ -68,12 +68,14 @@ as11::StreamBlock tenSeconds(int64_t start) {
 // `down`; `on_down` sees each frame as it is sent.
 class FakeUnit {
 public:
-    FakeUnit(MuleService& svc, std::string serial = kUnit) : svc_(svc), serial_(std::move(serial)) {
+    // `ip`: the connection's peer address, where the unit's control server answers (SDD-107).
+    FakeUnit(MuleService& svc, std::string serial = kUnit, std::string ip = {})
+        : svc_(svc), serial_(std::move(serial)) {
         conn_ = svc_.open(serial_, [this](const std::string& t) {
             down.push_back(parse(t));
             if (on_down) on_down(down.back());
             return true;
-        });
+        }, ip);
     }
     ~FakeUnit() { close(); }
     void close() {
@@ -1168,4 +1170,57 @@ TEST(MulePosixTz, DaylightRulesAndFixedZones) {
     const auto wc = (*clock)(kT0);
     EXPECT_EQ(wc.day, 16);
     EXPECT_EQ(wc.hour, 23);
+}
+
+// SDD-107 D2: the O2 ring choice reads each unit's live session, its ring
+// switch and whether its night is open, with the address its connection came from.
+TEST_F(MuleReceiverTest, UnitsReportTheSessionTheRingSwitchAndTheOpenNight) {
+    auto find = [&](const std::string& serial) {
+        for (const auto& u : svc_->units())
+            if (u.serial == serial) return u;
+        return MuleUnitFacts{};
+    };
+    FakeUnit unit(*svc_, kUnit, "192.168.2.30");
+    unit.hello(/*streaming=*/true);
+    unit.block(tenSeconds(kT0));
+    MuleUnitFacts u = find(kUnit);
+    EXPECT_TRUE(u.connected);
+    EXPECT_TRUE(u.ring_on);
+    EXPECT_TRUE(u.night_open);
+    EXPECT_EQ(u.ip, "192.168.2.30");
+    EXPECT_FALSE(u.machine.empty());
+    unit.close();
+    u = find(kUnit);
+    EXPECT_FALSE(u.connected) << "a unit whose session closed is not the default";
+}
+
+TEST_F(MuleReceiverTest, ARingSwitchedOffIsReportedOff) {
+    FakeUnit unit(*svc_, kUnit, "192.168.2.30");
+    Json::Value s = FakeUnit::state(false, 0);
+    s["o2_enabled"] = false;
+    Json::Value f(Json::objectValue);
+    f["t"]      = "state";
+    f["state"]  = s;
+    f["result"] = Json::nullValue;
+    unit.text(f);
+    bool ring_on = true;
+    for (const auto& u : svc_->units())
+        if (u.serial == kUnit) ring_on = u.ring_on;
+    EXPECT_FALSE(ring_on);
+}
+
+// SDD-107 D3: the host hears once that a night landed; nothing lands during the night.
+TEST_F(MuleReceiverTest, TheNightLandedHookRunsOnceWhenTheNightLands) {
+    std::vector<std::string> landed;
+    svc_->setNightLandedHook([&](const std::string& serial) { landed.push_back(serial); });
+    FakeUnit unit(*svc_);
+    unit.hello(/*streaming=*/true);
+    unit.block(tenSeconds(kT0));
+    unit.sendState(true, 0);
+    EXPECT_TRUE(landed.empty()) << "nothing lands while the night streams";
+    unit.sendState(false, 0);
+    ASSERT_EQ(landed.size(), 1u);
+    EXPECT_EQ(landed[0], kUnit);
+    unit.sendState(false, 0);
+    EXPECT_EQ(landed.size(), 1u) << "a later state does not land the same night again";
 }

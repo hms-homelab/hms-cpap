@@ -276,6 +276,10 @@ struct AppConfig {
 
     // O2 Ring Oximetry (optional)
     struct O2Ring {
+        /// SDD-107 D7: "auto" (the default, and what a file with no source
+        /// means: a named ring as before, else a connected Mule & Miner's),
+        /// "off" (no ring at all), or "set" (the mode and mule_url below).
+        std::string source = "auto";
         bool enabled = false;
         std::string mode = "http";      // "http" or "ble"
         std::string mule_url;           // e.g. "http://cpapdash.local"
@@ -964,6 +968,12 @@ struct AppConfig {
 
             if (j.contains("o2ring")) {
                 auto& o = j["o2ring"];
+                if (o.contains("source") && o["source"].is_string()) {
+                    const std::string s = o["source"];
+                    // Anything else keeps the default: "auto" is what a file
+                    // without the key gets, so an unknown value reads the same.
+                    if (s == "auto" || s == "off" || s == "set") config.o2ring.source = s;
+                }
                 if (o.contains("enabled"))              config.o2ring.enabled = o["enabled"];
                 if (o.contains("mode"))                 config.o2ring.mode = o["mode"];
                 if (o.contains("mule_url"))             config.o2ring.mule_url = o["mule_url"];
@@ -1189,6 +1199,7 @@ struct AppConfig {
             j["ml_training"]["min_days"] = ml_training.min_days;
             j["ml_training"]["max_training_days"] = ml_training.max_training_days;
 
+            j["o2ring"]["source"] = o2ring.source;
             j["o2ring"]["enabled"] = o2ring.enabled;
             j["o2ring"]["mode"] = o2ring.mode;
             j["o2ring"]["mule_url"] = o2ring.mule_url;
@@ -1377,6 +1388,7 @@ struct AppConfig {
         j["ml_training"]["min_days"] = ml_training.min_days;
         j["ml_training"]["max_training_days"] = ml_training.max_training_days;
 
+        j["o2ring"]["source"] = o2ring.source;
         j["o2ring"]["enabled"] = o2ring.enabled;
         j["o2ring"]["mode"] = o2ring.mode;
         j["o2ring"]["mule_url"] = o2ring.mule_url;

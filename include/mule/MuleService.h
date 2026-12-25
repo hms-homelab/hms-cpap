@@ -41,6 +41,7 @@
 #include "devices/Recording.h"
 #include "mule/LivePublisher.h"
 #include "services/As11NightWriter.h"
+#include "services/O2RingSource.h"
 
 #include <json/json.h>
 
@@ -206,6 +207,15 @@ public:
     /// the miner heard it. Outside this service's lock.
     void setLiveFrameHook(std::function<void(const std::string& serial, const std::string& frame)> hook);
 
+    /// SDD-107: every Mule & Miner this service knows, as the O2 ring choice
+    /// reads it: its live session, its ring switch (state.o2_enabled), its
+    /// machine and whether its night is open.
+    std::vector<MuleUnitFacts> units() const;
+
+    /// SDD-107 D3: called after a night landed on a unit and its files were
+    /// asked for, outside this service's lock, with the unit's serial.
+    void setNightLandedHook(std::function<void(const std::string& serial)> hook);
+
     Json::Value status() const;
 
     std::string unitDir(const std::string& serial) const;
@@ -288,6 +298,7 @@ private:
     std::function<void(const Answered&)>          answer_hook_;
     std::vector<std::function<void(const std::string&, const Json::Value&)>> state_hooks_;
     std::function<void(const std::string&, const std::string&)> live_frame_hook_;
+    std::function<void(const std::string&)>                    night_landed_hook_;
 
     mutable std::mutex              mu_;
     std::map<std::string, Unit>     units_;

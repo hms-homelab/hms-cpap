@@ -280,6 +280,32 @@ TEST(As11Session, ACodeRefusedInsideTheWindowIsAPlainRefusal) {
     EXPECT_EQ(rig.session.lastError(), "machine refused the code, typed 45 s after it appeared (-11005 refused)");
 }
 
+// #245: the pairing log says how many digits the code had and which machine
+// answer it was checked against (the sizes and a fingerprint of serverPk), so
+// two attempts can be told apart. It never carries the code, the key, the
+// proofs, the salt or the serverPk itself.
+TEST(As11Session, ThePairingLogCarriesACountAndAFingerprintButNotTheCode) {
+    Rig rig;
+    rig.machine.respond = pairingMachine;
+    testing::internal::CaptureStdout();
+    ASSERT_EQ(rig.session.pairStart(), Result::WaitCode);
+    Credentials c;
+    EXPECT_EQ(rig.session.pairConfirm(kCode, &c), Result::Ok);
+    const std::string log = testing::internal::GetCapturedStdout();
+
+    // e8627c36 is the first 8 hex of SHA-256 of kB (512 hex characters), computed
+    // outside the code under test with openssl dgst -sha256.
+    EXPECT_NE(log.find("StartKeyExchange: serverPk 512 chars, salt 64 chars, serverPk sha256 e8627c36"),
+              std::string::npos)
+        << log;
+    EXPECT_NE(log.find("ConfirmKeyExchange: code of 4 digits, serverPk 512 chars, salt 64 chars, "
+                       "serverPk sha256 e8627c36, answered"),
+              std::string::npos)
+        << log;
+    for (const char* secret : {kCode, kM1, kM2, kK, kSalt, kB})
+        EXPECT_EQ(log.find(secret), std::string::npos) << "the log carries a secret: " << log;
+}
+
 TEST(As11Session, ARightCodeInsideTheWindowPairsWhateverTheWait) {
     Rig rig;
     rig.machine.respond = pairingMachine;

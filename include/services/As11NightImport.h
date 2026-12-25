@@ -2,13 +2,16 @@
 
 #include "database/IDatabase.h"
 #include "parsers/CpapdashBridge.h"
+#include "utils/MachineZone.h"
 
 #include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace hms_cpap {
@@ -39,6 +42,9 @@ namespace hms_cpap {
  * The two copies of one night need not match: on a bench the machine split
  * the session at its noon boundary into two card files while the stream had
  * one, so the test is overlap, never equality of starts.
+ * #255: a Bluetooth stretch named on an old server-zone offset is an hour or
+ * so off the card's copy, so the card is also looked for on the machine's own
+ * clock (shiftedWindow). Only that check skips a save; no row is deleted.
  *
  * A stretch is read once per process while unchanged (its files' sizes), and
  * again when it grew; the newest stretch of each machine is read once at
@@ -68,6 +74,11 @@ public:
     /// The root the Bluetooth nights are under.
     std::string root() const;
 
+    /// The zone the Bluetooth labels were named on by the host (#255). The
+    /// host's own by default; a test injects one, since the host's zone is
+    /// not the same on every machine that runs the tests.
+    void setHostZone(const MachineZone& host);
+
     // ── the decisions, pure ─────────────────────────────────────────────
 
     /// A stored session's span, and whether it was constructed: it has files
@@ -93,6 +104,25 @@ public:
     static bool cardHolds(const std::chrono::system_clock::time_point& start,
                           const std::chrono::system_clock::time_point& end,
                           const std::vector<StoredSpan>& stored);
+
+    /// #255: a Bluetooth stretch [start, end], as labels, re-read on the
+    /// machine's own clock. A label named on the host's zone when the machine
+    /// is on another (an old server zone) is the machine's wall time an hour
+    /// or so off; this returns the window the stretch had on the machine's
+    /// clock: each label's instant by [host], shown on the device's clock
+    /// (machine_clocks::clockOf). nullopt when the device reads on the host's
+    /// zone, or when the shift is zero at both ends.
+    static std::optional<std::pair<std::chrono::system_clock::time_point, std::chrono::system_clock::time_point>>
+    shiftedWindow(const std::string& device_id,
+                  const std::chrono::system_clock::time_point& start,
+                  const std::chrono::system_clock::time_point& end,
+                  const MachineZone& host);
+
+    /// #255: seconds of [start, end] the card's own sessions cover, each
+    /// second counted once. Constructed rows and zero-length rows cover nothing.
+    static long long cardCoveredSeconds(const std::chrono::system_clock::time_point& start,
+                                        const std::chrono::system_clock::time_point& end,
+                                        const std::vector<StoredSpan>& stored);
 
     /// D5 for a card session [start, end] just stored: the constructed rows it
     /// replaces, i.e. every stored constructed span overlapping it. None when
@@ -135,6 +165,7 @@ private:
     std::shared_ptr<IDatabase> db_;
     std::string device_id_;
     std::string device_name_;
+    MachineZone host_zone_ = MachineZone::host();
     /// "serial/night/prefix" -> the stretch's total bytes when last read.
     std::map<std::string, uint64_t> seen_;
 };

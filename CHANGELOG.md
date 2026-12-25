@@ -7,7 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.1.3] - 2026-12-25
+
+### Added
+- **A connected Mule & Miner is the default O2 ring source.** With no ring
+  source set, one connected Mule & Miner whose ring is on is read for the
+  night's oximetry. Two of them with rings on give no default. Settings shows
+  which source is read, and says so when this computer reads the ring over
+  Bluetooth while a Mule & Miner's ring is on too.
+- **Settings: "Read the O2 ring from"** (Automatic, Off, or Set below) replaces
+  the ring's enable checkbox. Automatic keeps an address or Bluetooth ring you
+  had set. **If you had unchecked the box and a Mule & Miner's ring is on, it is
+  now read until you choose Off.**
+
+### Changed
+- **AirSense 11 over Bluetooth: the ring's own recording fills the night's SpO2
+  and pulse.** When the ring's file for a night streamed by a Mule & Miner is
+  stored, that night's SA2 is written again from it. Seconds the ring did not
+  cover keep the streamed values.
+- **AirSense 11 pairing: the log can tell one attempt from another (#245).** It
+  now has the number of digits in the code, the sizes exchanged and a short
+  fingerprint of the machine's public key, never the code or the keys. How
+  pairing works is unchanged.
+
 ### Fixed
+- **AirSense 11 over Bluetooth: hypopneas and unclassified apneas read back from
+  the machine's stored events are kept (#257).** Only two of the four stored
+  types were recognized, so a night filled from the stored events lost the rest.
+- **AirSense 11 over Bluetooth: an old night named on the wrong clock offset is
+  not imported again beside the card's copy (#255).** The import now also looks
+  for the card's session on the machine's own clock. Duplicates already in the
+  database are not removed.
 - **Linux Bluetooth: no retries on a device BlueZ has dropped.** BlueZ forgets
   an unpaired device it has not seen for 30 s, and a connect that timed out
   (10 s) had often outlived it. The two retries after it went to the dropped

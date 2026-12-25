@@ -221,8 +221,10 @@ std::vector<AirSense11PageEvent> storedEvents(const std::vector<std::vector<uint
 
 std::string storedEventName(int type) {
     switch (type) {
+    case 2: return "HypopneaEnd";   // #257: the machine's hypopnea, unclassified apnea below
     case 3: return "CentralApneaEnd";
     case 4: return "ObstructiveApneaEnd";
+    case 5: return "ApneaEnd";      // #257: an apnea the machine did not classify
     default: return "";
     }
 }

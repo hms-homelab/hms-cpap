@@ -55,6 +55,13 @@ public:
     /// keeps nothing.
     void setArchiveDirProvider(std::function<std::string()> p) { archive_dir_ = std::move(p); }
 
+    /// SDD-107 D5: runs after a ring file is stored, with the night it is
+    /// filed under (the ring's own night rule). Inside collect(), on its
+    /// thread, after the database has the file; the night's recording is read
+    /// back from the database, so the hook needs nothing else.
+    using StoredHook = std::function<void(const std::string& night)>;
+    void setStoredHook(StoredHook hook) { stored_hook_ = std::move(hook); }
+
     /// Writes [bytes] to <archive_dir>/DATALOG/<basename of filename>. Returns
     /// false (and writes nothing) for an empty archive_dir or name. An existing
     /// copy with identical bytes is left alone; a different one is replaced.
@@ -106,6 +113,7 @@ private:
     std::shared_ptr<IDatabase> db_;
     std::string cpap_device_id_;
     std::function<std::string()> archive_dir_;
+    StoredHook stored_hook_;
     std::set<std::string> processed_files_;
     /// SDD-029: ring files parsed once and found on a removed night, by
     /// filename -> night. Not downloaded again while that night stays removed;

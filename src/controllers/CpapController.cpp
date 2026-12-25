@@ -646,6 +646,11 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
 
     if (j.isMember("o2ring")) {
         auto& o = j["o2ring"];
+        // SDD-107 D7: an unknown source keeps the one there is.
+        if (o.isMember("source") && o["source"].isString()) {
+            const std::string s = o["source"].asString();
+            if (s == "auto" || s == "off" || s == "set") config_->o2ring.source = s;
+        }
         if (o.isMember("enabled")) config_->o2ring.enabled = o["enabled"].asBool();
         if (o.isMember("mode")) config_->o2ring.mode = o["mode"].asString();
         if (o.isMember("mule_url")) config_->o2ring.mule_url = o["mule_url"].asString();

@@ -1,6 +1,7 @@
 #include "health/HealthFeed.h"
 
 #include "services/CpapDashStream.h"
+#include "services/O2RingSource.h"
 #include "utils/AppConfig.h"
 #include "utils/DataDirMove.h"
 
@@ -217,7 +218,8 @@ SourceFacts sourceFacts(const AppConfig& c, const std::string& data_dir, bool bl
 std::vector<DeviceSpec> configuredDevices(const AppConfig& c, bool bluetooth_compiled) {
     std::vector<DeviceSpec> out;
     if (c.transport == "ezshare" || c.transport == "flashair") out.push_back({c.transport, "card", false});
-    if (c.o2ring.enabled) out.push_back({"o2ring", "o2ring", c.o2ring.mode == "ble" && !bluetooth_compiled});
+    if (o2RingNamedInSettings(o2RingChoiceOf(c.o2ring.source, c.o2ring.enabled, c.o2ring.mode, c.o2ring.mule_url)))
+        out.push_back({"o2ring", "o2ring", c.o2ring.mode == "ble" && !bluetooth_compiled});
     if (c.airsense11_ble.enabled)
         out.push_back({"as11_ble",
                        c.airsense11_ble.paired_serial.empty() ? std::string("as11_ble") : c.airsense11_ble.paired_serial,

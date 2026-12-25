@@ -23,6 +23,17 @@ struct SampleGrid {
     int64_t stamped_end_ms = 0;
 };
 
+/// SDD-107 D5: one valid reading of an O2 ring's recording. `label_ms` is its
+/// instant on the machine's wall clock as a label (ms since the epoch with the
+/// six wall-clock fields counted as UTC), as the ring parsers give it; `span_ms`
+/// is how long the reading stands for.
+struct RingReading {
+    int64_t label_ms = 0;
+    int     spo2 = 0;
+    int     heart_rate = 0;
+    int64_t span_ms = 1000;
+};
+
 /**
  * Whatever feeds an AirSense 11's night (SDD-057 step 4). Two producers drive
  * it: hms-cpap's own Bluetooth session (the machine's StreamData assembled
@@ -115,6 +126,29 @@ public:
     /// machine's wall clock, as a streamed segment's is named.
     std::string nightFor(const std::string& serial, int64_t utc_ms) const;
 
+    /// SDD-107 D5: the O2 ring's valid readings of one sleep night ("YYYYMMDD"),
+    /// as the database holds them. Set once by whoever owns the database; with
+    /// none set, no night takes a ring recording. A reader that throws keeps
+    /// the SA2 files as they are.
+    using RingNightReader = std::function<std::vector<RingReading>(const std::string& night)>;
+    void setRingReader(RingNightReader reader);
+    /// The machines whose nights take the O2 ring's recording: the ones a Mule
+    /// & Miner streams. Every other machine keeps its stream's values. Set by
+    /// the burst cycle, so a restart is covered once it has run.
+    void setRingMachines(std::set<std::string> serials);
+
+    /// SDD-107 D5: a night a Mule & Miner streamed takes its O2 ring's own
+    /// recording, read again through the reader. Every second of the night's
+    /// streamed segments that a valid reading covers takes that reading's SpO2
+    /// and pulse, and the SA2 is written again; the seconds no reading covers
+    /// keep what the stream had. Live writes of the night keep the same
+    /// readings, from the cache this fills, so a restart loses nothing: the
+    /// next write of the night reads the recording back. Returns the segments
+    /// written (0 when the machine streamed no part of that night, or the
+    /// reader failed, and then nothing on disk changes). The night-ended hook
+    /// follows.
+    int rewriteRingNight(const std::string& serial, const std::string& night);
+
     static constexpr int64_t kSegmentGapMs = 60 * 1000;
     /// Issue #212: with strict stream gaps, the shortest hole filled from the
     /// stored pages: one slow (PLD) sample.
@@ -159,6 +193,12 @@ private:
     void load(const std::string& serial, Machine& m);  // mtx_ held
     WallClockFn clockFor(const std::string& serial) const;
     void writeSegment(const std::string& serial, const Segment& s);
+    /// A UTC instant on the machine's wall clock as a label, in ms (mtx_ held).
+    int64_t labelMsOf(const std::string& serial, int64_t utc_ms) const;
+    /// Makes ring_readings_ the night's readings: from the cache when it holds
+    /// that night, else (or when reload is set) from the reader. False when the
+    /// reader failed; nothing is cached then, so the next call asks again (mtx_ held).
+    bool loadRingNight(const std::string& night, bool reload);
     void writeEvents(const std::string& serial, const std::string& night);
     int fillStoredGaps(const std::string& serial, const std::string& night,
                        const std::vector<StoredSpan>& mask_on);   // mtx_ held
@@ -168,6 +208,12 @@ private:
     WallClockFn default_clock_;
     std::map<std::string, WallClockFn> clocks_;
     std::map<std::string, Machine> machines_;
+    /// SDD-107 D5: the reader, and the one night whose readings are cached
+    /// (ring_night_ is "" when none is). Guarded by mtx_.
+    RingNightReader ring_reader_;
+    std::string ring_night_;
+    std::vector<RingReading> ring_readings_;
+    std::set<std::string> ring_machines_;
     mutable std::mutex mtx_;
     std::function<void(const std::string&)> night_ended_;
 };

@@ -7,12 +7,16 @@
 
 #include <cpapdash/parser/EDFFile.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -73,6 +77,16 @@ std::vector<std::string> files(const fs::path& d) {
     std::error_code ec;
     for (const auto& f : fs::directory_iterator(d, ec)) out.push_back(f.path().filename().string());
     std::sort(out.begin(), out.end());
+    return out;
+}
+
+// An EVE's event annotations read back, the recording's own entry left out.
+std::vector<cpapdash::parser::EDFAnnotation> eventAnnotations(const fs::path& p) {
+    cpapdash::parser::EDFFile edf;
+    EXPECT_TRUE(edf.open(p.string())) << p;
+    std::vector<cpapdash::parser::EDFAnnotation> out;
+    for (const auto& a : edf.readAnnotations())
+        if (a.description.rfind("Recording", 0) != 0) out.push_back(a);
     return out;
 }
 
@@ -773,6 +787,100 @@ TEST_F(NightTest, AStoredEventTheStreamAlsoGaveIsKeptOnce) {
     EXPECT_EQ(records(root / "DATALOG" / night / streamed_eve.front()), static_cast<long>(1 + in_night));
 }
 
+// #257: the reporter's stored page, with no stream at all for the night. Its
+// five hypopneas (type 2, no duration on the page) are written as Hypopnea at
+// duration 0, and its unclassified apnea (type 5, 13 s) as Apnea at 13 s.
+TEST_F(NightTest, AnUnstreamedNightKeepsTheHypopneasAndTheApneaOfTheReportersPage) {
+    const fs::path root = dir_ / "as11" / kSerial;
+    const auto bytes = storedFixture("TherapyEvents-RespiratoryEvents-asv.bin");
+    ASSERT_EQ(bytes.size(), 115u);
+    const auto stored = storedEvents({bytes});
+    ASSERT_EQ(stored.size(), 6u);
+    const int64_t on = stored.front().onset_ms - 10 * 60 * 1000LL;
+    const int64_t until = stored.back().onset_ms + 10 * 60 * 1000LL;
+    // The machine's clock is UTC+10 (the reporter's machine); its night is the one its events fall in.
+    const std::string night = sleepDayFolder(fixedOffsetClock(600)(stored.front().onset_ms));
+    ASSERT_TRUE(keepStoredPage(root.string(), night, kStoredEventsSpool, 0, bytes));
+
+    As11NightWriter w(dir_.string(), fixedOffsetClock(600));
+    EXPECT_EQ(w.writeStoredGaps(kSerial, night, {{on, until}}), 0);
+    const auto eve = named(files(root / "DATALOG" / night), "EVE");
+    ASSERT_EQ(eve.size(), 1u) << ::testing::PrintToString(files(root / "DATALOG" / night));
+    int hypopneas = 0, apneas = 0;
+    for (const auto& a : eventAnnotations(root / "DATALOG" / night / eve.front())) {
+        if (a.description == "Hypopnea") {
+            hypopneas++;
+            EXPECT_DOUBLE_EQ(a.duration_sec, 0.0);
+        } else if (a.description == "Apnea") {
+            apneas++;
+            EXPECT_DOUBLE_EQ(a.duration_sec, 13.0);
+        } else {
+            ADD_FAILURE() << "unexpected annotation " << a.description;
+        }
+    }
+    EXPECT_EQ(hypopneas, 5);
+    EXPECT_EQ(apneas, 1);
+}
+
+// #257: the live stream gave four hypopneas (duration unknown, Bluetooth
+// historical) and the apnea of 13 s. The page's fifth hypopnea, the one the
+// log never had, lies in a stream gap. Every event is kept once, the live ones
+// are matched within 2 s, and only the live hypopneas carry the suffix: the
+// stored one is added plain.
+TEST_F(NightTest, AStoredHypopneaInAStreamGapIsAddedOnceAndTheLiveOnesKept) {
+    const fs::path root = dir_ / "as11" / kSerial;
+    const auto bytes = storedFixture("TherapyEvents-RespiratoryEvents-asv.bin");
+    ASSERT_EQ(bytes.size(), 115u);
+    const auto stored = storedEvents({bytes});
+    ASSERT_EQ(stored.size(), 6u);
+    // 2026-12-23T10:50:20.660Z: the hypopnea absent from the live log and the Bluetooth EVE.
+    const int64_t missing_at = 1798023020660LL;
+    const bool has_missing = std::any_of(stored.begin(), stored.end(),
+                                         [&](const auto& e) { return e.onset_ms == missing_at; });
+    ASSERT_TRUE(has_missing);
+    const int64_t on = stored.front().onset_ms - 10 * 60 * 1000LL;
+    const int64_t until = stored.back().onset_ms + 10 * 60 * 1000LL;
+    const std::string night = sleepDayFolder(fixedOffsetClock(600)(stored.front().onset_ms));
+    ASSERT_TRUE(keepStoredPage(root.string(), night, kStoredEventsSpool, 0, bytes));
+
+    As11NightWriter w(dir_.string(), fixedOffsetClock(600));
+    // Two minutes streamed at the start of the window; the events lie in the gap after them.
+    for (int i = 0; i < 120; i++) w.onBlock(second(on + i * 1000));
+    for (const auto& e : stored) {
+        if (e.onset_ms == missing_at) continue;
+        const bool apnea = e.type == 5;
+        w.onEvent(kSerial, {apnea ? "ApneaEnd" : "HypopneaEnd", isoOf(e.onset_ms + 1000),
+                            apnea ? 13 : -1, -1, /*historical=*/true});
+    }
+    w.onStreamEnd(kSerial);
+    w.writeStoredGaps(kSerial, night, {{on, until}});
+
+    const auto eve = named(files(root / "DATALOG" / night), "EVE");
+    ASSERT_EQ(eve.size(), 1u) << ::testing::PrintToString(files(root / "DATALOG" / night));
+    const auto anns = eventAnnotations(root / "DATALOG" / night / eve.front());
+    // Five live, one added: nothing kept twice, and nothing lost.
+    EXPECT_EQ(anns.size(), 6u);
+    int hypopneas = 0, apneas = 0, suffixed = 0;
+    for (const auto& a : anns) {
+        if (a.description.find("[BT duration unknown]") != std::string::npos) suffixed++;
+        if (a.description.rfind("Hypopnea", 0) == 0) hypopneas++;
+        if (a.description.rfind("Apnea", 0) == 0) apneas++;
+    }
+    EXPECT_EQ(hypopneas, 5);
+    EXPECT_EQ(apneas, 1);
+    EXPECT_EQ(suffixed, 4) << "the four live hypopneas, whose duration the stream did not have";
+
+    // The added one: the stored hypopnea, at its own time, with no suffix.
+    const double at = static_cast<double>(missing_at - on) / 1000.0;
+    int added = 0;
+    for (const auto& a : anns) {
+        if (std::fabs(a.onset_sec - at) > 1.0) continue;
+        added++;
+        EXPECT_EQ(a.description, "Hypopnea") << "the stored one carries no suffix";
+    }
+    EXPECT_EQ(added, 1);
+}
+
 TEST_F(NightTest, AStoredRunBeforeTheStreamMovesTheEveAndLeavesOne) {
     const fs::path root = dir_ / "as11" / kSerial;
     const auto [t0, night] = benchNight(root);
@@ -1049,4 +1157,156 @@ TEST_F(NightTest, AFailedSa2WriteKeepsTheOlderSad) {
         w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
     w.onStreamEnd(kSerial);
     EXPECT_TRUE(fs::is_regular_file(sad)) << "the SAD was removed before its SA2 was written";
+}
+
+// SDD-107 D5: a night a Mule & Miner streamed takes its O2 ring's recording in
+// its SA2. The NightTest writer's clock is UTC-5, so a UTC instant's label is
+// 300 minutes earlier.
+namespace {
+constexpr int64_t kLabelOffsetMs = -300LL * 60 * 1000;
+
+RingReading ringAt(int64_t utc_ms, int spo2, int hr) {
+    RingReading r;
+    r.label_ms = utc_ms + kLabelOffsetMs;
+    r.spo2 = spo2;
+    r.heart_rate = hr;
+    r.span_ms = 1000;
+    return r;
+}
+
+// A reader that hands back the same readings for any night, as a database
+// holding that one recording would.
+As11NightWriter::RingNightReader readerOf(std::vector<RingReading> readings) {
+    return [readings](const std::string&) { return readings; };
+}
+
+std::string readAll(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+std::vector<double> sa2Spo2(const fs::path& sa2) {
+    cpapdash::parser::EDFFile edf;
+    EXPECT_TRUE(edf.open(sa2.string()));
+    std::vector<double> spo2;
+    edf.readSignal(edf.findSignal("SpO2.1s"), spo2);
+    return spo2;
+}
+}  // namespace
+
+TEST_F(NightTest, ARingRecordingTakesTheSecondsItCoversAndTheStreamKeepsTheRest) {
+    auto w = writer();
+    for (int i = 0; i < 20; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+    std::vector<RingReading> ring;
+    for (int i = 5; i < 10; i++) ring.push_back(ringAt(kT0 + i * 1000, 88, 70));
+    w.setRingReader(readerOf(ring));
+    EXPECT_EQ(w.rewriteRingNight(kSerial, "20261016"), 1);
+
+    cpapdash::parser::EDFFile edf;
+    ASSERT_TRUE(edf.open((night() / "20261016_220000_SA2.edf").string()));
+    std::vector<double> spo2, pulse;
+    edf.readSignal(edf.findSignal("SpO2.1s"), spo2);
+    edf.readSignal(edf.findSignal("Pulse.1s"), pulse);
+    ASSERT_GE(spo2.size(), 20u);
+    ASSERT_GE(pulse.size(), 20u);
+    for (int i = 0; i < 20; i++) {
+        const bool covered = i >= 5 && i < 10;
+        EXPECT_DOUBLE_EQ(spo2[i], covered ? 88.0 : 96.0) << "second " << i;
+        EXPECT_DOUBLE_EQ(pulse[i], covered ? 70.0 : 62.0) << "second " << i;
+    }
+}
+
+TEST_F(NightTest, ARingRecordingGivesAStreamWithNoSpO2AnSa2ForTheSecondsItCovers) {
+    auto w = writer();
+    for (int i = 0; i < 10; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kLeak, 200}}));
+    w.onStreamEnd(kSerial);
+    EXPECT_FALSE(fs::exists(night() / "20261016_220000_SA2.edf"));
+    w.setRingReader(readerOf({ringAt(kT0 + 3000, 91, 58)}));
+    EXPECT_EQ(w.rewriteRingNight(kSerial, "20261016"), 1);
+
+    cpapdash::parser::EDFFile edf;
+    ASSERT_TRUE(edf.open((night() / "20261016_220000_SA2.edf").string()));
+    std::vector<double> spo2;
+    edf.readSignal(edf.findSignal("SpO2.1s"), spo2);
+    ASSERT_GE(spo2.size(), 4u);
+    EXPECT_DOUBLE_EQ(spo2[3], 91.0);
+}
+
+TEST_F(NightTest, ARingRecordingForANightNotStreamedIsKeptNowhere) {
+    auto w = writer();
+    for (int i = 0; i < 10; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+    w.setRingReader(readerOf({ringAt(kT0, 90, 60)}));
+    EXPECT_EQ(w.rewriteRingNight(kSerial, "20990101"), 0);
+    EXPECT_FALSE(fs::exists(dir_ / "as11" / kSerial / "DATALOG" / "20990101"));
+}
+
+// SDD-107 D5: the recording comes from the reader each time, so a new writer
+// (a restart) that reads the same database writes the same SA2.
+TEST_F(NightTest, ARingRecordingSurvivesARestart) {
+    const std::vector<RingReading> ring = {ringAt(kT0 + 5000, 88, 70), ringAt(kT0 + 6000, 88, 70)};
+    {
+        auto w = writer();
+        for (int i = 0; i < 10; i++)
+            w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+        w.onStreamEnd(kSerial);
+        w.setRingReader(readerOf(ring));
+        ASSERT_EQ(w.rewriteRingNight(kSerial, "20261016"), 1);
+    }
+    // The process restarts: a fresh writer on the same folder, with nothing in
+    // memory. Its rewrite reads the recording again and writes it.
+    auto after = writer();
+    after.setRingReader(readerOf(ring));
+    ASSERT_EQ(after.rewriteRingNight(kSerial, "20261016"), 1);
+
+    const auto spo2 = sa2Spo2(night() / "20261016_220000_SA2.edf");
+    ASSERT_GE(spo2.size(), 10u);
+    for (int i = 0; i < 10; i++)
+        EXPECT_DOUBLE_EQ(spo2[i], (i == 5 || i == 6) ? 88.0 : 96.0) << "second " << i;
+}
+
+// The night's readings are read once per night, not for every live write:
+// the writes after a rewrite use what it read.
+TEST_F(NightTest, ALiveWriteAfterARingRecordingKeepsItAndReadsOnce) {
+    auto w = writer();
+    int reads = 0;
+    const std::vector<RingReading> ring = {ringAt(kT0 + 5000, 88, 70), ringAt(kT0 + 6000, 88, 70)};
+    w.setRingReader([&](const std::string&) {
+        reads++;
+        return ring;
+    });
+    for (int i = 0; i < 10; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    ASSERT_EQ(w.rewriteRingNight(kSerial, "20261016"), 1);
+    for (int i = 10; i < 20; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+
+    EXPECT_EQ(reads, 1) << "the rewrite read it; the live writes after it did not";
+    const auto spo2 = sa2Spo2(night() / "20261016_220000_SA2.edf");
+    ASSERT_GE(spo2.size(), 20u);
+    for (int i = 0; i < 20; i++)
+        EXPECT_DOUBLE_EQ(spo2[i], (i == 5 || i == 6) ? 88.0 : 96.0) << "second " << i;
+}
+
+// A failed read leaves the night's SA2 as it was on disk, not rewritten
+// without the recording.
+TEST_F(NightTest, AFailedReadLeavesTheSa2AsItWas) {
+    auto w = writer();
+    for (int i = 0; i < 10; i++)
+        w.onBlock(second(kT0 + i * 1000, {{kSpO2, 960}, {kHeartRate, 62}}));
+    w.onStreamEnd(kSerial);
+    const auto sa2 = night() / "20261016_220000_SA2.edf";
+    const std::string before = readAll(sa2);
+    ASSERT_FALSE(before.empty());
+
+    w.setRingReader([](const std::string&) -> std::vector<RingReading> {
+        throw std::runtime_error("database unavailable");
+    });
+    EXPECT_EQ(w.rewriteRingNight(kSerial, "20261016"), 0);
+    EXPECT_EQ(readAll(sa2), before);
 }
