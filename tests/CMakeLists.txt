@@ -73,6 +73,7 @@ set(TEST_SOURCES
     database/test_OximetryOriginBackends.cpp
     database/test_WatchStoreBackends.cpp
     database/test_LiveOximetryBackends.cpp
+    database/test_RingNightReadings.cpp
     database/test_RemoveNightBackends.cpp
     # A re-imported night is one transaction; a night saves in batches.
     database/test_NightReplaceBackends.cpp
@@ -177,6 +178,7 @@ set(TEST_SOURCES
     services/test_SessionDiscoveryService.cpp
     services/test_OximetryService.cpp
     services/test_O2RingFileWatch.cpp
+    services/test_O2RingSource.cpp
     services/test_OximetryImport.cpp
     services/test_BilevelSensors.cpp
     services/test_AiSummaryEvents.cpp

@@ -474,6 +474,28 @@ void MuleService::setLiveFrameHook(std::function<void(const std::string& serial,
     live_frame_hook_ = std::move(hook);
 }
 
+void MuleService::setNightLandedHook(std::function<void(const std::string& serial)> hook) {
+    std::lock_guard<std::mutex> lk(mu_);
+    night_landed_hook_ = std::move(hook);
+}
+
+std::vector<MuleUnitFacts> MuleService::units() const {
+    std::vector<MuleUnitFacts> out;
+    std::lock_guard<std::mutex> lk(mu_);
+    out.reserve(units_.size());
+    for (const auto& [serial, u] : units_) {
+        MuleUnitFacts f;
+        f.serial      = serial;
+        f.machine     = u.machine;
+        f.ip          = u.ip;
+        f.connected   = u.sessions > 0;
+        f.ring_on     = u.state["o2_enabled"].isBool() && u.state["o2_enabled"].asBool();
+        f.night_open  = u.streaming || u.end_pending;
+        out.push_back(std::move(f));
+    }
+    return out;
+}
+
 void MuleService::setObserver(std::function<void(const std::string& serial, bool hello)> observer) {
     std::lock_guard<std::mutex> lk(mu_);
     observer_ = std::move(observer);
@@ -871,6 +893,14 @@ void MuleService::nightLanded(const std::string& serial) {
         pull("Settings");
     }
     flush(serial);
+    // SDD-107 D3: the night's ring file is asked for after the AirSense 11's
+    // pulls are queued. Outside the lock: the hook may ask the host for more.
+    std::function<void(const std::string&)> landed;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        landed = night_landed_hook_;
+    }
+    if (landed) landed(serial);
 }
 
 uint64_t MuleService::enqueue(Unit& u, const std::string& cmd, Json::Value frame, bool automatic) {

@@ -46,6 +46,7 @@
 #include "utils/ArchiveRecordCount.h"
 #include "services/OximetryImport.h"
 #include "services/O2RingFileWatch.h"
+#include "services/OximetryRingNight.h"
 #include "services/RemovedNights.h"
 #include "services/SetupService.h"
 #include "services/Ds2ReadTime.h"
@@ -582,19 +583,73 @@ std::shared_ptr<O2RingBleClient> makeO2RingBleClient(bool set_clock) {
 }  // namespace
 #endif
 
+// SDD-107: the O2 ring's source. initO2Ring applies the Settings as they are at
+// start, reloadConfig applies a change, and each burst cycle follows the
+// connected Mule & Miner (D2) through refreshO2Ring.
 void BurstCollectorService::initO2Ring() {
-    bool o2ring_enabled       = app_config_ ? app_config_->o2ring.enabled   : false;
-    std::string o2ring_url    = app_config_ ? app_config_->o2ring.mule_url  : "";
-    std::string o2ring_mode   = app_config_ ? app_config_->o2ring.mode      : "http";
+    O2Settings cfg;
+    if (app_config_) {
+        cfg.policy    = app_config_->o2ring.source;
+        cfg.enabled   = app_config_->o2ring.enabled;
+        cfg.mode      = app_config_->o2ring.mode;
+        cfg.url       = app_config_->o2ring.mule_url;
+        cfg.set_clock = app_config_->o2ring.set_clock;
+    }
+    applyO2Ring(cfg, true);
+}
 
-    if (o2ring_url.empty()) o2ring_url = ConfigManager::get("O2RING_MULE_URL", "");
-    if (!o2ring_enabled && !o2ring_url.empty()) o2ring_enabled = true;
-    if (!o2ring_enabled) return;
+void BurstCollectorService::applyO2Ring(const O2Settings& cfg, bool force) {
+    {
+        std::lock_guard<std::mutex> lk(o2_mtx_);
+        o2_cfg_ = cfg;
+    }
+    refreshO2Ring(force);
+}
 
+O2RingSource BurstCollectorService::resolveO2Ring(const std::vector<MuleUnitFacts>& mules) const {
+    // The environment's address stands in for an empty Settings one, as before.
+    std::string url = o2_cfg_.url;
+    if (url.empty()) url = ConfigManager::get("O2RING_MULE_URL", "");
+#ifdef WITH_BLE
+    const bool ble_compiled = true;
+#else
+    const bool ble_compiled = false;
+#endif
+    return resolveO2RingSource(
+        o2RingChoiceOf(o2_cfg_.policy, o2_cfg_.enabled, o2_cfg_.mode, url), ble_compiled, mules);
+}
+
+void BurstCollectorService::refreshO2Ring(bool force) {
+    const auto mules = muleUnits();
+    const O2RingSource src = resolveO2Ring(mules);
+    // SDD-107 D5: every machine a Mule & Miner streams takes a stored ring
+    // recording of its nights. Set each cycle, so a restart is covered.
+    {
+        std::set<std::string> machines;
+        for (const auto& m : mules)
+            if (!m.machine.empty()) machines.insert(m.machine);
+        std::shared_ptr<As11NightWriter> writer;
+        {
+            std::lock_guard<std::mutex> lk(airsense11_mtx_);
+            writer = as11_night_writer_;
+        }
+        if (writer) writer->setRingMachines(std::move(machines));
+    }
+    // Only the burst thread writes o2_source_ and o2_mule_streaming_, so it
+    // reads them here without the lock.
+    o2_mule_streaming_ = false;
+    if (src.source == "mule")
+        for (const auto& m : mules)
+            if (m.serial == src.serial) o2_mule_streaming_ = m.night_open;
+    if (!force && src == o2_source_) return;
+    buildO2Ring(src);
+}
+
+void BurstCollectorService::buildO2Ring(const O2RingSource& src) {
     std::shared_ptr<IO2RingClient> client;
 #ifdef WITH_BLE
-    if (o2ring_mode == "ble") {
-        client = makeO2RingBleClient(!app_config_ || app_config_->o2ring.set_clock);
+    if (src.source == "ble") {
+        client = makeO2RingBleClient(o2_cfg_.set_clock);
         std::cout << "O2Ring: Enabled (mode=ble, direct Bluetooth)" << std::endl;
     }
 #else
@@ -602,25 +657,95 @@ void BurstCollectorService::initO2Ring() {
     // working HTTP client and a `mode=http` log line, so anyone reading the
     // config believed BLE was in use and would debug a BLE problem that does
     // not exist. Say so out loud instead.
-    if (o2ring_mode == "ble") {
+    if (o2_cfg_.mode == "ble") {
         std::cout << "O2Ring: config requests mode=ble, but this build has BLE "
                      "disabled (BUILD_WITH_BLE=OFF) - falling back to HTTP via the mule"
                   << std::endl;
     }
 #endif
-    if (!client && !o2ring_url.empty()) {
-        client = std::make_shared<O2RingClient>(o2ring_url);
-        std::cout << "O2Ring: Enabled (mode=http, mule=" << o2ring_url << ")" << std::endl;
+    if (!client && !src.url.empty()) {
+        client = std::make_shared<O2RingClient>(src.url);
+        if (src.source == "mule")
+            std::cout << "O2Ring: Enabled (mode=http, read by Mule & Miner " << src.serial
+                      << ", mule=" << src.url << ")" << std::endl;
+        else
+            std::cout << "O2Ring: Enabled (mode=http, mule=" << src.url << ")" << std::endl;
+    }
+    if (!client)
+        std::cout << "O2Ring: no ring source (" << src.reason << ") - oximetry is OFF" << std::endl;
+    {
+        std::lock_guard<std::mutex> lk(o2_mtx_);
+        o2_source_ = src;
     }
     if (!client) {
-        std::cout << "O2Ring: enabled but NO client could be created "
-                     "(mode=" << o2ring_mode << ", mule_url empty) - oximetry is OFF"
-                  << std::endl;
+        oximetry_service_.reset();
+        return;
     }
-    if (client) {
-        oximetry_service_ = std::make_unique<OximetryService>(client, db_service_, device_id_);
-        oximetry_service_->setArchiveDirProvider(
-            [] { return ConfigManager::get("CPAP_ARCHIVE_DIR", ""); });
+    oximetry_service_ = std::make_unique<OximetryService>(client, db_service_, device_id_);
+    oximetry_service_->setArchiveDirProvider(
+        [] { return ConfigManager::get("CPAP_ARCHIVE_DIR", ""); });
+    // SDD-107 D5: a stored ring file reaches the night a Mule & Miner streamed.
+    oximetry_service_->setStoredHook([this](const std::string& night) { onRingStored(night); });
+}
+
+void BurstCollectorService::setMuleUnits(std::function<std::vector<MuleUnitFacts>()> units) {
+    std::lock_guard<std::mutex> lk(o2_mtx_);
+    mule_units_ = std::move(units);
+}
+
+std::vector<MuleUnitFacts> BurstCollectorService::muleUnits() const {
+    // Held across the call: setMuleUnits(nullptr) at shutdown then waits for a
+    // call in flight, so the Mule & Miner service is not read once let go.
+    // Lock order: o2_mtx_, then the Mule & Miner service's own lock; the
+    // service never calls back into this one under its lock.
+    std::lock_guard<std::mutex> lk(o2_mtx_);
+    return mule_units_ ? mule_units_() : std::vector<MuleUnitFacts>{};
+}
+
+void BurstCollectorService::muleNightLanded(const std::string& serial) {
+    std::lock_guard<std::mutex> lk(o2_mtx_);
+    mule_landed_.insert(serial);
+}
+
+Json::Value BurstCollectorService::o2RingSource() const {
+    O2RingSource src;
+    O2Settings   cfg;
+    {
+        std::lock_guard<std::mutex> lk(o2_mtx_);
+        src = o2_source_;
+        cfg = o2_cfg_;
+    }
+    Json::Value v(Json::objectValue);
+    v["source"]  = src.source;
+    v["serial"]  = src.serial;
+    v["url"]     = src.url;
+    v["reason"]  = src.reason;
+    v["policy"]  = cfg.policy;   // SDD-107 D7: "auto", "off" or "set"
+    v["enabled"] = cfg.enabled;
+    v["mode"]    = cfg.mode;
+    // D4: the Mule & Miners connected with their O2 ring on.
+    Json::Value on(Json::arrayValue);
+    for (const auto& m : muleUnits())
+        if (m.connected && m.ring_on) on.append(m.serial);
+    v["mule_ring_on"] = on;
+    return v;
+}
+
+void BurstCollectorService::onRingStored(const std::string& night) {
+    std::shared_ptr<As11NightWriter> writer;
+    {
+        std::lock_guard<std::mutex> lk(airsense11_mtx_);
+        writer = as11_night_writer_;
+    }
+    if (!writer) return;
+    // The recording itself is read back from the database by the writer.
+    for (const auto& u : muleUnits()) {
+        if (u.machine.empty()) continue;
+        const int n = writer->rewriteRingNight(u.machine, night);
+        if (n > 0)
+            std::cout << "O2Ring: night " << night << " of " << u.machine << " (Mule & Miner "
+                      << u.serial << "): " << n << " segment(s) rewritten from the ring's recording"
+                      << std::endl;
     }
 }
 
@@ -640,6 +765,14 @@ std::shared_ptr<IAs11NightSink> BurstCollectorService::getAs11NightSink() {
         // reloadConfig().
         as11_night_writer_ = std::make_shared<As11NightWriter>(AppConfig::dataDir(), hostLocalClock(),
             app_config_ && app_config_->airsense11_ble.strict_stream_gaps);
+        // SDD-107 D5: a night's O2 ring recording is read back from the database
+        // every time its SA2 is written, so it survives a restart.
+        if (db_service_) {
+            std::shared_ptr<IDatabase> db = db_service_;
+            as11_night_writer_->setRingReader([db](const std::string& night) {
+                return ringReadingsOfNight(*db, night);
+            });
+        }
         // SDD-057 D9: a night whose files are complete is imported by the
         // worker, whichever source streamed it. Only a flag here: the hook
         // runs on the stream's thread.
@@ -762,7 +895,11 @@ std::vector<std::string> BurstCollectorService::ds2NightSources() const {
         std::lock_guard<std::mutex> lk(ds2_src_mtx_);
         s = ds2_sources_heard_;
     }
-    if (app_config_ && app_config_->o2ring.enabled) s.insert("o2ring");
+    if (app_config_ && o2RingNamedInSettings(o2RingChoiceOf(app_config_->o2ring.source,
+                                                            app_config_->o2ring.enabled,
+                                                            app_config_->o2ring.mode,
+                                                            app_config_->o2ring.mule_url)))
+        s.insert("o2ring");
     return {s.begin(), s.end()};
 }
 
@@ -3353,6 +3490,18 @@ bool BurstCollectorService::executeBurstCycle() {
     // keeps its state, so the end of a session is not lost: the download
     // happens once the ring answers again as inactive.
     //
+    // SDD-107: the source follows the connected Mule & Miners (D2), and a night
+    // that landed on the default source owes its files (D3).
+    refreshO2Ring(false);
+    {
+        bool landed = false;
+        {
+            std::lock_guard<std::mutex> lk(o2_mtx_);
+            if (o2_source_.source == "mule") landed = mule_landed_.count(o2_source_.serial) > 0;
+            mule_landed_.clear();
+        }
+        if (landed) mule_night_ask_.landed();
+    }
     bool ring_night_saved = false;
     if (oximetry_service_) {
         try {
@@ -3405,13 +3554,24 @@ bool BurstCollectorService::executeBurstCycle() {
             // reach is asked as well: its link can drop early in the night and
             // the ring not be found again until it is off, and then no end of
             // a session is ever seen (O2RingFileWatch::kLongAbsence).
-            if (o2ring_watch.shouldCollect(live.active, reachable)) {
-                std::cout << "O2Ring: checking for new files (try " << o2ring_watch.tries()
-                          << " of " << O2RingFileWatch::kMaxTries
-                          << (o2ring_watch.afterAbsence() ? ", back after a long time out of reach" : "")
-                          << ", run status " << live.run << ")" << std::endl;
+            // SDD-107 D3: while the default Mule & Miner streams its night, the
+            // ring is not asked for files (live readings above are unchanged).
+            // The watch still keeps its state; a landed night asks on its own.
+            const bool streaming = o2_source_.source == "mule" && o2_mule_streaming_;
+            const bool watch_due = o2ring_watch.shouldCollect(live.active, reachable);
+            const bool landed_due = o2_source_.source == "mule" && mule_night_ask_.due(streaming);
+            if ((watch_due && !streaming) || landed_due) {
+                if (watch_due && !streaming)
+                    std::cout << "O2Ring: checking for new files (try " << o2ring_watch.tries()
+                              << " of " << O2RingFileWatch::kMaxTries
+                              << (o2ring_watch.afterAbsence() ? ", back after a long time out of reach" : "")
+                              << ", run status " << live.run << ")" << std::endl;
+                else
+                    std::cout << "O2Ring: checking for the files of a night its Mule & Miner just landed"
+                              << std::endl;
                 const bool saved = oximetry_service_->collectAndPublish();
-                o2ring_watch.collected(saved);
+                if (watch_due && !streaming) o2ring_watch.collected(saved);
+                if (landed_due) mule_night_ask_.asked(saved);
                 ring_night_saved = saved;
                 // The ring's night is published when its file lands: the
                 // average SpO2 and heart rate, ODI and desaturation count.
@@ -3421,7 +3581,7 @@ bool BurstCollectorService::executeBurstCycle() {
                     if (data_publisher_) data_publisher_->publishOximetrySummary(night);
                 // SDD-064 D5: the ring's night ended too. Back from a long
                 // absence, only a night actually found says so.
-                if (o2ring_watch.afterAbsence() ? saved : o2ring_watch.firstTry())
+                if (watch_due && !streaming && (o2ring_watch.afterAbsence() ? saved : o2ring_watch.firstTry()))
                     ds2NightEnded("o2ring");
             }
         } catch (const std::exception& e) {
@@ -6670,6 +6830,7 @@ void BurstCollectorService::snapshotConfig(ConfigSnapshot& snap) {
     snap.device_id = app_config_->device_id;
     snap.device_name = app_config_->device_name;
     snap.burst_interval = app_config_->burst_interval;
+    snap.o2ring_source = app_config_->o2ring.source;
     snap.o2ring_enabled = app_config_->o2ring.enabled;
     snap.o2ring_mode = app_config_->o2ring.mode;
     snap.o2ring_mule_url = app_config_->o2ring.mule_url;
@@ -6965,43 +7126,19 @@ void BurstCollectorService::reloadConfig() {
     }
 
     // O2 Ring
-    if (nc.o2ring_enabled != last_config_.o2ring_enabled ||
+    if (nc.o2ring_source != last_config_.o2ring_source ||
+        nc.o2ring_enabled != last_config_.o2ring_enabled ||
         nc.o2ring_mule_url != last_config_.o2ring_mule_url ||
         nc.o2ring_mode != last_config_.o2ring_mode ||
         nc.o2ring_set_clock != last_config_.o2ring_set_clock) {
-        if (nc.o2ring_enabled) {
-            std::shared_ptr<IO2RingClient> client;
-#ifdef WITH_BLE
-            if (nc.o2ring_mode == "ble") {
-                client = makeO2RingBleClient(nc.o2ring_set_clock);
-                std::cout << "Config reload: O2Ring -> ble (direct Bluetooth)" << std::endl;
-            }
-#else
-            // Same silent-fallback trap as the startup path — announce it.
-            if (nc.o2ring_mode == "ble") {
-                std::cout << "Config reload: O2Ring requests mode=ble, but this build has "
-                             "BLE disabled (BUILD_WITH_BLE=OFF) - falling back to HTTP"
-                          << std::endl;
-            }
-#endif
-            if (!client && !nc.o2ring_mule_url.empty()) {
-                client = std::make_shared<O2RingClient>(nc.o2ring_mule_url);
-                std::cout << "Config reload: O2Ring -> http (mule=" << nc.o2ring_mule_url << ")" << std::endl;
-            }
-            if (!client) {
-                std::cout << "Config reload: O2Ring enabled but NO client could be created "
-                             "(mode=" << nc.o2ring_mode << ", mule_url empty) - oximetry is OFF"
-                          << std::endl;
-            }
-            if (client) {
-                oximetry_service_ = std::make_unique<OximetryService>(client, db_service_, device_id_);
-                oximetry_service_->setArchiveDirProvider(
-                    [] { return ConfigManager::get("CPAP_ARCHIVE_DIR", ""); });
-            }
-        } else {
-            oximetry_service_.reset();
-            std::cout << "Config reload: O2Ring -> disabled" << std::endl;
-        }
+        // SDD-107: the same resolution as at start; the source it gives is
+        // logged when it is built.
+        std::cout << "Config reload: O2Ring settings changed (source=" << nc.o2ring_source
+                  << ", enabled=" << (nc.o2ring_enabled ? "on" : "off")
+                  << ", mode=" << nc.o2ring_mode << ")" << std::endl;
+        applyO2Ring(O2Settings{nc.o2ring_source, nc.o2ring_enabled, nc.o2ring_mode,
+                               nc.o2ring_mule_url, nc.o2ring_set_clock},
+                    true);
     }
 
     // AirSense 11 over Bluetooth: rebuilt on any change (the bridge URL may be
