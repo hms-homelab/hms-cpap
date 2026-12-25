@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the device was looked for by its advert. Now that search starts at once. A
   connect that fails while the device is still held (le-connection-abort-by-local)
   is retried as before. macOS and Windows are unchanged.
+- **Settings: "Let devices on the home network read the card" can be turned
+  on.** Only the setup wizard's save read the switch. A save on the Settings
+  page left it out, answered as saved, and the switch was off again on reload.
 
 ## [9.1.2] - 2026-12-22
 
