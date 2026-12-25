@@ -7,7 +7,9 @@
 
 #include <cpapdash/parser/EDFFile.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -73,6 +75,16 @@ std::vector<std::string> files(const fs::path& d) {
     std::error_code ec;
     for (const auto& f : fs::directory_iterator(d, ec)) out.push_back(f.path().filename().string());
     std::sort(out.begin(), out.end());
+    return out;
+}
+
+// An EVE's event annotations read back, the recording's own entry left out.
+std::vector<cpapdash::parser::EDFAnnotation> eventAnnotations(const fs::path& p) {
+    cpapdash::parser::EDFFile edf;
+    EXPECT_TRUE(edf.open(p.string())) << p;
+    std::vector<cpapdash::parser::EDFAnnotation> out;
+    for (const auto& a : edf.readAnnotations())
+        if (a.description.rfind("Recording", 0) != 0) out.push_back(a);
     return out;
 }
 
@@ -771,6 +783,100 @@ TEST_F(NightTest, AStoredEventTheStreamAlsoGaveIsKeptOnce) {
     EXPECT_EQ(named(names, "EVE").front(), streamed_eve.front());
     // Every stored event once: the live one stands for its stored twin.
     EXPECT_EQ(records(root / "DATALOG" / night / streamed_eve.front()), static_cast<long>(1 + in_night));
+}
+
+// #257: the reporter's stored page, with no stream at all for the night. Its
+// five hypopneas (type 2, no duration on the page) are written as Hypopnea at
+// duration 0, and its unclassified apnea (type 5, 13 s) as Apnea at 13 s.
+TEST_F(NightTest, AnUnstreamedNightKeepsTheHypopneasAndTheApneaOfTheReportersPage) {
+    const fs::path root = dir_ / "as11" / kSerial;
+    const auto bytes = storedFixture("TherapyEvents-RespiratoryEvents-asv.bin");
+    ASSERT_EQ(bytes.size(), 115u);
+    const auto stored = storedEvents({bytes});
+    ASSERT_EQ(stored.size(), 6u);
+    const int64_t on = stored.front().onset_ms - 10 * 60 * 1000LL;
+    const int64_t until = stored.back().onset_ms + 10 * 60 * 1000LL;
+    // The machine's clock is UTC+10 (the reporter's machine); its night is the one its events fall in.
+    const std::string night = sleepDayFolder(fixedOffsetClock(600)(stored.front().onset_ms));
+    ASSERT_TRUE(keepStoredPage(root.string(), night, kStoredEventsSpool, 0, bytes));
+
+    As11NightWriter w(dir_.string(), fixedOffsetClock(600));
+    EXPECT_EQ(w.writeStoredGaps(kSerial, night, {{on, until}}), 0);
+    const auto eve = named(files(root / "DATALOG" / night), "EVE");
+    ASSERT_EQ(eve.size(), 1u) << ::testing::PrintToString(files(root / "DATALOG" / night));
+    int hypopneas = 0, apneas = 0;
+    for (const auto& a : eventAnnotations(root / "DATALOG" / night / eve.front())) {
+        if (a.description == "Hypopnea") {
+            hypopneas++;
+            EXPECT_DOUBLE_EQ(a.duration_sec, 0.0);
+        } else if (a.description == "Apnea") {
+            apneas++;
+            EXPECT_DOUBLE_EQ(a.duration_sec, 13.0);
+        } else {
+            ADD_FAILURE() << "unexpected annotation " << a.description;
+        }
+    }
+    EXPECT_EQ(hypopneas, 5);
+    EXPECT_EQ(apneas, 1);
+}
+
+// #257: the live stream gave four hypopneas (duration unknown, Bluetooth
+// historical) and the apnea of 13 s. The page's fifth hypopnea, the one the
+// log never had, lies in a stream gap. Every event is kept once, the live ones
+// are matched within 2 s, and only the live hypopneas carry the suffix: the
+// stored one is added plain.
+TEST_F(NightTest, AStoredHypopneaInAStreamGapIsAddedOnceAndTheLiveOnesKept) {
+    const fs::path root = dir_ / "as11" / kSerial;
+    const auto bytes = storedFixture("TherapyEvents-RespiratoryEvents-asv.bin");
+    ASSERT_EQ(bytes.size(), 115u);
+    const auto stored = storedEvents({bytes});
+    ASSERT_EQ(stored.size(), 6u);
+    // 2026-12-23T10:50:20.660Z: the hypopnea absent from the live log and the Bluetooth EVE.
+    const int64_t missing_at = 1798023020660LL;
+    const bool has_missing = std::any_of(stored.begin(), stored.end(),
+                                         [&](const auto& e) { return e.onset_ms == missing_at; });
+    ASSERT_TRUE(has_missing);
+    const int64_t on = stored.front().onset_ms - 10 * 60 * 1000LL;
+    const int64_t until = stored.back().onset_ms + 10 * 60 * 1000LL;
+    const std::string night = sleepDayFolder(fixedOffsetClock(600)(stored.front().onset_ms));
+    ASSERT_TRUE(keepStoredPage(root.string(), night, kStoredEventsSpool, 0, bytes));
+
+    As11NightWriter w(dir_.string(), fixedOffsetClock(600));
+    // Two minutes streamed at the start of the window; the events lie in the gap after them.
+    for (int i = 0; i < 120; i++) w.onBlock(second(on + i * 1000));
+    for (const auto& e : stored) {
+        if (e.onset_ms == missing_at) continue;
+        const bool apnea = e.type == 5;
+        w.onEvent(kSerial, {apnea ? "ApneaEnd" : "HypopneaEnd", isoOf(e.onset_ms + 1000),
+                            apnea ? 13 : -1, -1, /*historical=*/true});
+    }
+    w.onStreamEnd(kSerial);
+    w.writeStoredGaps(kSerial, night, {{on, until}});
+
+    const auto eve = named(files(root / "DATALOG" / night), "EVE");
+    ASSERT_EQ(eve.size(), 1u) << ::testing::PrintToString(files(root / "DATALOG" / night));
+    const auto anns = eventAnnotations(root / "DATALOG" / night / eve.front());
+    // Five live, one added: nothing kept twice, and nothing lost.
+    EXPECT_EQ(anns.size(), 6u);
+    int hypopneas = 0, apneas = 0, suffixed = 0;
+    for (const auto& a : anns) {
+        if (a.description.find("[BT duration unknown]") != std::string::npos) suffixed++;
+        if (a.description.rfind("Hypopnea", 0) == 0) hypopneas++;
+        if (a.description.rfind("Apnea", 0) == 0) apneas++;
+    }
+    EXPECT_EQ(hypopneas, 5);
+    EXPECT_EQ(apneas, 1);
+    EXPECT_EQ(suffixed, 4) << "the four live hypopneas, whose duration the stream did not have";
+
+    // The added one: the stored hypopnea, at its own time, with no suffix.
+    const double at = static_cast<double>(missing_at - on) / 1000.0;
+    int added = 0;
+    for (const auto& a : anns) {
+        if (std::fabs(a.onset_sec - at) > 1.0) continue;
+        added++;
+        EXPECT_EQ(a.description, "Hypopnea") << "the stored one carries no suffix";
+    }
+    EXPECT_EQ(added, 1);
 }
 
 TEST_F(NightTest, AStoredRunBeforeTheStreamMovesTheEveAndLeavesOne) {

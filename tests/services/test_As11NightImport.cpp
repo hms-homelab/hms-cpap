@@ -2,13 +2,28 @@
 
 #include "services/As11NightImport.h"
 #include "services/As11NightWriter.h"
+#include "database/IDatabase.h"
 #include "database/SQLiteDatabase.h"
+#include "database/SqlDialect.h"
+#include "utils/MachineClocks.h"
+#include "utils/MachineZone.h"
 #include "utils/SessionEnd.h"
 #include "../NightAggregationSpy.h"
 
+#ifdef WITH_MYSQL
+#include "database/MySQLDatabase.h"
+#endif
+#ifdef WITH_POSTGRESQL
+#include "database/PostgresDatabase.h"
+#include <pqxx/pqxx>
+#endif
+
 #include <chrono>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #ifndef _WIN32
 #include <unistd.h>
@@ -315,3 +330,310 @@ TEST_F(ImportTest, TheWriterSaysWhenANightIsComplete) {
     ASSERT_EQ(ended.size(), 1u);
     EXPECT_EQ(ended[0], kSerial);
 }
+
+// ── #255: a Bluetooth night named on the host's old zone ─────────────────
+//
+// A stretch named on an old server zone reads an hour or so off the machine's
+// own clock, so the card's copy never overlapped it. shiftedWindow puts it
+// back on the machine's clock. The host's zone is injected: the tests never
+// depend on the zone of the machine they run on.
+
+namespace {
+
+/// A machine label (its wall clock, as the stored text reads) as a time point.
+system_clock::time_point labelAt(int y, int mo, int d, int h, int mi = 0) {
+    std::tm tm{};
+    tm.tm_year = y - 1900;
+    tm.tm_mon = mo - 1;
+    tm.tm_mday = d;
+    tm.tm_hour = h;
+    tm.tm_min = mi;
+    return wall::point(wall::labelOf(tm));
+}
+
+/// The device clocks a test sets are forgotten however it ends.
+struct ClockReset {
+    ~ClockReset() { machine_clocks::clear(); }
+};
+
+}  // namespace
+
+TEST(As11NightImportShift, TheWindowIsTheHostLabelOnTheMachinesClock) {
+    ClockReset reset;
+    machine_clocks::set(kDevice, MachineZone::fixed(10 * 3600));
+    const auto start = labelAt(2026, 10, 16, 23), end = labelAt(2026, 10, 16, 23, 30);
+    // Named on UTC+11: 23:00 there is 12:00 UTC, which is 22:00 on a UTC+10 machine.
+    const auto w = As11NightImport::shiftedWindow(kDevice, start, end, MachineZone::fixed(11 * 3600));
+    ASSERT_TRUE(w.has_value());
+    EXPECT_EQ(w->first, labelAt(2026, 10, 16, 22));
+    EXPECT_EQ(w->second, labelAt(2026, 10, 16, 22, 30));
+}
+
+TEST(As11NightImportShift, AMachineOnTheHostsZoneHasNoWindow) {
+    ClockReset reset;
+    const auto start = labelAt(2026, 10, 16, 23), end = labelAt(2026, 10, 16, 23, 30);
+    // No setting: the machine reads on this computer's zone, so there is nothing to move.
+    EXPECT_FALSE(As11NightImport::shiftedWindow(kDevice, start, end, MachineZone::fixed(11 * 3600)).has_value());
+    machine_clocks::set(kDevice, MachineZone::host());
+    EXPECT_FALSE(As11NightImport::shiftedWindow(kDevice, start, end, MachineZone::fixed(11 * 3600)).has_value());
+}
+
+TEST(As11NightImportShift, AZeroShiftHasNoWindow) {
+    ClockReset reset;
+    machine_clocks::set(kDevice, MachineZone::fixed(11 * 3600));
+    const auto start = labelAt(2026, 10, 16, 23), end = labelAt(2026, 10, 16, 23, 30);
+    EXPECT_FALSE(As11NightImport::shiftedWindow(kDevice, start, end, MachineZone::fixed(11 * 3600)).has_value());
+}
+
+// The offset is the one at each end's own instant. New York is on EDT (UTC-4)
+// in July and EST (UTC-5) in January; the machine is fixed at UTC-5.
+TEST(As11NightImportShift, EachEndTakesTheHostsOffsetAtItsOwnInstant) {
+    ClockReset reset;
+    const auto ny = MachineZone::parse("America/New_York");
+    if (!ny) GTEST_SKIP() << "America/New_York is not in this build's zone database";
+    machine_clocks::set(kDevice, MachineZone::fixed(-5 * 3600));
+    const auto summer = labelAt(2026, 7, 15, 12), winter = labelAt(2026, 1, 15, 12);
+
+    const auto july = As11NightImport::shiftedWindow(kDevice, summer, summer + seconds(1800), *ny);
+    ASSERT_TRUE(july.has_value());
+    EXPECT_EQ(july->first, summer - seconds(3600)) << "EDT: an hour off";
+    EXPECT_EQ(july->second, summer + seconds(1800) - seconds(3600));
+
+    EXPECT_FALSE(As11NightImport::shiftedWindow(kDevice, winter, winter + seconds(1800), *ny).has_value())
+        << "EST: the same clock, no shift";
+
+    // A window from January into July: its start takes January's offset, its end July's.
+    const auto across = As11NightImport::shiftedWindow(kDevice, winter, summer, *ny);
+    ASSERT_TRUE(across.has_value());
+    EXPECT_EQ(across->first, winter);
+    EXPECT_EQ(across->second, summer - seconds(3600));
+}
+
+TEST(As11NightImportDecision, TheCardsOverlapWithTheStretchIsCountedOncePerSecond) {
+    using S = As11NightImport::StoredSpan;
+    const std::vector<S> stored = {
+        {at(100), at(130), false},
+        {at(120), at(160), false},      // overlaps the first by ten seconds
+        {at(300), at(300), false},      // no length: covers nothing
+        {at(140), at(150), true},       // constructed: not the card
+    };
+    EXPECT_EQ(As11NightImport::cardCoveredSeconds(at(0), at(1000), stored), 60) << "100 to 160, once";
+    EXPECT_EQ(As11NightImport::cardCoveredSeconds(at(150), at(1000), stored), 10) << "150 to 160";
+    EXPECT_EQ(As11NightImport::cardCoveredSeconds(at(500), at(600), stored), 0);
+}
+
+// The run, on every engine. Each test writes its own stretches under a
+// temp data dir and namespaces its rows to a per-process device id (SQLite
+// always runs; MySQL and PostgreSQL run when their env points at a server and
+// skip cleanly otherwise). Nothing is dropped or truncated.
+
+namespace {
+
+enum class ShiftEngine { SQLite, MySQL, Postgres };
+
+const char* shiftEngineName(ShiftEngine e) {
+    switch (e) {
+        case ShiftEngine::SQLite: return "SQLite";
+        case ShiftEngine::MySQL: return "MySQL";
+        case ShiftEngine::Postgres: return "Postgres";
+    }
+    return "";
+}
+
+std::string envOr(const char* key, const std::string& fallback) {
+    const char* v = std::getenv(key);
+    return (v && *v) ? std::string(v) : fallback;
+}
+
+constexpr int64_t kDayMs = 24 * 60 * 60 * 1000LL;
+// The card's true label for the bench stretch: 22:00 on the 16th at UTC-5.
+const auto kTrueLabel = at(1792188000);
+// The same stretch named on UTC-4 (the old host zone): an hour late, 23:00.
+const auto kNamedLabel = at(1792191600);
+
+}  // namespace
+
+class ShiftedNightImport : public ::testing::TestWithParam<ShiftEngine> {
+protected:
+    fs::path dir_;
+    std::shared_ptr<IDatabase> db_;
+    std::string device_;
+
+    void SetUp() override {
+        const auto pid = std::to_string(::getpid());
+        device_ = "bt_shift_" + pid;
+        dir_ = fs::temp_directory_path() /
+               ("as11_shift_" + pid + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::create_directories(dir_);
+        switch (GetParam()) {
+            case ShiftEngine::SQLite: {
+                auto lite = std::make_shared<SQLiteDatabase>((dir_ / "test.db").string());
+                ASSERT_TRUE(lite->connect());
+                db_ = lite;
+                break;
+            }
+            case ShiftEngine::MySQL: {
+#ifndef WITH_MYSQL
+                GTEST_SKIP() << "built without MySQL (-DBUILD_WITH_MYSQL=OFF)";
+#else
+                const std::string host = envOr("MYSQL_TEST_HOST", "");
+                if (host.empty()) GTEST_SKIP() << "MYSQL_TEST_HOST unset";
+                auto my = std::make_shared<MySQLDatabase>(
+                    host, std::stoi(envOr("MYSQL_TEST_PORT", "3306")), envOr("MYSQL_TEST_USER", ""),
+                    envOr("MYSQL_TEST_PASSWORD", ""), envOr("MYSQL_TEST_DB", "hms_cpap_test"));
+                if (!my->connect()) GTEST_SKIP() << "No usable MySQL at " << host;
+                db_ = my;
+#endif
+                break;
+            }
+            case ShiftEngine::Postgres: {
+#ifndef WITH_POSTGRESQL
+                GTEST_SKIP() << "built without PostgreSQL";
+#else
+                const std::string conn = "host=" + envOr("PGHOST", "localhost") +
+                                         " port=" + envOr("PGPORT", "5432") +
+                                         " user=" + envOr("PGUSER", "maestro") +
+                                         " password=" + envOr("PGPASSWORD", "") +
+                                         " dbname=" + envOr("PGDATABASE", "cpap_monitoring") +
+                                         " connect_timeout=3";
+                try {
+                    pqxx::connection probe(conn);
+                    if (!probe.is_open()) throw std::runtime_error("not open");
+                } catch (const std::exception& e) {
+                    GTEST_SKIP() << "No usable PostgreSQL (" << e.what() << ")";
+                }
+                auto pg = std::make_shared<PostgresDatabase>(conn);
+                if (!pg->connect()) GTEST_SKIP() << "PostgresDatabase connect failed";
+                db_ = pg;
+#endif
+                break;
+            }
+        }
+        clean();
+    }
+
+    void TearDown() override {
+        if (db_) clean();
+        db_.reset();
+        std::error_code ec;
+        fs::remove_all(dir_, ec);
+    }
+
+    /// This process's rows only: the card's, the Bluetooth ones, their files and the daily rows.
+    void clean() {
+        const auto p = sql::param(1, db_->dbType());
+        db_->executeQuery("DELETE FROM cpap_session_files WHERE session_id IN "
+                          "(SELECT id FROM cpap_sessions WHERE device_id = " + p + ")", {device_});
+        db_->executeQuery("DELETE FROM cpap_sessions WHERE device_id = " + p, {device_});
+        db_->executeQuery("DELETE FROM cpap_daily_summary WHERE device_id = " + p, {device_});
+    }
+
+    /// One stretch of [secs] seconds streamed from [instant_ms], its labels
+    /// written on a machine clock of [clock_min] minutes east of UTC.
+    void streamAt(int64_t instant_ms, int secs, int clock_min) {
+        As11NightWriter w(dir_.string(), fixedOffsetClock(clock_min));
+        for (int i = 0; i < secs; i++) w.onBlock(second(instant_ms + i * 1000LL));
+        w.onStreamEnd(kSerial);
+    }
+
+    /// The bench stretch, named on UTC-4 (an hour late), and a newer live one after it.
+    void streamNamedLate(bool with_live) {
+        streamAt(1792206000000LL, 60, -240);   // 2026-10-17 03:00 UTC, labelled UTC-4
+        if (with_live) streamAt(1792206000000LL + 2 * kDayMs, 60, -240);
+    }
+
+    void saveCard(system_clock::time_point start, int secs) {
+        CPAPSession s;
+        s.device_id = device_;
+        s.device_name = "AirSense 11";
+        s.session_start = start;
+        s.duration_seconds = secs;
+        s.brp_file_path = "DATALOG/20261016/20261016_220010_BRP.edf";
+        ASSERT_TRUE(db_->saveSession(s));
+    }
+
+    As11NightImport importer() {
+        As11NightImport imp(dir_.string(), db_, device_, "AirSense 11");
+        imp.setHostZone(MachineZone::fixed(-4 * 3600));   // the old host zone the stretch was named on
+        return imp;
+    }
+};
+
+// Issue #255's case: a stretch named an hour late, the card's copy at the true
+// label and shorter than the stretch. Nothing is stored; the live stretch is.
+TEST_P(ShiftedNightImport, AStretchNamedAnHourLateIsTheCardsAndNotImportedAgain) {
+    ClockReset reset;
+    machine_clocks::set(device_, MachineZone::fixed(-5 * 3600));
+    streamNamedLate(true);
+    saveCard(kTrueLabel, 30);
+
+    auto imp = importer();
+    const auto r = imp.run({});
+    EXPECT_EQ(r.card_wins, 1);
+    EXPECT_EQ(r.imported, 1) << "the live stretch is read as it is";
+    EXPECT_FALSE(db_->sessionExists(device_, kNamedLabel)) << "the named-late copy is not stored";
+    EXPECT_TRUE(db_->sessionExists(device_, kTrueLabel)) << "the card's row stays";
+
+    // The same process again: the stretch is left alone.
+    EXPECT_EQ(imp.run({}).card_wins, 0);
+    // A new process: the card still wins it, and nothing is stored.
+    const auto again = importer().run({});
+    EXPECT_EQ(again.card_wins, 1);
+    EXPECT_EQ(again.imported, 0);
+    EXPECT_FALSE(db_->sessionExists(device_, kNamedLabel));
+}
+
+// No card at the shifted window: the stretch is a night of its own, imported.
+TEST_P(ShiftedNightImport, WithNoCardAtTheShiftedWindowTheStretchIsImported) {
+    ClockReset reset;
+    machine_clocks::set(device_, MachineZone::fixed(-5 * 3600));
+    streamNamedLate(true);
+    const auto r = importer().run({});
+    EXPECT_EQ(r.card_wins, 0);
+    EXPECT_EQ(r.imported, 2);
+    EXPECT_TRUE(db_->sessionExists(device_, kNamedLabel));
+}
+
+// A card session over the stretch as it was named: the card has it the old way (D5 as before).
+TEST_P(ShiftedNightImport, ACardOverTheStretchAsNamedIsTheCardsAsBefore) {
+    ClockReset reset;
+    machine_clocks::set(device_, MachineZone::fixed(-5 * 3600));
+    streamNamedLate(true);
+    saveCard(kNamedLabel + seconds(10), 20);
+    const auto r = importer().run({});
+    EXPECT_EQ(r.card_wins, 1);
+    EXPECT_EQ(r.imported, 1) << "only the live stretch";
+    EXPECT_FALSE(db_->sessionExists(device_, kNamedLabel));
+}
+
+// A card that covers less than half of the stretch on the shifted window is
+// not the same stretch: imported as before.
+TEST_P(ShiftedNightImport, ACardCoveringLessThanHalfIsNotTheSameStretch) {
+    ClockReset reset;
+    machine_clocks::set(device_, MachineZone::fixed(-5 * 3600));
+    streamNamedLate(true);
+    saveCard(kTrueLabel, 10);   // 10 of the stretch's 60 seconds
+    const auto r = importer().run({});
+    EXPECT_EQ(r.card_wins, 0);
+    EXPECT_EQ(r.imported, 2);
+    EXPECT_TRUE(db_->sessionExists(device_, kNamedLabel));
+}
+
+// The newest stretch is the live one: it is read as it is, even when a card
+// holds it at the shifted window.
+TEST_P(ShiftedNightImport, TheNewestStretchIsExemptFromTheShift) {
+    ClockReset reset;
+    machine_clocks::set(device_, MachineZone::fixed(-5 * 3600));
+    streamNamedLate(false);
+    saveCard(kTrueLabel, 30);
+    const auto r = importer().run({});
+    EXPECT_EQ(r.card_wins, 0);
+    EXPECT_EQ(r.imported, 1);
+    EXPECT_TRUE(db_->sessionExists(device_, kNamedLabel));
+}
+
+INSTANTIATE_TEST_SUITE_P(Engines, ShiftedNightImport,
+                         ::testing::Values(ShiftEngine::SQLite, ShiftEngine::MySQL, ShiftEngine::Postgres),
+                         [](const ::testing::TestParamInfo<ShiftEngine>& info) {
+                             return std::string(shiftEngineName(info.param));
+                         });

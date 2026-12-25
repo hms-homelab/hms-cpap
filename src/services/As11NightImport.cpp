@@ -5,6 +5,7 @@
 #include "services/SessionDiscoveryService.h"
 #include "utils/SessionEnd.h"
 #include "utils/SessionFileRefs.h"
+#include "utils/MachineClocks.h"
 #include "utils/MachineZone.h"
 
 #include <cpapdash/parser/WallClock.h>
@@ -129,6 +130,46 @@ std::vector<std::chrono::system_clock::time_point> As11NightImport::constructedR
         if (s.constructed && overlaps(start, end, s.start, s.end)) out.push_back(s.start);
     return out;
 }
+
+std::optional<std::pair<std::chrono::system_clock::time_point, std::chrono::system_clock::time_point>>
+As11NightImport::shiftedWindow(const std::string& device_id,
+                               const std::chrono::system_clock::time_point& start,
+                               const std::chrono::system_clock::time_point& end,
+                               const MachineZone& host) {
+    const MachineZone machine = machine_clocks::clockOf(device_id);
+    if (machine.isHost()) return std::nullopt;   // the labels were named on the device's own clock
+    // Each end on its own instant: a window across the host's daylight saving
+    // edge takes the offset that held at each end.
+    auto onMachine = [&](const std::chrono::system_clock::time_point& label) {
+        const long long utc = host.toInstant(wall::seconds(label));
+        return wall::point(machine.toWall(utc));
+    };
+    const auto s = onMachine(start);
+    const auto e = onMachine(end);
+    if (s == start && e == end) return std::nullopt;   // the shift is zero here
+    return std::make_pair(s, e);
+}
+
+long long As11NightImport::cardCoveredSeconds(const std::chrono::system_clock::time_point& start,
+                                              const std::chrono::system_clock::time_point& end,
+                                              const std::vector<StoredSpan>& stored) {
+    using tp = std::chrono::system_clock::time_point;
+    std::vector<std::pair<tp, tp>> parts;
+    for (const auto& s : stored)
+        if (!s.constructed && s.end > s.start && overlaps(start, end, s.start, s.end))
+            parts.emplace_back(std::max(start, s.start), std::min(end, s.end));
+    std::sort(parts.begin(), parts.end());
+    long long covered = 0;
+    tp reach = start;   // merged: a second shared by two card sessions counts once
+    for (const auto& [a, b] : parts) {
+        const tp from = std::max(a, reach);
+        if (b > from) covered += std::chrono::duration_cast<std::chrono::seconds>(b - from).count();
+        reach = std::max(reach, b);
+    }
+    return covered;
+}
+
+void As11NightImport::setHostZone(const MachineZone& host) { host_zone_ = host; }
 
 // ── the database side ────────────────────────────────────────────────────
 
@@ -291,6 +332,30 @@ As11NightImport::Result As11NightImport::run(const std::set<std::string>& remove
                 ++r.card_wins;
                 seen_[key] = bytes;
                 continue;
+            }
+
+            // #255: a Bluetooth night named on an old server-zone offset sits
+            // an hour or so off the card's own copy, so the card above never
+            // matched it. Read on the device's clock, the card has it: the card
+            // wins, and nothing is saved. Not the newest stretch (the live one),
+            // which is always read as it is; no card session may overlap the
+            // stretch as named; and the card must cover at least half of it.
+            if (!newest) {
+                const auto window = shiftedWindow(device_id_, start, end, host_zone_);
+                if (window) {
+                    const auto shifted_spans = storedSpansOverlapping(*db_, device_id_, window->first, window->second);
+                    const long long bt_secs = std::chrono::duration_cast<std::chrono::seconds>(end - start).count();
+                    const long long covered = cardCoveredSeconds(window->first, window->second, shifted_spans);
+                    if (bt_secs > 0 && cardHolds(window->first, window->second, shifted_spans) && covered * 2 >= bt_secs) {
+                        const long long shift = std::chrono::duration_cast<std::chrono::seconds>(window->first - start).count();
+                        std::cout << kTag << st.night << " " << set.session_prefix << " is on the card at its true time ("
+                                  << (shift >= 0 ? "+" : "") << shift << " s from its label, named on the host's zone): the card's copy is the session"
+                                  << std::endl;
+                        ++r.card_wins;
+                        seen_[key] = bytes;
+                        continue;
+                    }
+                }
             }
 
             const std::string rel_base = std::string(kRelPrefix) + serial + "/DATALOG/" + st.night + "/";

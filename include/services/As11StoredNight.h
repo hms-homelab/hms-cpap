@@ -101,8 +101,9 @@ storedChunks(const std::vector<std::vector<uint8_t>>& pages, int* skipped = null
 std::vector<cpapdash::parser::AirSense11PageEvent>
 storedEvents(const std::vector<std::vector<uint8_t>>& pages);
 
-/// The live stream's name for a stored event type ("CentralApneaEnd",
-/// "ObstructiveApneaEnd"), or "" for a type not yet seen.
+/// The live stream's name for a stored event type: 2 "HypopneaEnd", 3
+/// "CentralApneaEnd", 4 "ObstructiveApneaEnd", 5 "ApneaEnd" (#257), or "" for a
+/// type not yet seen.
 std::string storedEventName(int type);
 
 /// "2026-11-04T03:00:01.000Z" for a UTC instant: a spool's fromDateTime.
