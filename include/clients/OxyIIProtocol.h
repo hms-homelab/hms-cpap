@@ -110,9 +110,9 @@ uint32_t epochOf(const DateTime& t);
 /// read as if it were UTC, as epochOf reads one) names.
 DateTime dateTimeOf(long long label);
 
-/// What set time (0xC0) should carry. The ring's own clock back, as the vendor
-/// app leaves it, unless it is more than tolerance_s from `now_label` (the
-/// ring clock's wall time now, same label form): then now. `off_s` receives
+/// What the ring's clock should read. The ring's own clock, meaning nothing to
+/// set, unless it is more than tolerance_s from `now_label` (the ring clock's
+/// wall time now, same label form): then now. `off_s` receives
 /// the ring's offset from now (positive: the ring is behind).
 DateTime clockToSend(const DateTime& ring, long long now_label, int tolerance_s,
                      long long* off_s = nullptr);
