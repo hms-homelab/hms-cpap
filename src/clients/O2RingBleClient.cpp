@@ -422,8 +422,9 @@ bool O2RingBleClient::oxyRequest(uint8_t op, const std::vector<uint8_t>& payload
 
 // The per-connection handshake, once per link. A ring that answers GET_INFO
 // at once is in a plaintext session, as the vendor phone app finds it, and
-// goes on to set time and GET_CONFIG. A ring that does not gets the vendor
-// SDK's order: auth 0xFF, setup 0x10, GET_INFO, set time 0xC0, GET_CONFIG 0x00.
+// goes on to GET_CONFIG. A ring that does not gets the vendor SDK's order:
+// auth 0xFF, setup 0x10, GET_INFO, GET_CONFIG 0x00. Set time 0xC0 goes before
+// GET_CONFIG, only when the clock is being corrected.
 // The ring refuses file opens without one or the other.
 //
 // GET_INFO first skips auth, so a ring that would have answered auth with a
@@ -436,9 +437,9 @@ bool O2RingBleClient::oxyRequest(uint8_t op, const std::vector<uint8_t>& payload
 // Auth waits a second for an answer, as the vendor apps do. Older rings never
 // give one and the session stays plaintext; newer ones answer with a session
 // key and everything after is encrypted. The auth timestamp is a nonce the ring
-// does not check. Set time writes back the ring's own clock, as the Push-C3
-// miner does, so the ring's clock and its file names stay as the owner's app
-// set them.
+// does not check. The ring's own clock is never written back to it: it is
+// late by the round trip when it lands, and written at every poll it set a
+// ring some 26 s slow over a night.
 bool O2RingBleClient::oxySession() {
     if (oxy_session_) return true;
     oxy_key_.reset();
@@ -484,9 +485,9 @@ bool O2RingBleClient::oxySession() {
     const bool clock_ok = info && info->clock_valid;
 
     if (clock_ok) {
-        // The ring's own clock back, unless it has drifted: then the time now
-        // on the ring's clock setting, so its files and this app's agree.
-        oxyii::DateTime to_send = info->clock;
+        // Left alone, unless it has drifted: then the time now on the ring's
+        // clock setting, so its files and this app's agree.
+        std::optional<oxyii::DateTime> to_send;
         if (wall_now_) {
             auto differs = [&](const oxyii::DateTime& t) {
                 const auto& r = info->clock;
@@ -510,15 +511,15 @@ bool O2RingBleClient::oxySession() {
                 } else {
                     // The time again: the question above took a while.
                     to_send = oxyii::clockToSend(info->clock, wall_now_(), kClockToleranceS);
-                    std::cout << "O2Ring BLE: " << drift << "; setting it to " << to_send.year
-                              << "-" << int(to_send.month) << "-" << int(to_send.day) << " "
-                              << int(to_send.hour) << ":" << int(to_send.minute) << ":"
-                              << int(to_send.second) << std::endl;
+                    std::cout << "O2Ring BLE: " << drift << "; setting it to " << to_send->year
+                              << "-" << int(to_send->month) << "-" << int(to_send->day) << " "
+                              << int(to_send->hour) << ":" << int(to_send->minute) << ":"
+                              << int(to_send->second) << std::endl;
                 }
             }
             clock_off_ = left_off;
         }
-        if (!oxyRequest(oxyii::kOpSetTime, oxyii::timePayload(to_send), 3000))
+        if (to_send && !oxyRequest(oxyii::kOpSetTime, oxyii::timePayload(*to_send), 3000))
             std::cerr << "O2Ring BLE: O2Ring-S set time: no reply" << std::endl;
     } else {
         std::cerr << "O2Ring BLE: the O2Ring-S clock is not set; file reads may be refused "
@@ -526,7 +527,9 @@ bool O2RingBleClient::oxySession() {
     }
     if (!oxyRequest(oxyii::kOpGetConfig, {}, 3000))
         std::cerr << "O2Ring BLE: O2Ring-S GET_CONFIG: no reply" << std::endl;
-    return true;
+    // Once per link: a request that dropped the link leaves no session.
+    oxy_session_ = connected_;
+    return oxy_session_;
 }
 
 // Run status 1 (measure prep) and 2 (measuring) are a recording in progress;

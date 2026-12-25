@@ -35,7 +35,7 @@ public:
     /// time (the label form). With one, a connection sets an O2Ring-S whose
     /// clock is off by more than kClockToleranceS to it, unless the ring is
     /// measuring (a recording is not given a jump in time); without one the
-    /// ring's own clock is written back as it was.
+    /// ring's clock is never written.
     ///
     /// The ring reports no zone. Unless `zone_chosen` says the Ring clock
     /// setting names a time zone, only a difference up to kDefaultZoneLimitS is
