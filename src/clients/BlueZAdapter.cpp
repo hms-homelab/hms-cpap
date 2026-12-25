@@ -27,6 +27,12 @@ int scanMs(int timeout_ms) {
     return restart - kEarlyMs;
 }
 
+bool objectGone(const std::string& error_name) {
+    return error_name == "org.freedesktop.DBus.Error.UnknownMethod" ||
+           error_name == "org.freedesktop.DBus.Error.UnknownObject" ||
+           error_name == "org.freedesktop.DBus.Error.UnknownInterface";
+}
+
 std::string rfkillAdvice() {
     return "Bluetooth is switched off by rf-kill on this computer: run `rfkill unblock bluetooth` "
            "(or switch Bluetooth on in the system settings) and try again";

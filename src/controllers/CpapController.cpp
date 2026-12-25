@@ -1,6 +1,7 @@
 #ifdef BUILD_WITH_WEB
 
 #include "controllers/CpapController.h"
+#include "controllers/CardServeRoutes.h"
 #include "controllers/DevicesRoutes.h"
 #include "ha/HaWatch.h"
 #include "health/Health.h"
@@ -716,6 +717,9 @@ void CpapController::updateConfig(const drogon::HttpRequestPtr& req,
         if (cd.isMember("remote"))    config_->cpapdash.remote = cd["remote"].asBool();
     }
 
+    // SDD-104 D3: read live by the card routes, so no restart is needed.
+    applyCardServeSetting(j, *config_);
+
     // SDD-078 D1/D4: the Garmin account, masked as the token is. A changed
     // email or password drops Garmin's tokens for the old one; the next event
     // (this save included, below) signs in with the new.
@@ -1020,8 +1024,7 @@ void CpapController::setupApply(const drogon::HttpRequestPtr& req,
         if (c.isMember("remote"))    config_->cpapdash.remote    = c["remote"].asBool();
     }
     // SDD-104 D3: read live by the card routes, so no restart is needed.
-    if (j.isMember("serve_cards") && j["serve_cards"].isMember("enabled"))
-        config_->serve_cards.enabled = j["serve_cards"]["enabled"].asBool();
+    applyCardServeSetting(j, *config_);
 
     config_->setup_complete = true;
     config_->save(config_path_);
