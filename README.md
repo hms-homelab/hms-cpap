@@ -48,7 +48,7 @@ and shows you the data. It is a fully local-first experience.
 | ResMed AirSense 11 | ✅ after the night | ✅ live | ✅ live | ✅ live | ✅ live | Not tested yet |
 | ResMed AirCurve 10 | ✅ after the night | ✅ live | ❌ | ❌ | ✅ live | ✅ live |
 | ResMed AirCurve 11 | ✅ after the night | ✅ live | ✅ live | ✅ live | ✅ live | Not tested yet |
-| Philips DreamStation 2 | ✅ after the night, through OSCAR | ✅ live, through OSCAR | ✅ after the night | ✅ after the night | ❌ | ❌ |
+| Philips DreamStation 2 | ✅ after the night, through OSCAR | ✅ after the night, through OSCAR | ✅ after the night | ✅ after the night | ❌ | ❌ |
 | BMC / React Health Luna | ✅ after the night | ✅ live | ❌ | ❌ | ✅ after the night | Not tested yet |
 | Löwenstein prisma20A (Prisma Line) | ✅ after the night | Not supported yet | ❌ | ❌ | ❌ | ❌ |
 | Löwenstein Prisma SMART max | ✅ after the night | ✅ live | ❌ | ❌ | ❌ | ❌ |
@@ -279,12 +279,12 @@ Supported today: ResMed AirSense 10 and 11, AirCurve 10 and 11, and the BMC
 Luna G3, live. A Sefam S.Box card rebuilt by a Lite is read by its files
 as a Sefam card; that is not tested yet on a real machine. A Philips
 DreamStation 2 encrypts its card, so on a Sleep Bridge Lite it is read
-through the OSCAR you install yourself, live
-once OSCAR is paired; it is also read over Bluetooth (2 and 3 below).
+through the OSCAR you install yourself, each time a session ends (the mask
+comes off), not live; it is also read over Bluetooth (2 and 3 below).
 The brand work happens once, in the bridge, and hms-cpap
 reads a card as it always has. That is what makes hms-cpap brand agnostic,
-and what brings real-time capture of therapy to every machine the bridge
-supports.
+and what brings real-time capture of therapy to the machines marked live in
+the table above.
 
 Setting it up:
 

@@ -213,7 +213,7 @@ Which machine works from which source is in the [README](../README.md#what-it-is
 
 ### Sleep Bridge Lite
 
-**How it works:** the Sleep Bridge Lite sits between the machine and its SD card, reads the card bus, and streams what the machine writes to this computer; hms-cpap rebuilds the card in the machine's own layout and reads it live (ResMed, Luna, Prisma SMART max; a DreamStation 2 through your own OSCAR). Setup, the protocol and the live topics: [SLEEP_BRIDGE_LOCAL_STREAM.md](SLEEP_BRIDGE_LOCAL_STREAM.md).
+**How it works:** the Sleep Bridge Lite sits between the machine and its SD card, reads the card bus, and streams what the machine writes to this computer; hms-cpap rebuilds the card in the machine's own layout and reads it live (ResMed, Luna, Prisma SMART max) or after each session ends (a DreamStation 2, through your own OSCAR). Setup, the protocol and the live topics: [SLEEP_BRIDGE_LOCAL_STREAM.md](SLEEP_BRIDGE_LOCAL_STREAM.md).
 
 ### Bluetooth from this computer
 
