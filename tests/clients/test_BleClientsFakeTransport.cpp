@@ -1245,6 +1245,57 @@ TEST(O2RingSetClock, OncePerConnectionHoweverManyPolls) {
     }
 }
 
+// A ring connected to as it is put on is measuring already, so its clock is
+// left. Checked again on the same link once its recording is in, it is set.
+TEST(O2RingSetClock, OneLeftWhileMeasuringIsSetAfterTheRecording) {
+    FakeOxyRing ring;
+    ring.run = 1;
+    auto t = oxyTransport(ring);
+    O2RingBleClient client(t);
+    const long long now = static_cast<long long>(oxyii::epochOf(kRingTime)) + 807;
+    client.setWallNow([now] { return now; });
+    client.getLive();
+    ring.run = 2;
+    client.checkClock();
+    EXPECT_TRUE(ring.times.empty()) << "still measuring";
+
+    ring.run = 3;
+    client.checkClock();
+    ASSERT_EQ(ring.times.size(), 1u);
+    EXPECT_EQ(ring.times.back(), payloadAt(43, 27));
+    EXPECT_EQ(t->connected_ids.size(), 1u) << "on the link it had";
+}
+
+TEST(O2RingSetClock, ACheckAfterTheRecordingLeavesASmallDrift) {
+    FakeOxyRing ring;
+    ring.run = 3;
+    auto t = oxyTransport(ring);
+    O2RingBleClient client(t);
+    const long long now = static_cast<long long>(oxyii::epochOf(kRingTime)) + 30;
+    client.setWallNow([now] { return now; });
+    client.getLive();
+    client.checkClock();
+    EXPECT_EQ(ring.count(oxyii::kOpGetInfo), 2u) << "the clock is read again";
+    EXPECT_TRUE(ring.times.empty());
+}
+
+// The ring may have gone to sleep: it is not connected to for its clock alone.
+TEST(O2RingSetClock, ACheckDoesNotReconnect) {
+    FakeOxyRing ring;
+    auto t = oxyTransport(ring);
+    O2RingBleClient client(t);
+    client.checkClock();
+    EXPECT_TRUE(t->connected_ids.empty());
+
+    client.getLive();
+    ASSERT_NE(ring.link, nullptr);
+    ring.link->up = false;
+    const size_t before = ring.ops.size();
+    client.checkClock();
+    EXPECT_EQ(t->connected_ids.size(), 1u);
+    EXPECT_EQ(ring.ops.size(), before);
+}
+
 TEST(O2RingSHandshake, AnAnsweringRingIsAskedGetInfoFirstAndListedBeforeAnyClose) {
     FakeOxyRing ring;
     auto t = oxyTransport(ring);
