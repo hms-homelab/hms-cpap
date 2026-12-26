@@ -485,42 +485,7 @@ bool O2RingBleClient::oxySession() {
     const bool clock_ok = info && info->clock_valid;
 
     if (clock_ok) {
-        // Left alone, unless it has drifted: then the time now on the ring's
-        // clock setting, so its files and this app's agree.
-        std::optional<oxyii::DateTime> to_send;
-        if (wall_now_) {
-            auto differs = [&](const oxyii::DateTime& t) {
-                const auto& r = info->clock;
-                return t.second != r.second || t.minute != r.minute || t.hour != r.hour ||
-                       t.day != r.day || t.month != r.month || t.year != r.year;
-            };
-            long long off = 0;
-            const auto wanted = oxyii::clockToSend(info->clock, wall_now_(), kClockToleranceS, &off);
-            long long left_off = 0;
-            if (differs(wanted)) {
-                const std::string drift = "the O2Ring-S clock is " + std::to_string(std::llabs(off)) +
-                                          " s " + (off > 0 ? "behind" : "ahead");
-                if (std::llabs(off) > kDefaultZoneLimitS && !(zone_chosen_ && zone_chosen_())) {
-                    left_off = off;
-                    std::cout << "O2Ring BLE: " << drift << ", which may be another time zone; "
-                                 "choose a time zone under Ring clock on the Devices page to have it set"
-                              << std::endl;
-                } else if (oxyMeasuring()) {
-                    std::cout << "O2Ring BLE: " << drift << "; not set while it is measuring"
-                              << std::endl;
-                } else {
-                    // The time again: the question above took a while.
-                    to_send = oxyii::clockToSend(info->clock, wall_now_(), kClockToleranceS);
-                    std::cout << "O2Ring BLE: " << drift << "; setting it to " << to_send->year
-                              << "-" << int(to_send->month) << "-" << int(to_send->day) << " "
-                              << int(to_send->hour) << ":" << int(to_send->minute) << ":"
-                              << int(to_send->second) << std::endl;
-                }
-            }
-            clock_off_ = left_off;
-        }
-        if (to_send && !oxyRequest(oxyii::kOpSetTime, oxyii::timePayload(*to_send), 3000))
-            std::cerr << "O2Ring BLE: O2Ring-S set time: no reply" << std::endl;
+        oxyCorrectClock(info->clock);
     } else {
         std::cerr << "O2Ring BLE: the O2Ring-S clock is not set; file reads may be refused "
                      "until its app has set it once" << std::endl;
@@ -530,6 +495,67 @@ bool O2RingBleClient::oxySession() {
     // Once per link: a request that dropped the link leaves no session.
     oxy_session_ = connected_;
     return oxy_session_;
+}
+
+// Left alone, unless it has drifted: then the time now on the ring's clock
+// setting, so its files and this app's agree.
+void O2RingBleClient::oxyCorrectClock(const oxyii::DateTime& ring) {
+    std::optional<oxyii::DateTime> to_send;
+    if (wall_now_) {
+        auto differs = [&](const oxyii::DateTime& t) {
+            const auto& r = ring;
+            return t.second != r.second || t.minute != r.minute || t.hour != r.hour ||
+                   t.day != r.day || t.month != r.month || t.year != r.year;
+        };
+        long long off = 0;
+        const auto wanted = oxyii::clockToSend(ring, wall_now_(), kClockToleranceS, &off);
+        long long left_off = 0;
+        if (differs(wanted)) {
+            const std::string drift = "the O2Ring-S clock is " + std::to_string(std::llabs(off)) +
+                                      " s " + (off > 0 ? "behind" : "ahead");
+            if (std::llabs(off) > kDefaultZoneLimitS && !(zone_chosen_ && zone_chosen_())) {
+                left_off = off;
+                std::cout << "O2Ring BLE: " << drift << ", which may be another time zone; "
+                             "choose a time zone under Ring clock on the Devices page to have it set"
+                          << std::endl;
+            } else if (oxyMeasuring()) {
+                std::cout << "O2Ring BLE: " << drift << "; not set while it is measuring"
+                          << std::endl;
+            } else {
+                // The time again: the question above took a while.
+                to_send = oxyii::clockToSend(ring, wall_now_(), kClockToleranceS);
+                std::cout << "O2Ring BLE: " << drift << "; setting it to " << to_send->year
+                          << "-" << int(to_send->month) << "-" << int(to_send->day) << " "
+                          << int(to_send->hour) << ":" << int(to_send->minute) << ":"
+                          << int(to_send->second) << std::endl;
+            }
+        }
+        clock_off_ = left_off;
+    }
+    if (to_send && !oxyRequest(oxyii::kOpSetTime, oxyii::timePayload(*to_send), 3000))
+        std::cerr << "O2Ring BLE: O2Ring-S set time: no reply" << std::endl;
+}
+
+// A connection made as the ring is put on finds it measuring already, and that
+// is most of them, so the check on connect alone could be passed over night
+// after night. Once a night's file is in, the measurement is over and the link
+// is still up.
+void O2RingBleClient::checkClock() {
+    std::lock_guard<std::mutex> op(op_mtx_);
+    ble::RadioInUse in_use("o2ring_transfer", "an O2 Ring clock check");   // #67: no adapter reset under it
+    // A link that is gone is not made again for this: the next one checks.
+    if (!linkUp() || proto_ != Proto::OxyII || !oxy_session_) return;
+    if (!oxyRequest(oxyii::kOpGetInfo, {}, 3000)) {
+        std::cerr << "O2Ring BLE: O2Ring-S clock check: no reply" << std::endl;
+        return;
+    }
+    const auto info = oxyii::parseInfo(resp_buf_);
+    if (!info || !info->clock_valid) return;
+    const auto& c = info->clock;
+    std::cout << "O2Ring BLE: O2Ring-S clock after its recording: " << c.year << "-"
+              << int(c.month) << "-" << int(c.day) << " " << int(c.hour) << ":"
+              << int(c.minute) << ":" << int(c.second) << std::endl;
+    oxyCorrectClock(c);
 }
 
 // Run status 1 (measure prep) and 2 (measuring) are a recording in progress;
