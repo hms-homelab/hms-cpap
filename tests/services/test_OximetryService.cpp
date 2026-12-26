@@ -485,6 +485,8 @@ public:
     std::map<std::string, std::vector<uint8_t>> contents;
     int battery = 88;
     int download_calls = 0;
+    std::vector<int> clock_checks;   // the downloads made by each one
+    void checkClock() override { clock_checks.push_back(download_calls); }
     bool connected = true;
     int connected_calls = 0;
     LiveReading live;
@@ -641,6 +643,31 @@ TEST_F(OximetryServiceTest, MixedBatch_OnlyNewSaved) {
 
     EXPECT_TRUE(svc->collectAndPublish());
     EXPECT_EQ(client->download_calls, 1) << "only the fresh file is downloaded";
+}
+
+// The ring's clock is checked once, after every file is in, and only when a
+// recording was stored: the ring is not measuring then.
+TEST_F(OximetryServiceTest, TheClockIsCheckedOnceAfterTheFilesAreIn) {
+    client->files = {"a.vld", "b.vld"};
+    client->contents["a.vld"] = makeVld(10);
+    client->contents["b.vld"] = makeVld(12);
+    EXPECT_CALL(*db, oximetrySessionExists(_, _)).WillRepeatedly(Return(false));
+    EXPECT_CALL(*db, saveOximetrySession(_, _)).Times(2).WillRepeatedly(Return(true));
+
+    svc->collect();
+    EXPECT_EQ(client->clock_checks, std::vector<int>{2});
+    svc->collect();   // nothing new
+    EXPECT_EQ(client->clock_checks.size(), 1u);
+}
+
+TEST_F(OximetryServiceTest, TheClockIsNotCheckedWhenNothingWasStored) {
+    client->files = {"savefail.vld", "gone.vld"};
+    client->contents["savefail.vld"] = makeVld(10);
+    EXPECT_CALL(*db, oximetrySessionExists(_, _)).WillRepeatedly(Return(false));
+    EXPECT_CALL(*db, saveOximetrySession(_, _)).WillRepeatedly(Return(false));
+
+    svc->collect();
+    EXPECT_TRUE(client->clock_checks.empty());
 }
 
 // Second collect in the same service instance: a file saved on the first pass
