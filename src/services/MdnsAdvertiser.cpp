@@ -1,18 +1,17 @@
-#include "services/OscarHelperDiscovery.h"
+#include "services/MdnsAdvertiser.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
 #include <iostream>
-#include <map>
-#include <set>
+#include <memory>
 
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
-#include <fcntl.h>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -25,11 +24,9 @@
 // mjansson/mdns, vendored (see DeviceDiscoveryService.cpp).
 #include "mdns.h"
 
-namespace hms_cpap::oscar::helper {
+namespace hms_cpap::mdns {
 
 namespace {
-
-constexpr const char* kTag = "OSCAR helper: ";
 
 #ifdef _WIN32
 void netInit() {
@@ -39,14 +36,9 @@ void netInit() {
     if (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) done = true;
 }
 void closeSock(int s) { closesocket(static_cast<SOCKET>(s)); }
-void nonBlocking(int s) {
-    u_long on = 1;
-    ioctlsocket(static_cast<SOCKET>(s), FIONBIO, &on);
-}
 #else
 void netInit() {}
 void closeSock(int s) { ::close(s); }
-void nonBlocking(int s) { ::fcntl(s, F_SETFL, ::fcntl(s, F_GETFL, 0) | O_NONBLOCK); }
 #endif
 
 std::string ipText(uint32_t be) {
@@ -88,28 +80,7 @@ std::vector<uint32_t> interfaces() {
     return out;
 }
 
-bool mentions(const uint8_t* d, size_t n, const char* label) {
-    // The DNS label as encoded: its length byte, then the text.
-    std::string enc(1, static_cast<char>(std::strlen(label)));
-    enc += label;
-    const std::string hay(reinterpret_cast<const char*>(d), n);
-    std::string low = hay;
-    std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return low.find(enc) != std::string::npos;
-}
-
 }  // namespace
-
-Json::Value toJson(const Found& f) {
-    Json::Value v(Json::objectValue);
-    v["address"]    = f.address;
-    v["port"]       = f.port;
-    v["name"]       = f.name;
-    v["install_id"] = f.install_id;
-    v["version"]    = f.version;
-    v["helper"]     = f.helper;
-    return v;
-}
 
 std::vector<std::string> localAddresses() {
     netInit();
@@ -118,204 +89,13 @@ std::vector<std::string> localAddresses() {
     return out;
 }
 
-std::vector<std::string> subnetOf(const std::vector<std::string>& own) {
-    std::set<std::string> mine(own.begin(), own.end());
-    std::set<std::string> out;
-    for (const auto& a : own) {
-        in_addr ia{};
-        if (inet_pton(AF_INET, a.c_str(), &ia) != 1) continue;
-        const uint32_t base = ntohl(ia.s_addr) & 0xffffff00u;
-        // A link-local address has no LAN to sweep.
-        if ((base >> 16) == 0xa9fe) continue;
-        for (uint32_t i = 1; i < 255; ++i) {
-            const std::string s = ipText(htonl(base | i));
-            if (!mine.count(s)) out.insert(s);
-        }
-    }
-    return {out.begin(), out.end()};
-}
-
-std::vector<std::string> mdnsHosts(std::chrono::milliseconds wait) {
-    netInit();
-    std::vector<int> socks;
-    for (uint32_t ifaddr : interfaces()) {
-        sockaddr_in sa{};
-        sa.sin_family = AF_INET;
-        sa.sin_addr.s_addr = ifaddr;
-        sa.sin_port = 0;   // an ephemeral port: the answers come back unicast
-#ifdef __APPLE__
-        sa.sin_len = sizeof(sockaddr_in);
-#endif
-        const int s = mdns_socket_open_ipv4(&sa);
-        if (s >= 0) socks.push_back(s);
-    }
-    std::set<std::string> hosts;
-    if (socks.empty()) return {};
-    std::vector<uint8_t> buf(2048);
-    for (const char* svc : {kMdnsService, kMdnsHa}) {
-        const std::string name = std::string(svc) + ".";
-        for (int s : socks) mdns_query_send(s, MDNS_RECORDTYPE_PTR, name.c_str(), name.size(), buf.data(), buf.size(), 0);
-    }
-    std::vector<uint8_t> in(9000);
-    const auto deadline = std::chrono::steady_clock::now() + wait;
-    for (;;) {
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-        if (left.count() <= 0) break;
-        fd_set fds;
-        FD_ZERO(&fds);
-        int maxfd = 0;
-        for (int s : socks) {
-            FD_SET(s, &fds);
-            maxfd = std::max(maxfd, s);
-        }
-        timeval tv{};
-        tv.tv_sec = static_cast<decltype(tv.tv_sec)>(left.count() / 1000);
-        tv.tv_usec = static_cast<decltype(tv.tv_usec)>((left.count() % 1000) * 1000);
-        if (::select(maxfd + 1, &fds, nullptr, nullptr, &tv) <= 0) break;
-        for (int s : socks) {
-            if (!FD_ISSET(s, &fds)) continue;
-            for (;;) {
-                sockaddr_in from{};
-                socklen_t len = sizeof(from);
-                const int n = ::recvfrom(s, reinterpret_cast<char*>(in.data()), static_cast<int>(in.size()), 0,
-                                         reinterpret_cast<sockaddr*>(&from), &len);
-                if (n <= 0) break;
-                if (mentions(in.data(), static_cast<size_t>(n), "_hms-cpap") ||
-                    mentions(in.data(), static_cast<size_t>(n), "_home-assistant"))
-                    hosts.insert(ipText(from.sin_addr.s_addr));
-                if (hosts.size() > 64) break;
-            }
-        }
-    }
-    for (int s : socks) mdns_socket_close(s);
-    return {hosts.begin(), hosts.end()};
-}
-
-std::vector<std::string> acceptingOn(const std::vector<std::string>& hosts, int port, std::chrono::milliseconds wait) {
-    netInit();
-    std::vector<std::string> out;
-    // In groups: select() holds at most 64 sockets on Windows.
-    constexpr size_t kGroup = 60;
-    for (size_t from = 0; from < hosts.size(); from += kGroup) {
-        std::vector<std::pair<int, std::string>> pending;
-        for (size_t i = from; i < std::min(hosts.size(), from + kGroup); ++i) {
-            sockaddr_in sa{};
-            sa.sin_family = AF_INET;
-            sa.sin_port = htons(static_cast<uint16_t>(port));
-            if (inet_pton(AF_INET, hosts[i].c_str(), &sa.sin_addr) != 1) continue;
-            const int s = static_cast<int>(::socket(AF_INET, SOCK_STREAM, 0));
-            if (s < 0) continue;
-            nonBlocking(s);
-            ::connect(s, reinterpret_cast<sockaddr*>(&sa), sizeof(sa));
-            pending.emplace_back(s, hosts[i]);
-        }
-        const auto deadline = std::chrono::steady_clock::now() + wait;
-        while (!pending.empty()) {
-            const auto left =
-                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-            if (left.count() <= 0) break;
-            fd_set wfds, efds;
-            FD_ZERO(&wfds);
-            FD_ZERO(&efds);
-            int maxfd = 0;
-            for (const auto& [s, h] : pending) {
-                FD_SET(s, &wfds);
-                FD_SET(s, &efds);
-                maxfd = std::max(maxfd, s);
-            }
-            timeval tv{};
-            tv.tv_sec = static_cast<decltype(tv.tv_sec)>(left.count() / 1000);
-            tv.tv_usec = static_cast<decltype(tv.tv_usec)>((left.count() % 1000) * 1000);
-            if (::select(maxfd + 1, nullptr, &wfds, &efds, &tv) <= 0) break;
-            std::vector<std::pair<int, std::string>> still;
-            for (const auto& [s, h] : pending) {
-                if (!FD_ISSET(s, &wfds) && !FD_ISSET(s, &efds)) {
-                    still.emplace_back(s, h);
-                    continue;
-                }
-                int err = 0;
-                socklen_t len = sizeof(err);
-                getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &len);
-                if (err == 0 && FD_ISSET(s, &wfds)) out.push_back(h);
-                closeSock(s);
-            }
-            pending.swap(still);
-        }
-        for (const auto& [s, h] : pending) closeSock(s);
-    }
-    return out;
-}
-
-std::optional<Found> probe(const Helper::LinkFactory& factory, const std::string& host, int port,
-                           const std::string& pc_name, std::chrono::milliseconds wait) {
-    if (!factory) return std::nullopt;
-    CpapDashEndpoint ep;
-    ep.tls = false;
-    ep.host = host;
-    ep.port = static_cast<uint16_t>(port);
-    ep.path = kRoute;
-    ep.ping_every_s = 0;
-    ep.headers.emplace_back(kHeaderProbe, "1");
-    ep.headers.emplace_back(kHeaderName, pc_name);
-    auto link = factory(ep);
-    if (!link) return std::nullopt;
-    const auto c = link->connect("", "", "hms-cpap-helper-probe", wait);
-    if (!c.ok) return std::nullopt;
-    Json::Value hello(Json::objectValue);
-    hello["t"] = "hello";
-    hello["probe"] = true;
-    hello["proto"] = kProto;
-    link->sendText(frame(hello));
-    const auto deadline = std::chrono::steady_clock::now() + wait;
-    std::optional<Found> out;
-    while (!out) {
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-        if (left.count() <= 0) break;
-        const auto f = link->next(left);
-        if (!f || f->kind == CpapDashLink::Frame::Kind::Closed) break;
-        if (f->kind != CpapDashLink::Frame::Kind::Text) continue;
-        const auto v = parse(f->text);
-        if (!v || (*v)["t"].asString() != "ack") continue;
-        const auto& h = (*v)["hms_cpap"];
-        Found x;
-        x.address = host;
-        x.port = port;
-        x.name = h["name"].asString();
-        x.install_id = h["install_id"].asString();
-        x.version = h["version"].asString();
-        x.helper = h["helper"].asString();
-        out = x;
-    }
-    link->close();
-    return out;
-}
-
-std::vector<Found> discover(const Helper::LinkFactory& factory, const std::string& pc_name, int port) {
-    std::vector<std::string> hosts = mdnsHosts(std::chrono::milliseconds(2000));
-    std::vector<Found> found;
-    const auto probeAll = [&](const std::vector<std::string>& list) {
-        std::set<std::string> seen;
-        for (const auto& h : list) {
-            if (!seen.insert(h).second) continue;
-            if (auto f = probe(factory, h, port, pc_name, std::chrono::milliseconds(3000))) found.push_back(*f);
-        }
-    };
-    probeAll(acceptingOn(hosts, port, std::chrono::milliseconds(1500)));
-    if (found.empty()) {
-        // Nothing by name: every address of this PC's /24 that takes 8894.
-        std::cout << kTag << "nothing answered over mDNS; looking on this network" << std::endl;
-        probeAll(acceptingOn(subnetOf(localAddresses()), port, std::chrono::milliseconds(1500)));
-    }
-    return found;
-}
-
 // ── the advertisement ───────────────────────────────────────────────────────
 
 namespace {
 
 struct AdvertCtx {
-    std::string service;    // "_hms-cpap._tcp.local."
-    std::string instance;   // "<name>._hms-cpap._tcp.local."
+    std::string service;    // "_cpapdash._tcp.local."
+    std::string instance;   // "<name>._cpapdash._tcp.local."
     std::string host;       // "<name>.local."
     uint16_t    port{0};
     uint32_t    addr{0};    // the interface's, network order
@@ -499,12 +279,10 @@ void Advertiser::run() {
         socks.emplace_back(s, std::move(c));
     }
     if (socks.empty()) {
-        std::cout << kTag << "mDNS port 5353 not available here; not advertised (the helper finds this hms-cpap "
-                     "on the network, or by its address)" << std::endl;
+        std::cout << "mDNS: port 5353 not available here; not advertised" << std::endl;
         return;
     }
-    std::cout << (service_ == kMdnsService ? std::string(kTag) : std::string("mDNS: ")) << "advertised as "
-              << instance_ << "." << service_ << " on port " << port_ << std::endl;
+    std::cout << "mDNS: advertised as " << instance_ << "." << service_ << " on port " << port_ << std::endl;
     std::vector<uint8_t> buf(4096);
     while (!stop_) {
         fd_set fds;
@@ -535,4 +313,4 @@ void Advertiser::run() {
     }
 }
 
-}  // namespace hms_cpap::oscar::helper
+}  // namespace hms_cpap::mdns

@@ -24,8 +24,7 @@ prisma-ble        | PrismaAllowList.*:PrismaApi.*:PrismaCaptureReplay.*:PrismaCr
 prisma-card       | PrismaIngestionTest.*:PrismaZipEntryName.*:*PrismaRunsTest.*:PrismaRecognition.*:PrismaSerial.*:PrismaE2ETest.*:PrismaCardTreeTest.* | A Löwenstein prisma card
 sefam             | Sefam* | A Sefam card
 bmc-luna          | Bmc*:LunaComputed.*:ComputedEventsChoice.*:ComputedEventsGate.*:RingHypopneas.* | A BMC / Luna card
-philips           | PhilipsCardTest.* | A Philips card
-oscar-ds2         | Oscar* | An encrypted DreamStation 2 card, through a separately installed OSCAR
+philips           | PhilipsCardTest.*:PhilipsUpload*.* | A Philips card
 resmed-format     | EDFParserTest.*:STRParserTest.*:STRParserASVTest.*:IsCpapEdf.*:PLDParserTest.*:SA2ParserTest.*:VLDParser*:BilevelStrSensors.* | ResMed EDF and STR files (most need HMS_CPAP_TEST_DATA)
 o2ring-http       | O2RingHttp.*:O2RingFileWatch.*:O2RingCsvParser*:O2RingCsvWriter.*:O2RingStateMachineTest.*:O2RingLiveReading.*:O2RingSetClock.*:OximetryServiceTest.* | A Wellue O2Ring through its HTTP bridge or its files
 o2ring-ble        | O2RingBleLink.*:O2RingBleMatch.*:O2RingSHandshake.* | A Wellue O2Ring over Bluetooth

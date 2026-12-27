@@ -3,8 +3,8 @@
 // A DreamStation 2's Bluetooth night stays the night.
 //
 // A DreamStation 2 encrypts its card, and hms-cpap holds no way to decrypt it:
-// its card is read only through the user's own OSCAR (OscarCardReader), or by
-// the plain Philips path when a card happens to be unencrypted. The night the
+// its card is read only by the plain Philips path, when a card happens to be
+// unencrypted. The night the
 // machine sends over Bluetooth (Ds2NightImport, files of source "ble-ds2") is
 // the one DreamStation 2 night hms-cpap decodes itself. So, unlike an AirSense
 // 11 (SDD-077 D2, where the card wins), a card copy of a DreamStation 2 night

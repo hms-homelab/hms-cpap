@@ -610,10 +610,6 @@
             </ng-container>
           </dd>
         </div>
-        <!-- SDD-080 D7: an encrypted DreamStation 2 card, read through the user's OSCAR. -->
-        <div class="wide" *ngIf="d.detail.oscar as o"><dt>OSCAR</dt>
-          <dd [class.amber]="oscarWarn(o)">{{ oscarLine(o) }}
-            <div class="hint" *ngIf="o.message && oscarWarn(o)">{{ o.message }}</div></dd></div>
       </dl>
 
       <!-- DreamStation 2 pairing (SDD-064 D3, D4): in the page, never a dialog. -->
@@ -813,9 +809,6 @@
         <div class="actions" *ngIf="!confirms.get(d.key) && d.kind !== 'mule'">
           <div class="act-main">
           <!-- everyday: the kind's own -->
-          <button type="button" class="btn btn-primary" *ngIf="d.detail.oscar as o" (click)="oscarReadNow(d)"
-                  [disabled]="busy[d.key] || o.reading || (!o.set_up && o.where !== 'helper')">
-            {{ (o.reading ? 'devices.oscar.reading' : 'devices.oscar.readNow') | translate }}</button>
           <button type="button" class="btn btn-primary" *ngIf="d.kind === 'o2ring' && !d.detail.through_bridge"
                   (click)="readRing(d)" [disabled]="busy[d.key] || d.detail.not_compiled">
             {{ (busy[d.key] ? 'devices.o2ring.reading' : 'devices.o2ring.readNow') | translate }}</button>
@@ -887,8 +880,6 @@
           {{ 'devices.ds2.afterNightOnly' | translate }}</div>
         <div class="hint" *ngIf="d.kind === 'prisma_ble' && !d.detail.not_compiled && d.detail.paired">
           {{ 'devices.prisma.readOnlyHint' | translate }}</div>
-        <div class="hint" *ngIf="d.detail.oscar && !d.detail.oscar.set_up && d.detail.oscar.where !== 'helper'">
-          <a routerLink="/settings">{{ 'devices.oscar.openSettings' | translate }}</a></div>
 
         <!-- Collapsed: recent commands, and more. -->
         <div class="folds" *ngIf="hasMore(d) || ((d.kind === 'mule' || d.kind === 'sleepbridge') && commands(d).length)">
@@ -1032,35 +1023,6 @@
             <div class="hint">{{ (d.kind === 'mule' ? 'devices.mule.fileHint' : 'devices.sleepbridge.fileHint') | translate }}</div>
           </ng-container>
         </div>
-      </div>
-    </article>
-
-    <!-- SDD-081 D4: the PC whose OSCAR reads the DreamStation 2 card for this
-         hms-cpap. Forget lets the next helper to connect in. -->
-    <article class="card" data-kind="oscar_helper" *ngIf="answer?.oscar_helper?.remembered && answer?.oscar_helper as h"
-             [class.away]="!h.connected">
-      <div class="card-head">
-        <i class="fa-solid fa-desktop" aria-hidden="true"></i>
-        <div class="titles">
-          <div class="name"><strong>{{ 'devices.oscarHelper.title' | translate:{ name: h.name } }}</strong></div>
-          <div class="kind">{{ 'devices.oscarHelper.kind' | translate }}</div>
-        </div>
-        <span class="pill" [ngClass]="h.update ? 'unknown' : (h.connected ? 'yes' : 'no')">
-          {{ (h.update ? 'devices.oscarHelper.pillUpdate' : (h.connected ? 'devices.presence.yes' : 'devices.presence.no')) | translate }}</span>
-      </div>
-      <dl class="facts">
-        <div class="wide"><dt>{{ 'devices.oscarHelper.state' | translate }}</dt>
-          <dd [class.amber]="h.update">{{ (h.update ? 'devices.oscarHelper.update'
-                : (h.connected ? 'devices.oscarHelper.connected' : 'devices.oscarHelper.offline')) | translate:{ name: h.name } }}</dd></div>
-        <div *ngIf="h.version"><dt>{{ 'devices.oscarHelper.version' | translate }}</dt><dd>{{ h.version }}</dd></div>
-      </dl>
-      <div class="note-line" *ngIf="helperNote as n" [class.err]="n.err">{{ n.text }}</div>
-      <div class="actions">
-        <div class="action-line">
-          <button type="button" class="btn btn-secondary" (click)="forgetHelper()" [disabled]="helperBusy">
-            {{ 'devices.oscarHelper.forget' | translate }}</button>
-        </div>
-        <div class="hint">{{ 'devices.oscarHelper.forgetHint' | translate:{ name: h.name } }}</div>
       </div>
     </article>
 

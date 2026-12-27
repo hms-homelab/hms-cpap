@@ -141,7 +141,7 @@ std::optional<BridgeSource> bridgeSource(const Json::Value& status, const std::s
         if (s.format.empty() && b["learned"].isObject()) s.format = formatForBrand(b["learned"].get("brand", "").asString());
         // SDD-080 D1: the rebuild names ResMed and Luna cards only; a
         // DreamStation 2's folder holds P-SERIES/, read as a Philips card
-        // (through OSCAR when encrypted), never as the ResMed default.
+        // (which gives no night when encrypted), never as the ResMed default.
         if (s.format.empty() && holdsPhilipsCard(s.local_dir)) s.format = "philips";
         if (s.format.empty() && holdsSefamCard(s.local_dir)) s.format = "sefam";
         // SDD-086 P12 (D2): a prisma's card, by its files.

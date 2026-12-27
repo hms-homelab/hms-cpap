@@ -551,16 +551,6 @@ struct AppConfig {
         std::string token;
     } apple_health;
 
-    /// SDD-080 D7: a DreamStation 2 card is read through the user's own OSCAR.
-    /// The program (found where each OS's installer puts it when left empty),
-    /// OSCAR's data folder, and hms-cpap's own profile in it, beside the
-    /// user's. Saved through PUT /api/oscar, which checks all three.
-    struct Oscar {
-        std::string program;
-        std::string data_dir;
-        std::string profile = "hms-cpap";
-    } oscar;
-
     /// SDD-013: the local sleep model that writes each closed night's summary
     /// from the database, with no network. PUT /api/config changes neither
     /// field. D-701-2 (7.0.1): on by default. While `set_by_user` is false,
@@ -1073,13 +1063,6 @@ struct AppConfig {
                 if (a.contains("token") && a["token"].is_string()) config.apple_health.token = a["token"];
             }
 
-            if (j.contains("oscar")) {   // SDD-080
-                auto& o = j["oscar"];
-                if (o.contains("program") && o["program"].is_string())   config.oscar.program = o["program"];
-                if (o.contains("data_dir") && o["data_dir"].is_string()) config.oscar.data_dir = o["data_dir"];
-                if (o.contains("profile") && o["profile"].is_string())   config.oscar.profile = o["profile"];
-            }
-
             if (j.contains("local_model")) {
                 auto& lm = j["local_model"];
                 if (lm.contains("enabled"))   config.local_model.enabled = lm["enabled"];
@@ -1265,10 +1248,6 @@ struct AppConfig {
             j["garmin"]["display_name"]  = garmin.display_name;
             j["garmin"]["device_name"]   = garmin.device_name;
             j["apple_health"]["token"]   = apple_health.token;
-
-            j["oscar"]["program"]  = oscar.program;    // SDD-080
-            j["oscar"]["data_dir"] = oscar.data_dir;
-            j["oscar"]["profile"]  = oscar.profile;
 
             j["local_model"]["enabled"]     = local_model.enabled;     // SDD-013
             j["local_model"]["set_by_user"] = local_model.set_by_user; // D-701-2
@@ -1473,10 +1452,6 @@ struct AppConfig {
         // SDD-098: the token itself is shown only by the card's own route.
         j["apple_health"]["token"]   = apple_health.token.empty() ? "" : "********";
         j["apple_health"]["set_up"]  = !apple_health.token.empty();
-
-        j["oscar"]["program"]  = oscar.program;    // SDD-080
-        j["oscar"]["data_dir"] = oscar.data_dir;
-        j["oscar"]["profile"]  = oscar.profile;
 
         j["local_model"]["enabled"]     = local_model.enabled;     // SDD-013
         j["local_model"]["set_by_user"] = local_model.set_by_user; // D-701-2

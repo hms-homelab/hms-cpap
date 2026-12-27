@@ -507,43 +507,6 @@
         "other": "Nem sikerült: {{error}}"
       }
     },
-    "oscar": {
-      "readNow": "Olvasás most",
-      "reading": "Az OSCAR olvassa a kártyát...",
-      "readStarted": "Az OSCAR olvassa a kártyát.",
-      "openSettings": "OSCAR beállítása a Beállításokban",
-      "state_never": "Még nincs beolvasva. A készülék minden befejezett kezelését az OSCAR olvassa be.",
-      "state_imported": "OSCAR {{version}}, utolsó olvasás {{time}}, {{sessions}} kezelés",
-      "state_nothing_new": "OSCAR {{version}}, utolsó olvasás {{time}}, nincs új",
-      "state_read_nothing": "Az OSCAR semmit nem olvasott be erről a kártyáról.",
-      "state_busy": "Az OSCAR foglalt volt (nyitva van ezen a számítógépen). A kezelést a következő befejezéskor vagy az Olvasás most gombbal olvassuk be.",
-      "state_timeout": "Az OSCAR nem végzett időben, ezért leállítottuk.",
-      "state_failed": "Az OSCAR nem tudta beolvasni a kártyát.",
-      "state_not_set_up": "Az OSCAR nincs beállítva (Beállítások, Adatforrás).",
-      "state_no_program": "Az OSCAR program nem indult el.",
-      "state_not_supported": "Ez az OSCAR-verzió még nem támogatott.",
-      "state_no_profile": "Hiányzik a hms-cpap OSCAR-profilja. Hozza létre az OSCAR-ban.",
-      "state_not_here": "Az OSCAR-nak ugyanazon a számítógépen kell lennie, mint a hms-cpap.",
-      "helper_never": "A(z) {{name}} gépen futó OSCAR olvassa. Még nincs beolvasva: a készülék minden befejezett kezelését ott olvassa be.",
-      "helper_imported": "OSCAR {{version}} a(z) {{name}} gépen, utolsó olvasás {{time}}, {{sessions}} kezelés",
-      "helper_nothing_new": "OSCAR {{version}} a(z) {{name}} gépen, utolsó olvasás {{time}}, nincs új",
-      "helper_busy": "Az OSCAR foglalt volt (nyitva a(z) {{name}} gépen). A kezelést a következő befejezéskor, az Olvasás most gombbal, vagy amikor a(z) {{name}} újra csatlakozik, olvassa be.",
-      "state_helper_offline": "Várakozás a(z) {{name}} gépre: az éjszakát akkor olvassa be, amikor be van kapcsolva.",
-      "state_helper_update": "Frissítse a hms-cpap-ot a(z) {{name}} gépen."
-    },
-    "oscarHelper": {
-      "title": "OSCAR segéd: {{name}}",
-      "kind": "A DreamStation 2 kártyáját a saját OSCAR-jával olvassa",
-      "state": "Állapot",
-      "connected": "Csatlakozva. A készülék minden befejezett kezelését a(z) {{name}} gépen olvassa be.",
-      "offline": "Nincs csatlakozva. Az éjszakát akkor olvassa be, amikor a(z) {{name}} be van kapcsolva.",
-      "update": "A(z) {{name}} gépen olyan hms-cpap fut, amellyel ez nem tud beszélni. Frissítse a hms-cpap-ot a(z) {{name}} gépen.",
-      "pillUpdate": "Frissítés",
-      "version": "hms-cpap rajta",
-      "forget": "Elfelejtés",
-      "forgetHint": "Helyette a következő csatlakozó PC-t jegyzi meg. A(z) {{name}} gépet ezután elutasítja, amíg újra csatlakozásra nem utasítják.",
-      "forgotten": "A(z) {{name}} elfelejtve. A következő csatlakozó segédet jegyzi meg."
-    },
     "prisma": {
       "notCompiled": "Ebben a változatban nincs Bluetooth: a prisma nem olvasható erről a számítógépről.",
       "notPaired": "Még nincs párosítva",

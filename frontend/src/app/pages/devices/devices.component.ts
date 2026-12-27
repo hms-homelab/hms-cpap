@@ -1155,61 +1155,6 @@ export class DevicesComponent implements OnInit, OnDestroy {
     this.api.ds2PairCancel().subscribe({ next: () => this.ds2Poll(), error: () => this.ds2Poll() });
   }
 
-  /** SDD-080 D7: "Read now", one OSCAR read of the card. */
-  oscarReadNow(d: DeviceEntry): void {
-    this.busy[d.key] = true;
-    delete this.notes[d.key];
-    this.api.oscarReadNow().subscribe({
-      next: () => { this.busy[d.key] = false; this.note(d, this.t.instant('devices.oscar.readStarted'), false); this.load(false); },
-      error: (e) => { this.busy[d.key] = false; this.note(d, this.t.instant('devices.result.failed', { error: errorText(e) }), true); },
-    });
-  }
-
-  /** SDD-080 D7: "OSCAR 2.1.1, last read 06:12, 1 session", or why it did not read. */
-  oscarLine(o: any): string {
-    if (o.reading) return this.t.instant('devices.oscar.reading');
-    if (o.containerised && (o.state === 'no_program' || o.state === 'not_set_up'))
-      return this.t.instant('devices.oscar.state_not_here');
-    const time = o.last_read_at
-      ? new Date(o.last_read_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-    const version = (o.version || '').split('+')[0];
-    // SDD-081: OSCAR on a home PC says which PC.
-    const name = o.helper?.name || '';
-    if (o.where === 'helper' && name) {
-      const state = o.state || 'never';
-      if (['imported', 'nothing_new', 'busy', 'never'].includes(state))
-        return this.t.instant('devices.oscar.helper_' + state, { version, time, sessions: o.sessions ?? 0, name });
-      if (state === 'helper_offline' || state === 'helper_update')
-        return this.t.instant('devices.oscar.state_' + state, { name });
-    }
-    return this.t.instant('devices.oscar.state_' + (o.state || 'never'),
-                          { version, time, sessions: o.sessions ?? 0 });
-  }
-
-  oscarWarn(o: any): boolean {
-    return !o.reading && !['imported', 'nothing_new', 'never'].includes(o.state);
-  }
-
-  /** SDD-081 D4: Forget the helper, one click; the next PC to connect is remembered. */
-  helperBusy = false;
-  helperNote: Note | null = null;
-  forgetHelper(): void {
-    const name = this.answer?.oscar_helper?.name ?? '';
-    this.helperBusy = true;
-    this.helperNote = null;
-    this.api.forgetOscarHelper().subscribe({
-      next: () => {
-        this.helperBusy = false;
-        this.helperNote = { text: this.t.instant('devices.oscarHelper.forgotten', { name }), err: false };
-        this.load(true);
-      },
-      error: (e) => {
-        this.helperBusy = false;
-        this.helperNote = { text: this.t.instant('devices.result.failed', { error: errorText(e) }), err: true };
-      },
-    });
-  }
-
   ds2ReadNow(d: DeviceEntry): void {
     this.api.ds2Read().subscribe({
       next: () => { this.note(d, this.t.instant('devices.ds2.readStarted'), false); this.load(false); },

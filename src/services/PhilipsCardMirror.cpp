@@ -121,9 +121,9 @@ struct Pass {
             std::error_code ec;
             for (fs::directory_iterator it(root / rel_dir, ec), end; !ec && it != end; it.increment(ec)) {
                 if (upper(it->path().filename().string()) != name) continue;
-                // SDD-080: an encrypted card is copied all the same, exactly as
-                // it is: the user's OSCAR reads the copy (hms-cpap never
-                // decrypts), and its files go to CpapDash as the card's.
+                // An encrypted card is copied all the same, exactly as it is
+                // (hms-cpap never decrypts it): its files go to CpapDash as
+                // the card's.
                 if (!isPlainIdentity(it->path())) r.encrypted = true;
             }
         }

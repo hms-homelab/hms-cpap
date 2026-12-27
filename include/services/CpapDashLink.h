@@ -30,9 +30,8 @@ struct CpapDashEndpoint {
     /// A WebSocket ping this often, so an idle socket is never silent: the
     /// gateway closes one that has heard nothing from hms-cpap for 90 s.
     double      ping_every_s = 30.0;
-    /// More headers on the upgrade (SDD-081: the OSCAR helper's PC name and
-    /// probe mark). An empty token sends no Authorization, an empty install
-    /// id no X-Hms-Install.
+    /// More headers on the upgrade (the remote relay's tunnel id). An empty
+    /// token sends no Authorization, an empty install id no X-Hms-Install.
     std::vector<std::pair<std::string, std::string>> headers;
 };
 

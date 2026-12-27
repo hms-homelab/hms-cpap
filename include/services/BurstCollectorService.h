@@ -28,7 +28,6 @@
 #include "services/BmcIngestion.h"
 #include "services/PhilipsCardIngestion.h"
 #include "services/ResventIngestion.h"
-#include "services/OscarCardReader.h"
 #include "services/SessionDiscoveryService.h"
 #include "services/ListingPlan.h"
 #include "utils/MachineClock.h"
@@ -644,31 +643,6 @@ private:
     bool philips_encrypted_logged_ = false;
     void startPhilipsOverEzShare(const std::string& archive_dir);
 
-    /// SDD-080: an encrypted DreamStation 2 card is read through the user's
-    /// OSCAR. Built on the first burst that finds one; its sessions are
-    /// stored on its own thread, the newest published on the worker.
-    mutable std::mutex oscar_mu_;
-    std::shared_ptr<oscar::OscarCardReader> oscar_reader_;
-    std::shared_ptr<oscar::IProcessRunner> oscar_runner_;   // null: the system's
-    std::shared_ptr<oscar::IRemoteOscar> oscar_remote_;      // SDD-081
-    std::string oscar_slice_dir_;
-    oscar::Settings oscar_settings_;
-    bool oscar_settings_set_ = false;   // setOscarSettings ran: the config's copy is older
-    std::string oscar_card_root_;
-    std::optional<CPAPSession> oscar_pending_publish_;
-    int oscar_pending_count_ = 0;
-    std::atomic<bool> oscar_publish_due_{false};
-    /// The card is encrypted: the reader exists for [card_root], and every
-    /// session close on it not yet noted starts a read.
-    void oscarCardSeen(const std::string& card_root);
-    /// The reader, built on first use (oscar_mu_ held). Null with no database.
-    std::shared_ptr<oscar::OscarCardReader> oscarReaderLocked();
-    /// SDD-083: the uploaded card's root, read when the source has none.
-    std::string oscar_upload_root_;
-    /// On the worker: the newest stored session is published, as a
-    /// Bluetooth DreamStation 2 night is.
-    void publishOscarNight();
-
     /// The client for a card read over WiFi: a FlashAir, or an ez Share (the
     /// card, or a Mule and Miner serving the same pages).
     std::unique_ptr<IDataSource> makeWifiCardClient(bool flashair) const;
@@ -892,47 +866,6 @@ public:
     /// the same <data_dir>/prisma store): into the night list and, as card
     /// files for OSCAR, on the worker, as the direct reader's nights are.
     void prismaNightWritten(const std::string& serial, const std::string& sleep_day);
-
-    // ── SDD-080: a DreamStation 2 card read through the user's OSCAR ──
-    /// A Sleep Bridge's rebuild wrote these card-relative files under
-    /// [card_root]: a .B01 among them is a session closing (D2).
-    void oscarCardWritten(const std::string& card_root, const std::vector<std::string>& rels);
-    /// "Read now" (D7), or SDD-081 D6's helper hello. False when no encrypted
-    /// card has been found.
-    bool requestOscarRead(const std::string& why = "Read now");
-    /// SDD-083: an OSCAR source is paired: a helper remembered (SDD-081), or,
-    /// outside a container, OSCAR's program, data folder and profile known
-    /// (SDD-080).
-    bool oscarSourcePaired() const;
-    /// SDD-083: the paired source is the helper.
-    bool oscarHelperPaired() const;
-    /// SDD-083: an uploaded encrypted card at `card_root` (it holds
-    /// P-SERIES/), read through the paired OSCAR on the reader's thread; the
-    /// removed nights holding its sessions are restored first. Blocks
-    /// until that read ends. nullopt, and nothing read, when none is paired.
-    std::optional<oscar::OscarCardReader::ReadResult> readUploadedOscarCard(const std::string& card_root);
-    /// SDD-081: the OSCAR helper, used for the read while one is remembered,
-    /// and the folder its returned file is kept in for one pass. Before the
-    /// first burst.
-    void setOscarRemote(std::shared_ptr<oscar::IRemoteOscar> remote, std::string slice_dir) {
-        std::lock_guard<std::mutex> lk(oscar_mu_);
-        oscar_remote_ = std::move(remote);
-        oscar_slice_dir_ = std::move(slice_dir);
-    }
-    /// The Devices tile's OSCAR line; null when no encrypted card was found.
-    Json::Value oscarStatus() const;
-    /// The three Settings fields, after PUT /api/oscar saved them.
-    void setOscarSettings(const oscar::Settings& s);
-    /// Test-only: the reader as built for the encrypted card.
-    std::shared_ptr<oscar::OscarCardReader> oscarReaderForTest() const {
-        std::lock_guard<std::mutex> lk(oscar_mu_);
-        return oscar_reader_;
-    }
-    /// Test-only: the process OSCAR runs in (a fake OSCAR).
-    void setOscarRunnerForTest(std::shared_ptr<oscar::IProcessRunner> r) {
-        std::lock_guard<std::mutex> lk(oscar_mu_);
-        oscar_runner_ = std::move(r);
-    }
 
 private:
     mutable std::mutex ds2_mtx_;
