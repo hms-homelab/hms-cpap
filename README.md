@@ -48,7 +48,7 @@ and shows you the data. It is a fully local-first experience.
 | ResMed AirSense 11 | ✅ after the night | ✅ live | ✅ live | ✅ live | ✅ live | Not tested yet |
 | ResMed AirCurve 10 | ✅ after the night | ✅ live | ❌ | ❌ | ✅ live | ✅ live |
 | ResMed AirCurve 11 | ✅ after the night | ✅ live | ✅ live | ✅ live | ✅ live | Not tested yet |
-| Philips DreamStation 2 | ✅ after the night, through OSCAR | ✅ after the night, through OSCAR | ✅ after the night | ✅ after the night | ❌ | ❌ |
+| Philips DreamStation 2 | ❌ | ❌ | ✅ after the night | ✅ after the night | ❌ | ❌ |
 | BMC / React Health Luna | ✅ after the night | ✅ live | ❌ | ❌ | ✅ after the night | Not tested yet |
 | Löwenstein prisma20A (Prisma Line) | ✅ after the night | Not supported yet | ❌ | ❌ | ❌ | ❌ |
 | Löwenstein Prisma SMART max | ✅ after the night | ✅ live | ❌ | ❌ | ❌ | ❌ |
@@ -85,7 +85,6 @@ yet shown on a real machine. What each machine gives you, and why:
 - **Local sleep model** (on by default, can be switched off in Settings): each night's summary written on this machine, with no network, by a small model of its own (narrator-v1, 47 MB, included in every package and built in through llama.cpp). Every night that lands gets one, from the bridge, Bluetooth, a card upload or a re-read. Every number it writes is checked against the night's stored facts, and a plain template is used instead when the text does not pass. Under a second on a desktop, under a minute on a Pi Zero 2 W
 - **Machine clock per machine**: a machine kept on another time zone or a fixed offset has its nights stored and published on its own clock; the card on the Devices page offers the offset its files show
 - **Usage target** (Settings, 4 hours by default): the dashboard's usage goal, set to what your plan asks
-- **OSCAR helper on a home PC**: hms-cpap in Docker or the Home Assistant add-on gets a DreamStation 2 card read by the OSCAR on a Windows, macOS or Linux PC at home
 - **ML insights** (off by default): AHI prediction, compliance forecast, mask-fit risk, anomaly detection
 - **Any database**: SQLite (default, zero setup), PostgreSQL, or MySQL/MariaDB
 - **Runs on** Windows, macOS, Linux, Raspberry Pi, Docker, or as a Home Assistant add-on
@@ -278,9 +277,9 @@ The device and what it does are introduced in
 Supported today: ResMed AirSense 10 and 11, AirCurve 10 and 11, and the BMC
 Luna G3, live. A Sefam S.Box card rebuilt by a Lite is read by its files
 as a Sefam card; that is not tested yet on a real machine. A Philips
-DreamStation 2 encrypts its card, so on a Sleep Bridge Lite it is read
-through the OSCAR you install yourself, each time a session ends (the mask
-comes off), not live; it is also read over Bluetooth (2 and 3 below).
+DreamStation 2 encrypts its card, so it is not supported through a Sleep
+Bridge Lite here: hms-cpap reads it over Bluetooth, from this computer or
+through a Mule & Miner (2 and 3 below).
 The brand work happens once, in the bridge, and hms-cpap
 reads a card as it always has. That is what makes hms-cpap brand agnostic,
 and what brings real-time capture of therapy to the machines marked live in
@@ -529,9 +528,8 @@ in `archive_dir`; neither is tested yet on a real machine.
   mount, and say which machine wrote it. In `config.json`: `"transport":
   "local"`, `"local_dir"`, and `"format"`: `resmed`, `lowenstein` (a Prisma
   tree, a serial folder with no `DATALOG`), `sefam`, `bmc` for a Luna, or
-  `philips` for a DreamStation card (a DreamStation 2 encrypts its card:
-  hms-cpap does not decrypt it and reads it through your own OSCAR, set in
-  `"oscar": {"program", "data_dir", "profile"}`, see above). A
+  `philips` for a DreamStation card whose files are not encrypted (a
+  DreamStation 2 encrypts its card: read that machine over Bluetooth). A
   path one level too deep is refused rather than guessed. This is also how
   the folders written by a Sleep Bridge Lite (1) and the AirSense 11 streams
   (2 and 3) are read.

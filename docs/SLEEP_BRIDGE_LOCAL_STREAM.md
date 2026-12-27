@@ -20,7 +20,7 @@ machine's own card layout, and hms-cpap reads it with the matching card format:
 | ResMed AirSense 10, AirSense 11, AirCurve 10, AirCurve 11 | `resmed` | live |
 | BMC / React Health Luna | `bmc` | live |
 | Löwenstein Prisma SMART max | `lowenstein` | live (SDD-086) |
-| Philips DreamStation 2 | `philips` | after each session ends, through your own OSCAR (its files are encrypted) |
+| Philips DreamStation 2 | not supported | its files are encrypted; read it over Bluetooth instead |
 | Löwenstein prisma20A and other Prisma models | `lowenstein` | not tested yet |
 | Resvent iBreeze 20A | `resvent` | after the night (the machine writes the card once the session is over) |
 | Sefam S.Box, SleepBox | `sefam` | not tested yet |

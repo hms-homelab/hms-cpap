@@ -26,7 +26,7 @@
 > This project is independent and is **not affiliated with or endorsed by** ResMed,
 > Philips, Löwenstein, SleepHQ, or any other company named here. See [NOTICE](../NOTICE).
 
-Automatically extracts sleep therapy data from ResMed, Löwenstein Prisma, BMC / React Health Luna, Philips DreamStation 2 (through your own OSCAR), Sefam and Resvent machines (the [README](../README.md#what-it-is) has the table of what works from which source), parses EDF/WMEDF files with its own signal-analysis engine, and publishes 47+ metrics to Home Assistant via MQTT discovery. Includes a full Angular web UI with detailed waveform charting, PDF report generation, O2Ring pulse oximetry, automatic SleepHQ export, LLM-powered session summaries, and ML intelligence. Data comes from a Sleep Bridge Lite streaming to this computer, Bluetooth from this computer (AirSense 11, AirCurve 11, DreamStation 2), a Mule & Miner, an ezShare or FlashAir WiFi SD card, a local folder, or the upload page. With Remote on (9.0.0), a paired phone reads it from anywhere through CpapDash's relay.
+Automatically extracts sleep therapy data from ResMed, Löwenstein Prisma, BMC / React Health Luna, Philips DreamStation 2 (over Bluetooth), Sefam and Resvent machines (the [README](../README.md#what-it-is) has the table of what works from which source), parses EDF/WMEDF files with its own signal-analysis engine, and publishes 47+ metrics to Home Assistant via MQTT discovery. Includes a full Angular web UI with detailed waveform charting, PDF report generation, O2Ring pulse oximetry, automatic SleepHQ export, LLM-powered session summaries, and ML intelligence. Data comes from a Sleep Bridge Lite streaming to this computer, Bluetooth from this computer (AirSense 11, AirCurve 11, DreamStation 2), a Mule & Miner, an ezShare or FlashAir WiFi SD card, a local folder, or the upload page. With Remote on (9.0.0), a paired phone reads it from anywhere through CpapDash's relay.
 
 ## Screenshots
 
@@ -54,7 +54,7 @@ Automatically extracts sleep therapy data from ResMed, Löwenstein Prisma, BMC /
 
 ![Settings](screenshots/settings.png)
 
-**Upload** -- Bring data in by hand from any browser -- no shared network or WiFi SD required. Drop a CPAP `.zip` (ResMed, Löwenstein Prisma, BMC / React Health Luna, Sefam, Resvent, or a DreamStation 2 through your own OSCAR; see [UPLOAD.md](UPLOAD.md)) and it merges into the archive and reparses; drop a Wellue O2 Ring `.csv` export and it parses server-side into an oximetry session. The O2 Ring path is a simple, OSCAR-free way to actually view your pulse-oximetry data.
+**Upload** -- Bring data in by hand from any browser -- no shared network or WiFi SD required. Drop a CPAP `.zip` (ResMed, Löwenstein Prisma, BMC / React Health Luna, Sefam or Resvent; see [UPLOAD.md](UPLOAD.md)) and it merges into the archive and reparses; drop a Wellue O2 Ring `.csv` export and it parses server-side into an oximetry session. The O2 Ring path is a simple, OSCAR-free way to actually view your pulse-oximetry data.
 
 ![Upload](screenshots/upload.png)
 
@@ -63,7 +63,7 @@ Automatically extracts sleep therapy data from ResMed, Löwenstein Prisma, BMC /
 | Manufacturer | Models | Live Sessions | Data Import |
 |---|---|---|---|
 | **ResMed** | AirSense 10, AirSense 11, AirCurve 10, AirCurve 11 | Yes -- EDF files grow during therapy, real-time charts with 65s refresh | Yes |
-| **Philips** | DreamStation 2 | Yes, through a Sleep Bridge Lite and your own OSCAR (its files are encrypted); over Bluetooth, after the night | Yes, through your own OSCAR |
+| **Philips** | DreamStation 2 | No -- over Bluetooth, from this computer or a Mule & Miner, after the night | No -- its card is encrypted |
 | **Lowenstein** | Prisma SMART max | Yes, through a Sleep Bridge Lite -- the run's signal file grows during therapy (SDD-086) | Yes |
 | **Lowenstein** | Prisma Line (20A, 20C, 25S, 25ST), Prisma Smart (Plus, Soft) | No -- files written post-session | Yes |
 | **Sefam** | S.Box AUTO (1263R), SleepBox AUTO (1200R) | No -- the card is read after the night | Yes |
@@ -213,7 +213,7 @@ Which machine works from which source is in the [README](../README.md#what-it-is
 
 ### Sleep Bridge Lite
 
-**How it works:** the Sleep Bridge Lite sits between the machine and its SD card, reads the card bus, and streams what the machine writes to this computer; hms-cpap rebuilds the card in the machine's own layout and reads it live (ResMed, Luna, Prisma SMART max) or after each session ends (a DreamStation 2, through your own OSCAR). Setup, the protocol and the live topics: [SLEEP_BRIDGE_LOCAL_STREAM.md](SLEEP_BRIDGE_LOCAL_STREAM.md).
+**How it works:** the Sleep Bridge Lite sits between the machine and its SD card, reads the card bus, and streams what the machine writes to this computer; hms-cpap rebuilds the card in the machine's own layout and reads it live (ResMed, Luna, Prisma SMART max). A DreamStation 2 is read over Bluetooth instead. Setup, the protocol and the live topics: [SLEEP_BRIDGE_LOCAL_STREAM.md](SLEEP_BRIDGE_LOCAL_STREAM.md).
 
 ### Bluetooth from this computer
 
