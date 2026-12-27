@@ -891,10 +891,12 @@ TEST(RemoteRelay, ADialOpensATunnelThatCarriesAPairedPhone) {
     ASSERT_EQ(t->ep.headers.size(), 1u);
     EXPECT_EQ(t->ep.headers[0].first, "X-Hms-Tunnel");
     EXPECT_EQ(t->ep.headers[0].second, tid);
-    EXPECT_EQ(t->install_end->token, "t");
 
     remotefake::TestPhone p(*t->relay_end, phone, install.pub);
     ASSERT_TRUE(p.open());
+    // Read only now: the tunnel's thread sets the token in connect(), after
+    // waitOpened() has returned. An open channel means connect() is done.
+    EXPECT_EQ(t->install_end->token, "t");
     p.request(1, "GET", "/api/dashboard");
     EXPECT_EQ(p.wait(1).body, "/api/dashboard");
     EXPECT_TRUE(eventually([&] { return r.openChannels() == 1; }));
