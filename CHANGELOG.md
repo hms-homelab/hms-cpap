@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.2.0] - 2026-12-27
+
 ### Removed
 - **Reading an encrypted DreamStation 2 card through OSCAR is gone**, on this
   computer and through the OSCAR helper on a home PC. A DreamStation 2 is read
