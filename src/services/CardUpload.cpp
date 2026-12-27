@@ -118,7 +118,7 @@ bool mergeCardInto(const std::string& from, const std::string& to, std::string& 
     return true;
 }
 
-// ── SDD-083: a DreamStation 2 card whose files are encrypted ───────────────
+// ── SDD-108: a DreamStation 2 card whose files are encrypted ───────────────
 
 std::optional<std::string> encryptedPhilipsCardIn(const std::string& dir) {
 #ifdef CPAPDASH_WITH_PHILIPS
@@ -155,91 +155,14 @@ bool keepPhilipsUpload(const std::string& card_dir, const std::string& store, st
     return mergeCardInto(card_dir, (fs::path(store) / "P-SERIES" / name).string(), error);
 }
 
-Json::Value philipsUploadRefusal(bool containerised) {
+Json::Value philipsUploadRefusal() {
     Json::Value r(Json::objectValue);
     r["format"] = "philips";
     r["encrypted"] = true;
-    r["oscar"] = "not_paired";
-    r["error"] = containerised
-        ? "This is a DreamStation 2 card whose files are encrypted. hms-cpap does not decrypt "
-          "them: in Docker or the Home Assistant add-on it reads them through the OSCAR helper on "
-          "a home PC that has OSCAR 2.1.1, and no helper is paired. Install hms-cpap on that PC, "
-          "choose \"Read OSCAR for hms-cpap\", let it connect here (Devices shows \"OSCAR helper\"), "
-          "then upload the card again. Nothing was kept."
-        : "This is a DreamStation 2 card whose files are encrypted. hms-cpap does not decrypt "
-          "them: it reads them through an OSCAR you install yourself, and none is set up. Install "
-          "OSCAR 2.1.1, create a profile named hms-cpap in it once, and set OSCAR up in Settings, "
-          "Data Source (\"On this computer\", or \"On a home PC\" for the OSCAR helper), then "
-          "upload the card again. Nothing was kept.";
-    return r;
-}
-
-Json::Value philipsUploadReply(const oscar::OscarCardReader::ReadResult& rr, bool helper) {
-    using oscar::Outcome;
-    Json::Value r(Json::objectValue);
-    r["format"] = "philips";
-    r["encrypted"] = true;
-    r["oscar"] = oscar::outcomeName(rr.outcome);
-    r["read_by"] = helper ? "oscar_helper" : "oscar";
-    if (!rr.version.empty()) r["oscar_version"] = rr.version;
-    // SDD-036 D2, as the other cards' replies carry it.
-    Json::Value back(Json::arrayValue);
-    for (const auto& d : rr.restored) back.append(d);
-    r["restored_nights"] = back;
-    const std::string why = rr.message.empty() ? "" : " (" + rr.message + ")";
-    switch (rr.outcome) {
-        case Outcome::Imported:
-        case Outcome::NothingNew: {
-            std::set<std::string> nights;
-            for (const auto& t : rr.landed) nights.insert(nightOf(t));
-            Json::Value arr(Json::arrayValue);
-            for (const auto& d : nights) arr.append(d);
-            r["status"] = "done";
-            r["sessions_found"] = rr.stored;
-            r["dates"] = arr;
-            r["message"] = rr.stored > 0 ? "OSCAR read the card; its new sessions are stored"
-                                         : "OSCAR read the card; every session on it was already stored";
-            return r;
-        }
-        case Outcome::NotSetUp:
-            r["error"] = "OSCAR is not set up: fill in OSCAR's program, data folder and profile in "
-                         "Settings, Data Source, then upload the card again.";
-            break;
-        case Outcome::NoProgram:
-            r["error"] = "OSCAR did not start" + why + ". Check the OSCAR program in Settings, Data Source, "
-                         "then upload the card again.";
-            break;
-        case Outcome::NotSupported:
-            r["error"] = "OSCAR's data folder is from a version hms-cpap has not been proven on" + why +
-                         "; it reads OSCAR 2.1.1. Nothing was stored.";
-            break;
-        case Outcome::NoProfile:
-            r["error"] = "OSCAR has no profile for hms-cpap" + why + ". Open OSCAR, create a profile named "
-                         "hms-cpap once, close OSCAR, then upload the card again.";
-            break;
-        case Outcome::Busy:
-            r["error"] = "The OSCAR that is open could not import the card now. Close OSCAR, then upload "
-                         "the card again.";
-            break;
-        case Outcome::Timeout:
-            r["error"] = "OSCAR did not finish reading the card in time; nothing was stored. Upload the "
-                         "card again.";
-            break;
-        case Outcome::ReadNothing:
-            r["error"] = "OSCAR read nothing from the card" + why + ".";
-            break;
-        case Outcome::HelperOffline:
-            r["error"] = "The OSCAR helper is not connected" + why + ". The card is kept; upload it "
-                         "again once the helper is connected.";
-            break;
-        case Outcome::HelperUpdate:
-            r["error"] = "The OSCAR helper runs another version of hms-cpap" + why + ". Update hms-cpap "
-                         "on that PC, then upload the card again.";
-            break;
-        case Outcome::Failed:
-            r["error"] = "OSCAR could not read the card" + why + ".";
-            break;
-    }
+    r["error"] =
+        "This is a DreamStation 2 card whose files are encrypted, and hms-cpap does not decrypt "
+        "them. A DreamStation 2 is read over Bluetooth, from this computer or through a "
+        "Mule & Miner. Nothing was kept.";
     return r;
 }
 

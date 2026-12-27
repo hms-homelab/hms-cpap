@@ -6,10 +6,9 @@
 // and the night's daily row are in the database: the burst's quiet close
 // (SDD-046), the backfill worker (an uploaded zip, Reparse, POST /api/backfill,
 // "Re-read my nights"), an uploaded Sefam, Löwenstein or BMC card, the live
-// Prisma, Sefam, BMC and Philips card sources, the AirSense 11 and the
-// DreamStation 2 over Bluetooth (and through a Mule), and the DreamStation 2
-// card through OSCAR. Until 7.0.1 only the first told anyone, so an uploaded
-// night got no local summary.
+// Prisma, Sefam, BMC and Philips card sources, and the AirSense 11 and the
+// DreamStation 2 over Bluetooth (and through a Mule). Until 7.0.1 only the
+// first told anyone, so an uploaded night got no local summary.
 //
 // Events, never timers: nothing here waits or repeats. A listener is told on
 // the thread that stored the night and must only take the event (queue it)

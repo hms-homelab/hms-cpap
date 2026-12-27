@@ -23,7 +23,7 @@
     "title": "Daten hochladen",
     "zip": {
       "heading": "CPAP-Daten (.zip oder .cpapcard)",
-      "hint": "Laden Sie eine ZIP-Datei Ihrer SD-Karte hoch: ResMed (die DATALOG-Ordner), Sefam S.Box, Löwenstein Prisma, BMC / React Health Luna, Resvent iBreeze oder Philips DreamStation 2 (der Ordner P-SERIES; die Dateien sind verschlüsselt und werden daher über Ihr eigenes OSCAR gelesen, einzurichten unter Einstellungen, Datenquelle). Die Karte wird an ihren Dateien erkannt, und jede noch nicht gespeicherte Nacht wird automatisch hinzugefügt und ausgewertet. Eine .cpapcard-Datei aus CpapDash Desktop (Export for HMS CPAP) bringt außerdem einer hierher übertragenden Sleep Bridge den Kartenaufbau bei.",
+      "hint": "Laden Sie eine ZIP-Datei Ihrer SD-Karte hoch: ResMed (die DATALOG-Ordner), Sefam S.Box, Löwenstein Prisma, BMC / React Health Luna, Resvent iBreeze oder eine Philips DreamStation, deren Dateien nicht verschlüsselt sind (der Ordner P-SERIES). Die Karte einer DreamStation 2 ist verschlüsselt und wird hier nicht gelesen: Eine DreamStation 2 wird über Bluetooth gelesen. Die Karte wird an ihren Dateien erkannt, und jede noch nicht gespeicherte Nacht wird automatisch hinzugefügt und ausgewertet. Eine .cpapcard-Datei aus CpapDash Desktop (Export for HMS CPAP) bringt außerdem einer hierher übertragenden Sleep Bridge den Kartenaufbau bei.",
       "idle": ".zip oder .cpapcard hierher ziehen oder zum Auswählen klicken",
       "uploading": "Wird hochgeladen...",
       "imported": "{{count}} Nacht/Nächte importiert",

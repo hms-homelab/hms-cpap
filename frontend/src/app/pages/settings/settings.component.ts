@@ -125,75 +125,6 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
             <small class="hint" *ngIf="config.format === 'philips'">
               {{ 'settings.source.philipsHint' | translate }}
             </small>
-            <!-- SDD-080 D7: an encrypted DreamStation 2 card is read through the
-                 user's own OSCAR. Three fields, each checked on save. -->
-            <div class="oscar-block" *ngIf="config.format === 'philips' && oscar">
-              <b>{{ 'settings.source.oscar.title' | translate }}</b>
-              <!-- SDD-081 D9: OSCAR here, or on a home PC through the helper. -->
-              <div class="oscar-where" role="radiogroup" [attr.aria-label]="'settings.source.oscar.title' | translate">
-                <label class="radio"><input type="radio" name="oscar_where" value="here" [(ngModel)]="oscarWhere" />
-                  {{ 'settings.source.oscar.whereHere' | translate }}</label>
-                <label class="radio"><input type="radio" name="oscar_where" value="helper" [(ngModel)]="oscarWhere" />
-                  {{ 'settings.source.oscar.whereHelper' | translate }}</label>
-              </div>
-              <ng-container *ngIf="oscarWhere === 'helper'">
-                <small class="hint">{{ 'settings.source.oscar.helperDesc' | translate }}</small>
-                <ol class="oscar-steps" *ngIf="!oscarHelper?.remembered">
-                  <li>{{ 'settings.source.oscar.helperStep1' | translate }}</li>
-                  <li>{{ 'settings.source.oscar.helperStep2' | translate }}</li>
-                  <li>{{ 'settings.source.oscar.helperStep3' | translate:{ address: hostAddress, port: oscarStreamPort } }}</li>
-                </ol>
-                <div class="oscar-helper-line" *ngIf="oscarHelper?.remembered && oscarHelper as h">
-                  <i class="fa-solid fa-desktop" aria-hidden="true"></i>
-                  <span>{{ 'settings.source.oscar.helperIs' | translate:{ name: h.name } }}</span>
-                  <small class="hint" [class.ok]="h.connected" [class.warn]="h.update">
-                    {{ (h.update ? 'settings.source.oscar.helperUpdate'
-                        : (h.connected ? 'settings.source.oscar.helperConnected' : 'settings.source.oscar.helperOffline'))
-                       | translate:{ name: h.name } }}</small>
-                  <a routerLink="/devices">{{ 'settings.source.oscar.helperOnDevices' | translate }}</a>
-                </div>
-                <small class="hint" *ngIf="!oscarHelper?.remembered">{{ 'settings.source.oscar.helperNone' | translate }}</small>
-              </ng-container>
-              <ng-container *ngIf="oscarWhere === 'here'">
-              <small class="hint">{{ 'settings.source.oscar.desc' | translate }}</small>
-              <small class="hint warn" *ngIf="oscarContainerised">{{ 'settings.source.oscar.containerShort' | translate }}</small>
-              <fieldset class="oscar-fields" [disabled]="oscarContainerised">
-              <label>
-                {{ 'settings.source.oscar.program' | translate }}
-                <input type="text" [(ngModel)]="oscar.program" name="oscar_program"
-                       [placeholder]="oscarFound || '/usr/bin/OSCAR20'" />
-                <small class="hint" *ngIf="oscarFound && oscar.program === oscarFound && !oscarCheck">
-                  {{ 'settings.source.oscar.found' | translate }}</small>
-                <small class="hint" *ngIf="oscarCheck?.program?.state as st" [class.warn]="st !== 'ok'" [class.ok]="st === 'ok'">
-                  {{ ('settings.source.oscar.program_' + st) | translate }}</small>
-              </label>
-              <label>
-                {{ 'settings.source.oscar.dataDir' | translate }}
-                <input type="text" [(ngModel)]="oscar.data_dir" name="oscar_data_dir"
-                       placeholder="/home/you/Documents/OSCAR_Data" />
-                <small class="hint" *ngIf="!oscarCheck">{{ 'settings.source.oscar.dataDirHint' | translate }}</small>
-                <small class="hint" *ngIf="oscarCheck?.data_dir?.state as st" [class.warn]="st !== 'ok'" [class.ok]="st === 'ok'">
-                  {{ ('settings.source.oscar.dataDir_' + st) | translate:{ version: oscarCheck.data_dir.version || '?', schema: oscarCheck.data_dir.schema || '?' } }}</small>
-              </label>
-              <label>
-                {{ 'settings.source.oscar.profile' | translate }}
-                <input type="text" [(ngModel)]="oscar.profile" name="oscar_profile" list="oscar-profiles" placeholder="hms-cpap" />
-                <datalist id="oscar-profiles">
-                  <option *ngFor="let p of oscarProfiles" [value]="p"></option>
-                </datalist>
-                <small class="hint" *ngIf="!oscarCheck || oscarCheck?.profile?.state === 'ok'">
-                  {{ 'settings.source.oscar.profileHint' | translate }}</small>
-                <small class="hint warn" *ngIf="oscarCheck?.profile?.state && oscarCheck.profile.state !== 'ok'">
-                  {{ ('settings.source.oscar.profile_' + oscarCheck.profile.state) | translate:{ profile: oscar.profile } }}</small>
-              </label>
-              <div class="oscar-actions">
-                <button type="button" class="btn-primary" (click)="saveOscar()" [disabled]="oscarSaving">
-                  {{ (oscarSaving ? 'settings.source.oscar.checking' : 'settings.source.oscar.save') | translate }}</button>
-                <small class="hint ok" *ngIf="oscarCheck?.ok">{{ 'settings.source.oscar.allGood' | translate }}</small>
-              </div>
-              </fieldset>
-              </ng-container>
-            </div>
             <!-- Asked for by the first person to look here for myAir, which will
                  not be the last. myAir cannot BE a source: it returns daily
                  summaries only, with no waveforms, events, sessions or
@@ -1149,7 +1080,7 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
             <!-- SDD-090: while the Home Assistant integration owns a machine,
                  MQTT is its connection: the fields stay as saved, locked. -->
             <app-ha-owner-notice context="settings" (ownedChange)="haOwned = $event"></app-ha-owner-notice>
-            <fieldset class="oscar-fields" [disabled]="haOwned">
+            <fieldset class="plain-fields" [disabled]="haOwned">
             <label class="toggle-row">
               {{ 'settings.mqtt.enabled' | translate }}
               <input type="checkbox" [(ngModel)]="config.mqtt.enabled" name="mqtt_enabled" />
@@ -1547,21 +1478,8 @@ import { cpapdashTokenSaved, disconnectOutcome, DisconnectLine } from './cpapdas
     }
     /* SDD-020 myAir */
     .source-note { display: block; margin-top: 0.5rem; line-height: 1.5; }
-    /* SDD-080 D7: the OSCAR fields */
-    .oscar-block { border: 1px solid #333; border-radius: 6px; padding: 0.75rem 0.9rem; margin: 0.75rem 0; }
-    .oscar-block > b { display: block; margin-bottom: 0.25rem; }
-    .oscar-block > .hint { display: block; margin-bottom: 0.5rem; line-height: 1.45; }
-    .oscar-block label .hint { display: block; margin-top: 0.25rem; }
-    .oscar-block .hint.ok { color: #4ade80; font-style: normal; }
-    .oscar-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.5rem; }
-    /* SDD-081 D9 */
-    .oscar-where, .oscar-helper-line { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin: .4rem 0; }
-    .oscar-where label { flex-direction: row; align-items: center; gap: .4rem; }
-    .oscar-steps { margin: .25rem 0 .5rem 1.1rem; padding: 0; line-height: 1.6; }
-    .oscar-block .ok { color: #4ade80; font-style: normal; }
-    .oscar-fields { border: 0; padding: 0; margin: 0; }
-    .oscar-fields:disabled { opacity: .55; }
-    .oscar-actions .btn-primary { padding: 0.45rem 1rem; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.8rem; }
+    .plain-fields { border: 0; padding: 0; margin: 0; }
+    .plain-fields:disabled { opacity: .55; }
     .badge.connected { background: #14532d; color: #4ade80; }
     .myair-note { background: rgba(100, 181, 246, 0.08); border: 1px solid rgba(100, 181, 246, 0.35);
                   border-radius: 6px; padding: 0.6rem 0.8rem; color: #cfe6fb; font-size: 0.8rem;
@@ -2056,54 +1974,6 @@ export class SettingsComponent implements OnInit, OnDestroy {
   bridges: SleepBridge[] = [];
   bridgesWatchClosed = false;
 
-  // SDD-080 D7: the OSCAR fields, saved and checked on their own.
-  oscar: { program: string; data_dir: string; profile: string } | null = null;
-  oscarFound = '';
-  oscarCheck: any = null;
-  oscarProfiles: string[] = [];
-  oscarContainerised = false;
-  oscarSaving = false;
-  /** SDD-081 D9: OSCAR on this computer, or on a home PC (the helper). Shown
-   *  from what is there: the helper once one is remembered or in a container,
-   *  else this computer. Choosing only changes what the page shows. */
-  oscarWhere: 'here' | 'helper' = 'here';
-  oscarHelper: { remembered: boolean; name: string; connected: boolean; update?: boolean } | null = null;
-  oscarStreamPort = 8894;
-  get hostAddress(): string { return window.location.hostname; }
-
-  loadOscar(): void {
-    this.api.getOscar().subscribe({
-      next: (v) => {
-        this.oscarFound = v?.found_program || '';
-        this.oscarContainerised = !!v?.containerised;
-        this.oscarHelper = v?.helper ?? null;
-        this.oscarStreamPort = v?.stream_port ?? 8894;
-        this.oscarWhere = this.oscarHelper?.remembered || this.oscarContainerised ? 'helper' : 'here';
-        this.oscarCheck = v?.check || null;
-        this.oscarProfiles = (v?.check?.profiles ?? []) as string[];
-        // The program found where this OS's installer puts it fills an empty field.
-        this.oscar = {
-          program: v?.program || this.oscarFound,
-          data_dir: v?.data_dir || '',
-          profile: v?.profile || 'hms-cpap',
-        };
-      },
-      error: () => { this.oscar = null; },   // an older server: no section
-    });
-  }
-
-  saveOscar(): void {
-    if (!this.oscar) return;
-    this.oscarSaving = true;
-    this.api.saveOscar(this.oscar).subscribe({
-      next: (v) => {
-        this.oscarSaving = false;
-        this.oscarCheck = v?.check || null;
-        this.oscarProfiles = (v?.check?.profiles ?? []) as string[];
-      },
-      error: () => { this.oscarSaving = false; },
-    });
-  }
   private bridgeWatch: SleepBridgeWatch;
 
   /** In use: the SAVED source is a local folder at this bridge's folder. */
@@ -2155,7 +2025,6 @@ export class SettingsComponent implements OnInit, OnDestroy {
     this.loadUpdateStatus();
     this.loadStreamStatus();
     this.loadLocalModel();
-    this.loadOscar();
     this.loadO2RingSource();
     // hms-cpap SDD-105 step 7 (SDD-092): another open Settings tab saved, or a
     // disconnect was made. A page with no unsaved edits reads the config again;

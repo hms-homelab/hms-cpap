@@ -507,43 +507,6 @@
         "other": "Non fait : {{error}}"
       }
     },
-    "oscar": {
-      "readNow": "Lire maintenant",
-      "reading": "OSCAR lit la carte...",
-      "readStarted": "OSCAR lit la carte.",
-      "openSettings": "Configurer OSCAR dans les Réglages",
-      "state_never": "Pas encore lue. Chaque séance que l'appareil termine est lue avec OSCAR.",
-      "state_imported": "OSCAR {{version}}, dernière lecture {{time}}, {{sessions}} séance(s)",
-      "state_nothing_new": "OSCAR {{version}}, dernière lecture {{time}}, rien de nouveau",
-      "state_read_nothing": "OSCAR n'a rien lu sur cette carte.",
-      "state_busy": "OSCAR était occupé (ouvert sur cet ordinateur). La séance est lue à la prochaine fin de séance ou avec Lire maintenant.",
-      "state_timeout": "OSCAR n'a pas fini à temps et a été arrêté.",
-      "state_failed": "OSCAR n'a pas pu lire la carte.",
-      "state_not_set_up": "OSCAR n'est pas configuré (Réglages, Source de données).",
-      "state_no_program": "Le programme OSCAR n'a pas démarré.",
-      "state_not_supported": "Cette version d'OSCAR n'est pas encore prise en charge.",
-      "state_no_profile": "Le profil OSCAR de hms-cpap manque. Créez-le dans OSCAR.",
-      "state_not_here": "Nécessite OSCAR sur le même ordinateur que hms-cpap.",
-      "helper_never": "Lue par OSCAR sur {{name}}. Pas encore lue : chaque séance que l'appareil termine y est lue.",
-      "helper_imported": "OSCAR {{version}} sur {{name}}, dernière lecture {{time}}, {{sessions}} séance(s)",
-      "helper_nothing_new": "OSCAR {{version}} sur {{name}}, dernière lecture {{time}}, rien de nouveau",
-      "helper_busy": "OSCAR était occupé (ouvert sur {{name}}). La séance est lue à la prochaine fin de séance, avec Lire maintenant, ou quand {{name}} se reconnecte.",
-      "state_helper_offline": "En attente de {{name}} : la nuit est lue quand il est allumé.",
-      "state_helper_update": "Mettez à jour hms-cpap sur {{name}}."
-    },
-    "oscarHelper": {
-      "title": "Assistant OSCAR : {{name}}",
-      "kind": "Lit la carte de la DreamStation 2 avec son OSCAR",
-      "state": "État",
-      "connected": "Connecté. Chaque séance que l'appareil termine est lue sur {{name}}.",
-      "offline": "Non connecté. La nuit est lue quand {{name}} est allumé.",
-      "update": "{{name}} exécute un hms-cpap avec lequel celui-ci ne peut pas communiquer. Mettez à jour hms-cpap sur {{name}}.",
-      "pillUpdate": "Mise à jour",
-      "version": "hms-cpap dessus",
-      "forget": "Oublier",
-      "forgetHint": "Le prochain PC qui se connecte est retenu à sa place. {{name}} est alors refusé jusqu'à ce qu'on lui demande de se reconnecter.",
-      "forgotten": "{{name}} est oublié. Le prochain assistant qui se connecte est retenu."
-    },
     "prisma": {
       "notCompiled": "Cette version n'a pas de Bluetooth : le prisma ne peut pas être lu depuis cet ordinateur.",
       "notPaired": "Pas encore appairé",

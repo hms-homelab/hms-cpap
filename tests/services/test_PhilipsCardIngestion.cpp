@@ -356,7 +356,7 @@ TEST_F(PhilipsCardTest, ThroughAnEzShareTheCopyReadsAsTheCardAndFollowsTheSessio
     EXPECT_TRUE(read.sessions[0].closed);
 }
 
-// SDD-080: an encrypted card is copied whole, unopened, for the user's OSCAR.
+// An encrypted card is copied whole, unopened.
 TEST_F(PhilipsCardTest, ThroughAnEzShareAnEncryptedCardIsCopiedAsItIs) {
     FolderAsCard ez(src_ / "ds2_encrypted");
     const fs::path copy = root_ / "copy";

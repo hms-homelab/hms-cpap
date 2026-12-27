@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **Reading an encrypted DreamStation 2 card through OSCAR is gone**, on this
+  computer and through the OSCAR helper on a home PC. A DreamStation 2 is read
+  over Bluetooth, from the computer hms-cpap runs on or through a Mule & Miner.
+  Nights already stored stay. A PC that was only an OSCAR helper has nothing
+  left to do: hms-cpap can be uninstalled from it. An encrypted card uploaded
+  here is refused, saying so; a DreamStation card whose files are not encrypted
+  is read as before.
+
 ## [9.1.3] - 2026-12-25
 
 ### Added

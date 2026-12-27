@@ -147,8 +147,6 @@ set(TEST_SOURCES
     desktop/test_PendingUpdate.cpp
     desktop/test_SourceChoice.cpp
     desktop/test_BridgeSetup.cpp
-    # SDD-081: the OSCAR helper role, its window's choices and its tray line.
-    desktop/test_HelperSetup.cpp
     # #94 follow-up: the wizard's config.json names this install.
     desktop/test_InstallIdentity.cpp
 
@@ -245,15 +243,9 @@ set(TEST_SOURCES
     services/test_PhilipsCardIngestion.cpp
     # SDD-095: a Resvent iBreeze card, built here in code.
     services/test_ResventIngestion.cpp
-    # SDD-080: a DreamStation 2 card read through the user's OSCAR (a fake
-    # OSCAR, a synthetic oscar.db built by the test's own SQL).
-    services/test_OscarCard.cpp
-    # SDD-081: the OSCAR helper on a home PC, both ends in one process (the
-    # same fake OSCAR and synthetic oscar.db, tests/services/OscarFakes.h).
-    services/test_OscarHelper.cpp
-    # SDD-083: an encrypted DreamStation 2 card uploaded, read by the paired
-    # OSCAR (the same fakes; synthetic card files).
-    services/test_OscarCardUpload.cpp
+    # SDD-108: a DreamStation card uploaded: an encrypted one is refused, a
+    # plain one is read (synthetic card files).
+    services/test_PhilipsCardUpload.cpp
     services/test_CardUpload.cpp
     services/test_CpapCard.cpp
     services/test_SefamCardMirror.cpp
@@ -375,7 +367,6 @@ set(SUPERVISOR_PURE_SOURCES
     ${CMAKE_SOURCE_DIR}/desktop/qt/core/pure/SourceChoice.cpp
     ${CMAKE_SOURCE_DIR}/desktop/qt/core/pure/BridgeSetup.cpp
     ${CMAKE_SOURCE_DIR}/desktop/qt/core/pure/BridgeText.cpp
-    ${CMAKE_SOURCE_DIR}/desktop/qt/core/pure/HelperSetup.cpp
 )
 
 # Create test executable

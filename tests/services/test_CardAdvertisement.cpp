@@ -3,13 +3,13 @@
 
 #include <gtest/gtest.h>
 
-#include "services/OscarHelperDiscovery.h"
+#include "services/MdnsAdvertiser.h"
 
 #include <string>
 #include <utility>
 #include <vector>
 
-using namespace hms_cpap::oscar::helper;
+using namespace hms_cpap::mdns;
 
 namespace {
 

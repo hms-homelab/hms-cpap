@@ -169,7 +169,7 @@ void ChildProcess::start() {
     proc_ = std::make_unique<QProcess>();
     proc_->setProgram(exe_path_);
 
-    QStringList args = extra_args_;
+    QStringList args;
     args << "--no-browser";
 #ifndef Q_OS_WIN
     // The die-with-parent half that has no kernel behind it. The child watches
