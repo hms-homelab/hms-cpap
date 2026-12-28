@@ -201,6 +201,9 @@ itself is wiring.
   `src/clients/ble/`: BlueZ on Linux, CoreBluetooth on macOS, WinRT on
   Windows. `IDataSource`, `IO2RingClient` and `ble::ITransport` are the seams
   the tests mock.
+- The O2 ring is polled by `O2RingWorker` (`src/services/`) on its own thread,
+  not in the burst cycle: a ring sleeps about a minute after its recording ends.
+  The night's summary is still written by the burst thread alone.
 
 ## 7. Frontend (frontend/)
 

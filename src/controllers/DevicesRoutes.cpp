@@ -126,7 +126,7 @@ Json::Value oximetryStatus() {
     v["policy"]   = g.config ? g.config->o2ring.source : "auto";   // SDD-107 D7
     v["mode"]     = g.config ? g.config->o2ring.mode : "";
     v["url"]      = g.config ? g.config->o2ring.mule_url : "";
-    OximetryService* svc = g.burst ? g.burst->getOximetryService() : nullptr;
+    const auto svc = g.burst ? g.burst->getOximetryService() : nullptr;
     v["running"] = svc != nullptr;
     if (!svc) return v;
     const auto f = svc->facts();

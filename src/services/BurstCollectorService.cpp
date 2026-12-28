@@ -45,7 +45,7 @@
 #include "utils/CardResidue.h"
 #include "utils/ArchiveRecordCount.h"
 #include "services/OximetryImport.h"
-#include "services/O2RingFileWatch.h"
+#include "services/O2RingWorker.h"
 #include "services/OximetryRingNight.h"
 #include "services/RemovedNights.h"
 #include "services/Ds2ReadTime.h"
@@ -636,12 +636,15 @@ void BurstCollectorService::refreshO2Ring(bool force) {
         }
         if (writer) writer->setRingMachines(std::move(machines));
     }
-    // Only the burst thread writes o2_source_ and o2_mule_streaming_, so it
-    // reads them here without the lock.
-    o2_mule_streaming_ = false;
+    bool streaming = false;
     if (src.source == "mule")
         for (const auto& m : mules)
-            if (m.serial == src.serial) o2_mule_streaming_ = m.night_open;
+            if (m.serial == src.serial) streaming = m.night_open;
+    {
+        std::lock_guard<std::mutex> lk(o2_mtx_);
+        o2_mule_streaming_ = streaming;
+    }
+    // Only the burst thread writes o2_source_, so it reads it without the lock.
     if (!force && src == o2_source_) return;
     buildO2Ring(src);
 }
@@ -678,19 +681,50 @@ void BurstCollectorService::buildO2Ring(const O2RingSource& src) {
     }
     if (!client)
         std::cout << "O2Ring: no ring source (" << src.reason << ") - oximetry is OFF" << std::endl;
-    {
-        std::lock_guard<std::mutex> lk(o2_mtx_);
-        o2_source_ = src;
+    std::shared_ptr<OximetryService> service;
+    if (client) {
+        service = std::make_shared<OximetryService>(client, db_service_, device_id_);
+        service->setArchiveDirProvider(
+            [] { return ConfigManager::get("CPAP_ARCHIVE_DIR", ""); });
+        // SDD-107 D5: a stored ring file reaches the night a Mule & Miner streamed.
+        service->setStoredHook([this](const std::string& night) { onRingStored(night); });
     }
-    if (!client) {
-        oximetry_service_.reset();
-        return;
-    }
-    oximetry_service_ = std::make_unique<OximetryService>(client, db_service_, device_id_);
-    oximetry_service_->setArchiveDirProvider(
-        [] { return ConfigManager::get("CPAP_ARCHIVE_DIR", ""); });
-    // SDD-107 D5: a stored ring file reaches the night a Mule & Miner streamed.
-    oximetry_service_->setStoredHook([this](const std::string& night) { onRingStored(night); });
+    // The old one goes once a poll or a request still using it is done.
+    std::lock_guard<std::mutex> lk(o2_mtx_);
+    o2_source_ = src;
+    oximetry_service_.swap(service);
+}
+
+O2RingWorker::Source BurstCollectorService::o2RingNow() {
+    std::lock_guard<std::mutex> lk(o2_mtx_);
+    O2RingWorker::Source s;
+    s.service = oximetry_service_;
+    s.direct = o2_source_.source == "ble";
+    s.mule = o2_source_.source == "mule";
+    s.mule_streaming = o2_mule_streaming_;
+    // SDD-107 D3: a night that landed on the default source owes its files.
+    s.night_landed = s.mule && mule_landed_.count(o2_source_.serial) > 0;
+    mule_landed_.clear();
+    return s;
+}
+
+void BurstCollectorService::startO2RingWorker() {
+    O2RingWorker::Hooks h;
+    h.source = [this] { return o2RingNow(); };
+    h.live = [this](const IO2RingClient::LiveReading& live) {
+        std::lock_guard<std::mutex> lk(publisher_mtx_);
+        if (data_publisher_) data_publisher_->publishOximetryLive(device_id_, live);
+    };
+    h.night_stored = [this](const std::string& night) {
+        std::lock_guard<std::mutex> lk(publisher_mtx_);
+        if (data_publisher_) data_publisher_->publishOximetrySummary(night);
+    };
+    // The night's summary is written by the burst thread alone.
+    h.saved = [this] { ring_night_saved_ = true; };
+    h.night_ended = [this] { ds2NightEnded("o2ring"); };
+    h.cycle = [this] { return std::chrono::seconds(burst_interval_seconds_.load()); };
+    o2ring_worker_ = std::make_unique<O2RingWorker>(std::move(h), db_service_, device_id_);
+    o2ring_worker_->start();
 }
 
 void BurstCollectorService::setMuleUnits(std::function<std::vector<MuleUnitFacts>()> units) {
@@ -1625,6 +1659,7 @@ void BurstCollectorService::start() {
     // computer with a large database the service answered nothing for
     // minutes. It is an action in Settings now (requestDailySummaryRederive).
     running_ = true;
+    startO2RingWorker();
     worker_thread_ = std::thread(&BurstCollectorService::runLoop, this);
     std::cout << "✅ BurstCollectorService started" << std::endl;
 }
@@ -1640,6 +1675,8 @@ void BurstCollectorService::stop() {
     if (worker_thread_.joinable()) {
         worker_thread_.join();
     }
+    // After the burst thread, which wakes it.
+    if (o2ring_worker_) o2ring_worker_->stop();
     joinDs2Thread();
     if (auto p = getPrismaReader()) p->stop();   // SDD-085: its link goes with the service
 
@@ -3327,125 +3364,9 @@ bool BurstCollectorService::executeBurstCycle() {
     std::cout << std::string(60, '=') << std::endl;
     fetched_this_burst_.clear();   // SDD-054 D5
 
-    // ── O2 Ring State Machine ──────────────────────────────────────────
-    //
-    // Ring has two mutually exclusive states:
-    //   ACTIVE  (on finger) → live SpO2/HR available, no files to download
-    //   INACTIVE (off finger) → .vld files available, no live data
-    //
-    // We always poll /o2ring/live to detect the current state.
-    // File download is owed from the active→inactive transition on
-    // (session just ended, file freshly written to ring storage), and only
-    // while it is owed: the ring can take a few seconds to list it, so
-    // each poll where it answers asks again, up to O2RingFileWatch::kMaxTries.
-    //
-    // Three outcomes from pollLive():
-    //   1. active=true  → ring on finger, save live sample + MQTT
-    //   2. active=false, reachable → ring off finger (spo2=255)
-    //   3. unreachable (timeout) → mule can't connect to ring, all zeros
-    //
-    // Edge case: if ring is unreachable (off/out of range), O2RingFileWatch
-    // keeps its state, so the end of a session is not lost: the download
-    // happens once the ring answers again as inactive.
-    //
-    // SDD-107: the source follows the connected Mule & Miners (D2), and a night
-    // that landed on the default source owes its files (D3).
+    // The O2 ring is polled on its own thread (O2RingWorker). Its source is
+    // chosen here: it follows the connected Mule & Miners (SDD-107 D2).
     refreshO2Ring(false);
-    {
-        bool landed = false;
-        {
-            std::lock_guard<std::mutex> lk(o2_mtx_);
-            if (o2_source_.source == "mule") landed = mule_landed_.count(o2_source_.serial) > 0;
-            mule_landed_.clear();
-        }
-        if (landed) mule_night_ask_.landed();
-    }
-    bool ring_night_saved = false;
-    if (oximetry_service_) {
-        try {
-            static O2RingFileWatch o2ring_watch;
-
-            auto live = oximetry_service_->pollLive();
-
-            // Always publish to MQTT (active ON/OFF + raw values)
-            if (data_publisher_) {
-                data_publisher_->publishOximetryLive(device_id_, live);
-            }
-
-            // Reachable = mule responded with real data (not a timeout)
-            // Timeout: getLive() returns spo2=0, hr=0, active=false
-            // Inactive but reachable: mule returns spo2=255, active=false
-            bool reachable = live.answered();
-
-            if (live.active) {
-                // STATE: Ring on finger, recording. Stamped on this host's
-                // wall clock in the ring-file shape, so the sample sits where the
-                // ring's own file for the night will put it (and where the CPAP
-                // side puts the same minute), whatever zone the database is in.
-                // SDD-074: the CPAP machine's clock, which the night's
-                // oximetry is lined up on (the host's when it has no setting).
-                if (live.valid) {
-                    const auto read_at = std::chrono::system_clock::now();
-                    const auto wall = machine_clocks::nowWall(device_id_, read_at);
-                    if (db_service_->saveLiveOximetrySample(kOximetryDeviceId, wall, live.spo2,
-                                                            live.hr, live.motion)) {
-                        // SDD-079 D4: one line on the live spool, stamped with
-                        // the instant it was read, never the wall-clock shape.
-                        oximetry_outbox::liveSample(read_at, wall, live.spo2, live.hr, live.motion);
-                    }
-                }
-            }
-            // The ring's own run status, logged whenever it changes, so the
-            // seconds around a session's end say when its file becomes ready.
-            static int o2ring_run = -2;
-            if (reachable && live.run != o2ring_run) {
-                std::cout << "O2Ring: run status " << live.run << " (was " << o2ring_run
-                          << "), active=" << live.active << std::endl;
-                o2ring_run = live.run;
-            }
-            // The end of a session owes its file. The ring may not list it for
-            // a few seconds, so each poll where it answers and is off the
-            // finger asks again, until a new file is saved or the tries are
-            // spent. No wait: the next cycle is the retry.
-            //
-            // A ring that answers off the finger after a long time out of
-            // reach is asked as well: its link can drop early in the night and
-            // the ring not be found again until it is off, and then no end of
-            // a session is ever seen (O2RingFileWatch::kLongAbsence).
-            // SDD-107 D3: while the default Mule & Miner streams its night, the
-            // ring is not asked for files (live readings above are unchanged).
-            // The watch still keeps its state; a landed night asks on its own.
-            const bool streaming = o2_source_.source == "mule" && o2_mule_streaming_;
-            const bool watch_due = o2ring_watch.shouldCollect(live.active, reachable);
-            const bool landed_due = o2_source_.source == "mule" && mule_night_ask_.due(streaming);
-            if ((watch_due && !streaming) || landed_due) {
-                if (watch_due && !streaming)
-                    std::cout << "O2Ring: checking for new files (try " << o2ring_watch.tries()
-                              << " of " << O2RingFileWatch::kMaxTries
-                              << (o2ring_watch.afterAbsence() ? ", back after a long time out of reach" : "")
-                              << ", run status " << live.run << ")" << std::endl;
-                else
-                    std::cout << "O2Ring: checking for the files of a night its Mule & Miner just landed"
-                              << std::endl;
-                const bool saved = oximetry_service_->collectAndPublish();
-                if (watch_due && !streaming) o2ring_watch.collected(saved);
-                if (landed_due) mule_night_ask_.asked(saved);
-                ring_night_saved = saved;
-                // The ring's night is published when its file lands: the
-                // average SpO2 and heart rate, ODI and desaturation count.
-                // It was only done at the end of the nightly summary, under
-                // that summary's own day, which can be a day off the ring's.
-                for (const auto& night : oximetry_service_->takeSavedNights())
-                    if (data_publisher_) data_publisher_->publishOximetrySummary(night);
-                // SDD-064 D5: the ring's night ended too. Back from a long
-                // absence, only a night actually found says so.
-                if (watch_due && !streaming && (o2ring_watch.afterAbsence() ? saved : o2ring_watch.firstTry()))
-                    ds2NightEnded("o2ring");
-            }
-        } catch (const std::exception& e) {
-            std::cerr << "O2Ring: Failed (non-fatal): " << e.what() << std::endl;
-        }
-    }
 
     // ── An AirSense 11 over its own Bluetooth ───────────────────────────
     //
@@ -3469,7 +3390,7 @@ bool BurstCollectorService::executeBurstCycle() {
     // the pull above, which may have closed the night with the recording in
     // hand. The newest night only: a summary is also published as the current
     // one, which an older night's is not.
-    if (ring_night_saved && last_session_start) {
+    if (ring_night_saved_.exchange(false) && last_session_start) {
         try {
             const std::string night = nightOf(*last_session_start);
             // generateSummaryForDate's own choice of writer.
@@ -6160,6 +6081,7 @@ void BurstCollectorService::runLoop() {
         takeBridgeEvents();
         const bool asked = sync_now_requested_.exchange(false);
         if (asked) sync_now_taken_ = true;
+        if (asked && o2ring_worker_) o2ring_worker_->wake();   // the ring too
         // SDD-096: a Sleep Bridge's card is walked when something happened,
         // never because the clock came round. The first cycle after a start
         // always walks (walk_this_cycle_ starts true).
@@ -6965,7 +6887,10 @@ void BurstCollectorService::reloadConfig() {
 
     // Rebuild DataPublisherService if DB or MQTT changed
     if (rebuild_publisher) {
-        data_publisher_ = std::make_unique<DataPublisherService>(mqtt_client_, db_service_);
+        {
+            std::lock_guard<std::mutex> lk(publisher_mtx_);   // the ring's thread uses it
+            data_publisher_ = std::make_unique<DataPublisherService>(mqtt_client_, db_service_);
+        }
         data_publisher_->setOnHomeAssistantOnline([this] { as11LiveStatsHomeAssistantOnline(); });
         data_publisher_->initialize();
         setupMqttSubscriptions();

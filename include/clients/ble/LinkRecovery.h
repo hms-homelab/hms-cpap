@@ -90,8 +90,9 @@ private:
     std::string what_;
 };
 
-/// What holds the radio now, one entry per RadioInUse alive.
-std::vector<std::string> radioInUse();
+/// What holds the radio now, one entry per RadioInUse alive; those of the code
+/// [except] are left out.
+std::vector<std::string> radioInUse(const std::string& except = "");
 /// The same, as their codes, in the same order.
 std::vector<std::string> radioInUseCodes();
 

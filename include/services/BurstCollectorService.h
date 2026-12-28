@@ -28,6 +28,7 @@
 #include "services/BmcIngestion.h"
 #include "services/PhilipsCardIngestion.h"
 #include "services/ResventIngestion.h"
+#include "services/O2RingWorker.h"
 #include "services/SessionDiscoveryService.h"
 #include "services/ListingPlan.h"
 #include "utils/MachineClock.h"
@@ -503,7 +504,7 @@ public:
 
 private:
     // Configuration
-    int burst_interval_seconds_;
+    std::atomic<int> burst_interval_seconds_;   // the ring's thread reads it
     /// SleepHQ fallback: queue archive date folders that hold files but produced
     /// no session (our parser rejected them). SleepHQ parses independently, so
     /// dropping these loses real nights. Ported from hms-cpapdash-api 6bc1a2a.
@@ -674,7 +675,12 @@ private:
 
     // O2 Ring oximetry
 public:
-    OximetryService* getOximetryService() const { return oximetry_service_.get(); }
+    /// Null without a ring source. A copy, so a Settings change cannot take the
+    /// service away from under a request.
+    std::shared_ptr<OximetryService> getOximetryService() const {
+        std::lock_guard<std::mutex> lk(o2_mtx_);
+        return oximetry_service_;
+    }
     /// SDD-107: the Mule & Miners this host knows (MuleService::units()). Read
     /// on the burst thread, each cycle, to choose the O2 ring's source.
     void setMuleUnits(std::function<std::vector<MuleUnitFacts>()> units);
@@ -685,7 +691,7 @@ public:
     /// The card's file last grew then: has the machine stopped writing it?
     static links::Quiet cardQuiet(long long last_growth_s, long long now_s);
     /// SDD-107 D3: a night landed on a Mule & Miner (MuleService::setNightLandedHook).
-    /// Any thread: the burst thread asks for the ring's files on its next cycle.
+    /// Any thread: the ring's thread asks for its files on its next poll.
     void muleNightLanded(const std::string& serial);
     /// SDD-107 D6: where the O2 ring is read from, for the Settings page: the
     /// source as applied, the O2 settings and the Mule & Miners whose ring is on.
@@ -743,9 +749,19 @@ private:
     std::shared_ptr<mule::LivePublisher> as11_live_;   // the Bluetooth night, on live_
     CardMask card_mask_;
     std::string str_read_key_;   // SDD-093 D2: the session and BRP end the STR was read for
-    std::unique_ptr<OximetryService> oximetry_service_;
+    std::shared_ptr<OximetryService> oximetry_service_;   // o2_mtx_
+    /// The ring, polled on its own thread. Made by start(), stopped by stop().
+    std::unique_ptr<O2RingWorker> o2ring_worker_;
+    void startO2RingWorker();
+    /// What the ring's thread polls next; takes the landed nights with it.
+    O2RingWorker::Source o2RingNow();
+    /// The ring's thread stored a recording: the burst looks at that night's
+    /// summary again.
+    std::atomic<bool> ring_night_saved_{false};
+    /// data_publisher_ being replaced (burst thread) or used off that thread.
+    std::mutex publisher_mtx_;
     // SDD-107: the ring source. The burst thread owns these; the members the
-    // web and Mule threads reach sit under o2_mtx_.
+    // web, Mule and ring threads reach sit under o2_mtx_.
     /// The O2 ring settings as applied (Settings, o2ring.*).
     struct O2Settings {
         std::string policy{"auto"};   // SDD-107 D7: "auto", "off" or "set"
@@ -756,12 +772,11 @@ private:
     };
     O2Settings                 o2_cfg_;             // burst thread
     O2RingSource               o2_source_;          // o2_mtx_ for other threads
-    bool                       o2_mule_streaming_{false};   // burst thread: the default's night is open
+    bool                       o2_mule_streaming_{false};   // o2_mtx_: the default's night is open
     std::function<std::vector<MuleUnitFacts>()> mule_units_;   // o2_mtx_
     std::mutex            mule_tick_mtx_;   // held across the call; nothing it reaches takes it
     std::function<void()> mule_tick_;
     std::set<std::string>      mule_landed_;        // o2_mtx_: nights landed, by serial
-    MuleNightAsk               mule_night_ask_;     // D3: the default's landed night, asked for
     mutable std::mutex         o2_mtx_;
 
     // An AirSense 11 read over its own Bluetooth, through the bridge or
