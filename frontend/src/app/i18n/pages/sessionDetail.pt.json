@@ -1,5 +1,7 @@
 {
   "sessionDetail": {
+    "loadFailed": "Não foi possível carregar esta noite.",
+    "noData": "Não há dados registrados para esta noite.",
     "overview": "Visão geral",
     "gauges": { "duration": "Duração", "events": "eventos" },
     "stats": {

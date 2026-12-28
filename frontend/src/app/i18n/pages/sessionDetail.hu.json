@@ -1,5 +1,7 @@
 {
   "sessionDetail": {
+    "loadFailed": "Ezt az éjszakát nem sikerült betölteni.",
+    "noData": "Erre az éjszakára nincs rögzített adat.",
     "overview": "Áttekintés",
     "gauges": { "duration": "Időtartam", "events": "esemény" },
     "stats": {
