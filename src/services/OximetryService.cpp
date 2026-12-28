@@ -185,6 +185,10 @@ OximetryService::CollectResult OximetryService::collect() {
         }
     }
 
+    // A recording just came in, so the ring is done measuring and its clock may
+    // be set. Last, so no file is waiting on it.
+    if (result.saved > 0) client_->checkClock();
+
     noteFacts(true);
     return result;
 }
