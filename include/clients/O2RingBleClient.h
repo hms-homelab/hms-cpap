@@ -17,6 +17,8 @@
 
 namespace hms_cpap {
 
+namespace oxyii { struct DateTime; }
+
 /**
  * O2RingBleClient: the ring read directly over the host's Bluetooth.
  *
@@ -32,10 +34,10 @@ namespace hms_cpap {
 class O2RingBleClient : public IO2RingClient {
 public:
     /// The ring clock's wall time now, as seconds since 1970 read as a wall
-    /// time (the label form). With one, a connection sets an O2Ring-S whose
-    /// clock is off by more than kClockToleranceS to it, unless the ring is
-    /// measuring (a recording is not given a jump in time); without one the
-    /// ring's own clock is written back as it was.
+    /// time (the label form). With one, a connection, and
+    /// checkClock(), set an O2Ring-S whose clock is off by more than
+    /// kClockToleranceS to it, unless the ring is measuring (a recording is not
+    /// given a jump in time); without one the ring's clock is never written.
     ///
     /// The ring reports no zone. Unless `zone_chosen` says the Ring clock
     /// setting names a time zone, only a difference up to kDefaultZoneLimitS is
@@ -50,6 +52,7 @@ public:
     /// Zones differ by 15 minutes or more (nearly always 30 or more).
     static constexpr int kDefaultZoneLimitS = 14 * 60;
     long long clockOffUncorrected() const override { return clock_off_; }
+    void checkClock() override;
 
     /// `transport`: the host's when null; a test passes a fake.
     explicit O2RingBleClient(std::shared_ptr<ble::ITransport> transport = nullptr);
@@ -134,6 +137,8 @@ private:
     WallNowFn wall_now_;
     std::function<bool()> zone_chosen_;
     std::atomic<long long> clock_off_{0};
+    /// Sets the ring's clock when `ring`, what it just read, is too far off.
+    void oxyCorrectClock(const oxyii::DateTime& ring);
     /// Whether the ring says a measurement is running, or does not say.
     bool oxyMeasuring();
     // Whether the handshake on this link sent auth.

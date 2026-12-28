@@ -246,7 +246,7 @@ TEST(OxyIIClock, DateTimeOfIsTheInverseOfEpochOf) {
     }
 }
 
-// A ring a few seconds off is written back as it was; one a quarter of an
+// A ring a few seconds off keeps its own time; one a quarter of an
 // hour behind is set to the time now.
 TEST(OxyIIClock, ADriftedRingIsSetAndAnAccurateOneIsLeftAlone) {
     const DateTime ring{2026, 11, 25, 12, 33, 49};

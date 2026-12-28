@@ -1062,6 +1062,7 @@ struct FakeOxyRing {
     bool authed = false;                 // a 0xFF has been received
     std::vector<std::vector<uint8_t>> times;   // each set time's payload
     int run = 0;                         // the live reply's run status
+    FakeLink* link = nullptr;            // the link last written to
 
     static std::vector<uint8_t> reply(uint8_t op, const std::vector<uint8_t>& payload) {
         auto f = oxyii::encode(op, 0, payload);
@@ -1095,6 +1096,7 @@ struct FakeOxyRing {
     }
     Responder responder() {
         return [this](FakeLink& l, const std::vector<uint8_t>& piece) {
+            link = &l;
             pending.insert(pending.end(), piece.begin(), piece.end());
             while (auto f = oxyii::takeFrame(pending)) {
                 ops.push_back(f->op);
@@ -1135,7 +1137,7 @@ namespace {
 constexpr oxyii::DateTime kRingTime{2026, 11, 9, 6, 30, 0};
 
 // The set time a file listing sends, with the time now `ahead_s` past the
-// ring's clock (none given: no wall clock on the client).
+// ring's clock (none given: no wall clock on the client). Empty when none is sent.
 std::vector<uint8_t> setTimeSent(FakeOxyRing& ring, std::optional<long long> ahead_s,
                                  bool zone_chosen = false, long long* left_off = nullptr) {
     auto t = oxyTransport(ring);
@@ -1146,7 +1148,7 @@ std::vector<uint8_t> setTimeSent(FakeOxyRing& ring, std::optional<long long> ahe
     }
     EXPECT_FALSE(client.listFiles().empty());
     if (left_off) *left_off = client.clockOffUncorrected();
-    EXPECT_EQ(ring.times.size(), 1u);
+    EXPECT_LE(ring.times.size(), 1u);
     return ring.times.empty() ? std::vector<uint8_t>{} : ring.times.back();
 }
 
@@ -1173,14 +1175,14 @@ TEST(O2RingSetClock, NotWhileItIsMeasuring) {
     for (const int run : {1, 2}) {
         FakeOxyRing ring;
         ring.run = run;
-        EXPECT_EQ(setTimeSent(ring, 807), payloadAt(30, 0)) << "run " << run;
+        EXPECT_TRUE(setTimeSent(ring, 807).empty()) << "run " << run;
     }
 }
 
 TEST(O2RingSetClock, NotWhenItDoesNotSayWhetherItIsMeasuring) {
     FakeOxyRing ring;
     ring.answers = [](uint8_t op) { return op != oxyii::kOpLive; };
-    EXPECT_EQ(setTimeSent(ring, 807), payloadAt(30, 0));
+    EXPECT_TRUE(setTimeSent(ring, 807).empty());
 }
 
 // The ring reports no zone: on "Same as this computer", more than 14 minutes
@@ -1189,13 +1191,13 @@ TEST(O2RingSetClock, WithNoZoneChosenOnlyASmallDifferenceIsSet) {
     for (const long long off : {840LL, -840LL}) {
         FakeOxyRing ring;
         long long left = -1;
-        EXPECT_NE(setTimeSent(ring, off, false, &left), payloadAt(30, 0)) << off;
+        EXPECT_FALSE(setTimeSent(ring, off, false, &left).empty()) << off;
         EXPECT_EQ(left, 0) << off;
     }
     for (const long long off : {841LL, -841LL, 7LL * 3600}) {
         FakeOxyRing ring;
         long long left = 0;
-        EXPECT_EQ(setTimeSent(ring, off, false, &left), payloadAt(30, 0)) << off;
+        EXPECT_TRUE(setTimeSent(ring, off, false, &left).empty()) << off;
         EXPECT_EQ(left, off);
         EXPECT_EQ(ring.count(oxyii::kOpLive), 0u) << "nothing to ask when it will not be set";
     }
@@ -1210,12 +1212,88 @@ TEST(O2RingSetClock, WithAZoneChosenAnyDifferenceIsSet) {
     EXPECT_EQ(left, 0);
 }
 
-TEST(O2RingSetClock, ASmallDriftOrNoWallClockWritesTheRingsOwnTime) {
+TEST(O2RingSetClock, ASmallDriftOrNoWallClockWritesNothing) {
     for (const auto ahead : {std::optional<long long>(30), std::optional<long long>()}) {
         FakeOxyRing ring;
-        EXPECT_EQ(setTimeSent(ring, ahead), payloadAt(30, 0));
+        EXPECT_TRUE(setTimeSent(ring, ahead).empty());
         EXPECT_EQ(ring.count(oxyii::kOpLive), 0u) << "nothing to ask when there is nothing to set";
     }
+}
+
+// The clock is read, and corrected if it needs it, when the ring is first seen.
+// Polls after that ask for the reading and nothing else.
+TEST(O2RingSetClock, OncePerConnectionHoweverManyPolls) {
+    for (const long long ahead : {5LL, 807LL}) {
+        FakeOxyRing ring;
+        auto t = oxyTransport(ring);
+        O2RingBleClient client(t);
+        const long long now = static_cast<long long>(oxyii::epochOf(kRingTime)) + ahead;
+        client.setWallNow([now] { return now; });
+        for (int i = 0; i < 5; i++) client.getLive();
+        EXPECT_FALSE(client.listFiles().empty());
+        const size_t sets = ahead > 60 ? 1 : 0;
+        EXPECT_EQ(ring.count(oxyii::kOpLive), 5u + sets) << "one more to ask if it is measuring";
+        EXPECT_EQ(ring.count(oxyii::kOpGetInfo), 1u);
+        EXPECT_EQ(ring.count(oxyii::kOpSetTime), sets);
+
+        // A new link is a new session, and looks at the clock again.
+        ASSERT_NE(ring.link, nullptr);
+        ring.link->up = false;
+        client.getLive();
+        EXPECT_EQ(t->connected_ids.size(), 2u);
+        EXPECT_EQ(ring.count(oxyii::kOpGetInfo), 2u);
+    }
+}
+
+// A ring connected to as it is put on is measuring already, so its clock is
+// left. Checked again on the same link once its recording is in, it is set.
+TEST(O2RingSetClock, OneLeftWhileMeasuringIsSetAfterTheRecording) {
+    FakeOxyRing ring;
+    ring.run = 1;
+    auto t = oxyTransport(ring);
+    O2RingBleClient client(t);
+    const long long now = static_cast<long long>(oxyii::epochOf(kRingTime)) + 807;
+    client.setWallNow([now] { return now; });
+    client.getLive();
+    ring.run = 2;
+    client.checkClock();
+    EXPECT_TRUE(ring.times.empty()) << "still measuring";
+
+    ring.run = 3;
+    client.checkClock();
+    ASSERT_EQ(ring.times.size(), 1u);
+    EXPECT_EQ(ring.times.back(), payloadAt(43, 27));
+    EXPECT_EQ(t->connected_ids.size(), 1u) << "on the link it had";
+}
+
+TEST(O2RingSetClock, ACheckAfterTheRecordingLeavesASmallDrift) {
+    FakeOxyRing ring;
+    ring.run = 3;
+    auto t = oxyTransport(ring);
+    O2RingBleClient client(t);
+    const long long now = static_cast<long long>(oxyii::epochOf(kRingTime)) + 30;
+    client.setWallNow([now] { return now; });
+    client.getLive();
+    client.checkClock();
+    EXPECT_EQ(ring.count(oxyii::kOpGetInfo), 2u) << "the clock is read again";
+    EXPECT_TRUE(ring.times.empty());
+}
+
+// The ring may have gone to sleep: it is not connected to for its clock alone.
+TEST(O2RingSetClock, ACheckDoesNotReconnect) {
+    FakeOxyRing ring;
+    auto t = oxyTransport(ring);
+    O2RingBleClient client(t);
+    client.checkClock();
+    EXPECT_TRUE(t->connected_ids.empty());
+
+    client.getLive();
+    ASSERT_NE(ring.link, nullptr);
+    ring.link->up = false;
+    const size_t before = ring.ops.size();
+    client.checkClock();
+    EXPECT_EQ(t->connected_ids.size(), 1u);
+    EXPECT_EQ(ring.ops.size(), before);
 }
 
 TEST(O2RingSHandshake, AnAnsweringRingIsAskedGetInfoFirstAndListedBeforeAnyClose) {
@@ -1266,7 +1344,9 @@ TEST(O2RingSHandshake, ARingThatOnlyListsAfterAuthIsGivenTheVendorOrderAndKeepsI
     const long auth = ring.at(oxyii::kOpAuth);
     EXPECT_GT(auth, ring.at(oxyii::kOpFileList, 1)) << "auth only after both plain lists failed";
 
-    // The next ring read starts with auth: the ring is known to need it.
+    // The next link starts with auth: the ring is known to need it.
+    ASSERT_NE(ring.link, nullptr);
+    ring.link->up = false;
     const size_t before = ring.ops.size();
     ASSERT_EQ(c.listFiles().size(), 1u);
     ASSERT_GT(ring.ops.size(), before);

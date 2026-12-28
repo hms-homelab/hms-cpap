@@ -34,6 +34,10 @@ public:
     /// Seconds the ring's clock was last found behind (negative: ahead) and
     /// left so for want of a Ring clock setting. 0: nothing to say.
     virtual long long clockOffUncorrected() const { return 0; }
+    /// Checks the ring's clock again on the connection it has, and corrects it
+    /// if needed. Asked once a recording has been stored. Nothing for a client
+    /// that does not set the clock.
+    virtual void checkClock() {}
 };
 
 } // namespace hms_cpap
