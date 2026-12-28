@@ -441,6 +441,49 @@ export function isRingClock(clock: Pick<ClockView, 'device_id'> | null | undefin
   return clock?.device_id === 'o2ring';
 }
 
+/** The ring's own clock as last read (detail.ring_clock). Its times are the ring's, not instants. */
+export interface RingClockFacts {
+  read_at: number;
+  model?: string;
+  firmware?: string;
+  set: boolean;
+  time: string;
+  /** Of the Ring clock's time; negative is behind. Null when it is not known. */
+  ahead_s: number | null;
+  last_set?: { at: number; before: string; after: string };
+  last_refused?: { at: number; reason: string };
+}
+
+/** "2026-12-28T07:15:02" as "2026-12-28 07:15:02". */
+export function ringTimeText(time: string | null | undefined): string {
+  return (time ?? '').replace('T', ' ');
+}
+
+/** The line for the ring's clock: a key under devices.o2ring and its values. */
+export function ringClockLine(c: RingClockFacts): { key: string; params: Record<string, string | number> } {
+  const time = ringTimeText(c.time);
+  if (!c.set) return { key: 'devices.o2ring.ringTimeUnset', params: {} };
+  if (c.ahead_s === null || c.ahead_s === undefined) return { key: 'devices.o2ring.ringTimeOnly', params: { time } };
+  if (Math.abs(c.ahead_s) <= 60) return { key: 'devices.o2ring.ringTimeRight', params: { time } };
+  const minutes = Math.round(Math.abs(c.ahead_s) / 60);
+  return { key: c.ahead_s > 0 ? 'devices.o2ring.ringTimeAhead' : 'devices.o2ring.ringTimeBehind', params: { time, minutes } };
+}
+
+/** Why the last correction was refused. A reason with no text of its own is shown as it came. */
+export function ringRefusalLine(reason: string): { key: string; params: Record<string, string | number> } {
+  switch (reason) {
+    case 'recording': return { key: 'devices.o2ring.refusedRecording', params: {} };
+    case 'no_time': return { key: 'devices.o2ring.refusedNoTime', params: {} };
+    case 'no reply': return { key: 'devices.o2ring.refusedNoReply', params: {} };
+    default: return { key: 'devices.o2ring.refusedOther', params: { reason } };
+  }
+}
+
+/** The refusal is shown while it is the newer of the two: a later correction settles it. */
+export function ringRefusalStands(c: RingClockFacts): boolean {
+  return !!c.last_refused && c.last_refused.at >= (c.last_set?.at ?? 0);
+}
+
 /** Which of the three a setting is: "" this computer, "+10:00" a fixed offset, else a zone name. */
 export function clockChoiceOf(setting: string | null | undefined): ClockChoice {
   const s = (setting ?? '').trim();

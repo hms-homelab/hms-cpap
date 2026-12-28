@@ -501,6 +501,10 @@ public:
     LiveReading getLive() override { return live; }
     long long clock_off = 0;
     long long clockOffUncorrected() const override { return clock_off; }
+    bool clock_owed = false;
+    bool clockCorrectionOwed() const override { return clock_owed; }
+    ClockFacts clock_facts;
+    ClockFacts clockFacts() const override { return clock_facts; }
     int getBattery() const override { return battery; }
 };
 
@@ -668,6 +672,22 @@ TEST_F(OximetryServiceTest, TheClockIsNotCheckedWhenNothingWasStored) {
 
     svc->collect();
     EXPECT_TRUE(client->clock_checks.empty());
+}
+
+// A list that said the ring's clock is wrong has it set though it brought
+// nothing new, and not while a file is still to fetch.
+TEST_F(OximetryServiceTest, AClockTheListFoundWrongIsSetWithNothingNewToStore) {
+    client->clock_owed = true;
+    client->clock_facts.read_at = 1766900000;
+    client->clock_facts.time = "2026-12-28T07:15:02";
+    svc->collect();
+    EXPECT_EQ(client->clock_checks.size(), 1u);
+    EXPECT_EQ(svc->facts().clock.time, "2026-12-28T07:15:02");
+
+    client->files = {"gone.vld"};   // its download fails
+    EXPECT_CALL(*db, oximetrySessionExists(_, _)).WillRepeatedly(Return(false));
+    svc->collect();
+    EXPECT_EQ(client->clock_checks.size(), 1u);
 }
 
 // Second collect in the same service instance: a file saved on the first pass

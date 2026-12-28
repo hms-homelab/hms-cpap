@@ -195,6 +195,7 @@ set(TEST_SOURCES
     services/test_O2RingCsvParser.cpp
     services/test_O2RingCsvWriter.cpp
     clients/test_O2RingClient.cpp
+    clients/test_O2RingClock.cpp
     clients/test_O2RingBleProtocol.cpp
     clients/test_BlueZAdapter.cpp
     clients/test_BleClientsFakeTransport.cpp

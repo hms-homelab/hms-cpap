@@ -157,6 +157,13 @@ Json::Value buildDevices(const DeviceInputs& in, DevicesStore& store) {
         Json::Value detail(Json::objectValue);
         detail["mode"] = in.o2_mode;
         detail["url"]  = in.o2_url;
+        // The ring's clock, however it is read; absent until it has been.
+        if (in.o2.isObject() && in.o2["ring_clock"].isObject()) {
+            detail["ring_clock"]  = in.o2["ring_clock"];
+            detail["clock_off_s"] = in.o2.get("clock_off_s", 0);
+            // Read through a bridge or not, the ring was there then.
+            d["last_heard"] = in.o2["ring_clock"].get("read_at", 0);
+        }
         if (in.o2_mode != "ble") {
             // D10: read through a bridge; no Bluetooth facts from here.
             detail["through_bridge"] = true;

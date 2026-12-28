@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **An O2 ring read through a Mule & Miner has its clock corrected too**, by the
+  same rule as over direct Bluetooth: more than 60 s off the Ring clock, never
+  while it is recording, and only up to 14 minutes unless the Ring clock names a
+  time zone. A ring that was never set is set. It needs Mule & Miner firmware
+  that reports the ring's clock; with older firmware nothing changes.
+- **The ring's card on the Devices page shows the ring's own clock**: what it
+  read, how far off, the last correction, and why one was not made. A ring read
+  by an automatically chosen Mule & Miner gets a card once its clock is known,
+  with the Ring clock setting on it.
+
 ## [9.2.1] - 2026-12-28
 
 ### Fixed

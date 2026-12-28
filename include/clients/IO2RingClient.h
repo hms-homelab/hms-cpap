@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 #include <cstdint>
@@ -38,6 +39,31 @@ public:
     /// if needed. Asked once a recording has been stored. Nothing for a client
     /// that does not set the clock.
     virtual void checkClock() {}
+    /// True when the last file list said the ring's clock needs correcting, so
+    /// it is corrected even though that list brought no new recording.
+    virtual bool clockCorrectionOwed() const { return false; }
+
+    /// More than this off, a ring's clock is corrected.
+    static constexpr int kClockToleranceS = 60;
+    /// The ring reports no zone. Unless the Ring clock setting names a time
+    /// zone, only a difference up to this is corrected: zones differ by 15
+    /// minutes or more (nearly always 30 or more).
+    static constexpr int kDefaultZoneLimitS = 14 * 60;
+
+    /// The ring's clock as last read, and what became of the last correction,
+    /// for the Devices page. read_at 0: not read since this start.
+    struct ClockFacts {
+        std::string model, firmware;
+        long long   read_at = 0;
+        bool        set = false;            // the ring has a date at all
+        std::string time;                   // "2026-12-28T07:15:02", "" when not set
+        std::optional<long long> ahead_s;   // of the Ring clock's time; negative: behind
+        long long   last_set_at = 0;
+        std::string last_set_before, last_set_after;
+        long long   last_refused_at = 0;
+        std::string last_refused;           // "recording", "no_time", "no reply", ...
+    };
+    virtual ClockFacts clockFacts() const { return {}; }
 };
 
 } // namespace hms_cpap

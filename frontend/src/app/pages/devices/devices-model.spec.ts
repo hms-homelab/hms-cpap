@@ -11,8 +11,9 @@ import {
   offsetSetting, fixedOffsets, clockChoiceOf, clockDraftOf, clockSettingOf, clockChanged, filterZones, clockDifference,
   hasDangerActions, learnedOffer, rereadLine, muleLimited, cloudSwitchState, versionAtLeast, muleAs11Forgettable,
   muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText, isRingClock,
+  ringClockLine, ringRefusalLine, ringRefusalStands,
 } from './devices-model.ts';
-import type { ClockView, Reread } from './devices-model.ts';
+import type { ClockView, Reread, RingClockFacts } from './devices-model.ts';
 
 // ── a Sleep Bridge's MAC, as a router lists it ──
 
@@ -336,6 +337,30 @@ test('Save is offered for a complete change only', () => {
   const fixed = clock({ setting: '+10:00', kind: 'fixed' });
   assert.equal(clockChanged({ ...clockDraftOf(fixed), choice: 'host' }, fixed), true, 'back to this computer');
   assert.equal(clockSettingOf({ ...d, choice: 'host' }), '');
+});
+
+test('the ring\'s own clock is said to be right, ahead, behind or not set', () => {
+  const c: RingClockFacts = { read_at: 1, set: true, time: '2026-12-28T07:15:02', ahead_s: 0 };
+  const time = '2026-12-28 07:15:02';
+  assert.deepEqual(ringClockLine(c), { key: 'devices.o2ring.ringTimeRight', params: { time } });
+  assert.equal(ringClockLine({ ...c, ahead_s: -60 }).key, 'devices.o2ring.ringTimeRight');
+  assert.deepEqual(ringClockLine({ ...c, ahead_s: 300 }), { key: 'devices.o2ring.ringTimeAhead', params: { time, minutes: 5 } });
+  assert.deepEqual(ringClockLine({ ...c, ahead_s: -3600 }), { key: 'devices.o2ring.ringTimeBehind', params: { time, minutes: 60 } });
+  assert.equal(ringClockLine({ ...c, ahead_s: null }).key, 'devices.o2ring.ringTimeOnly');
+  assert.equal(ringClockLine({ ...c, set: false, time: '', ahead_s: null }).key, 'devices.o2ring.ringTimeUnset');
+});
+
+test('a refused correction is explained until a later one settles it', () => {
+  const c: RingClockFacts = { read_at: 1, set: true, time: '', ahead_s: 300 };
+  assert.equal(ringRefusalStands(c), false);
+  const refused = { ...c, last_refused: { at: 20, reason: 'recording' } };
+  assert.equal(ringRefusalStands(refused), true);
+  assert.equal(ringRefusalStands({ ...refused, last_set: { at: 10, before: '', after: '' } }), true);
+  assert.equal(ringRefusalStands({ ...refused, last_set: { at: 30, before: '', after: '' } }), false);
+  assert.equal(ringRefusalLine('recording').key, 'devices.o2ring.refusedRecording');
+  assert.equal(ringRefusalLine('no_time').key, 'devices.o2ring.refusedNoTime');
+  assert.equal(ringRefusalLine('no reply').key, 'devices.o2ring.refusedNoReply');
+  assert.deepEqual(ringRefusalLine('odd'), { key: 'devices.o2ring.refusedOther', params: { reason: 'odd' } });
 });
 
 test('the Ring clock is the o2ring card\'s, and its default no longer says this computer', async () => {

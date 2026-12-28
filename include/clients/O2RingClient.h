@@ -1,11 +1,13 @@
 #pragma once
 
 #include "clients/IO2RingClient.h"
+#include <functional>
 #include <string>
 #include <vector>
 #include <cstdint>
 #include <mutex>
 #include <curl/curl.h>
+#include <nlohmann/json_fwd.hpp>
 #include "utils/FailureLogThrottle.h"
 
 namespace hms_cpap {
@@ -17,6 +19,13 @@ namespace hms_cpap {
  *   Status:   GET /o2ring/status  -> JSON {"connected":true,"model":"1652",...}
  *   List:     GET /o2ring/files   -> JSON {"files":["20260412065307.vld",...],"battery":74}
  *   Download: GET /o2ring/files?name=X -> raw binary .vld (application/octet-stream)
+ *   Clock:    POST /o2ring/clock {"utc":<epoch s>,"offset_min":<east of UTC>}
+ *             -> JSON {"o2_clock":{...,"before":"..."}} or {"o2_clock":{"error":"recording"}}
+ *
+ * A mule that can set the ring's clock says what it reads in the file list:
+ *   "clock":{"local":"2026-12-28T07:15:02","set":true,"recording":false,
+ *            "read_at":"2026-12-28T12:15:01Z","model":"...","firmware":"..."}
+ * One that does not is never sent the order.
  */
 class O2RingClient : public IO2RingClient {
 public:
@@ -54,6 +63,23 @@ public:
     int getBattery() const override { return cached_battery_; }
 
     std::string getBaseURL() const { return base_url_; }
+
+    /// `wall_now`: the Ring clock's time now, as seconds since 1970 read as a
+    /// wall time. `zone_chosen`: whether that setting names a time zone.
+    /// `correct` false (Settings, o2ring.set_clock): the clock is read and
+    /// shown, never set. Without a wall_now it is never set either.
+    void setClockSource(std::function<long long()> wall_now, std::function<bool()> zone_chosen,
+                        bool correct) {
+        wall_now_      = std::move(wall_now);
+        zone_chosen_   = std::move(zone_chosen);
+        correct_clock_ = correct;
+    }
+    long long clockOffUncorrected() const override;
+    bool clockCorrectionOwed() const override;
+    ClockFacts clockFacts() const override;
+    /// Sends the correction the last file list asked for, once. The mule
+    /// refuses while the ring records; the next list decides again.
+    void checkClock() override;
 
 protected:
     /// Called for each piece of a reply body before it is kept. Does nothing;
@@ -97,8 +123,24 @@ private:
     static size_t WriteCallback(void* contents, size_t size, size_t nmemb, void* userp);
     static size_t WriteBinaryCallback(void* contents, size_t size, size_t nmemb, void* userp);
 
-    /** Fetch string response from URL */
-    std::string httpGet(const std::string& url);
+    /** Fetch string response from URL; with a body, POST it as JSON. */
+    std::string httpGet(const std::string& url) { return httpText(url, nullptr); }
+    std::string httpText(const std::string& url, const std::string* post_json);
+
+    std::function<long long()> wall_now_;
+    std::function<bool()>      zone_chosen_;
+    bool                       correct_clock_ = false;
+
+    /// Reads a "clock" (or "o2_clock") object into clock_. clock_mtx_ held.
+    /// Returns whether the ring says it is recording, or does not say.
+    bool readClock(const nlohmann::json& clock);
+    /// The file list's "clock": kept, and whether a correction is owed.
+    void noteClock(const nlohmann::json& clock);
+
+    mutable std::mutex clock_mtx_;   // the web thread reads these
+    ClockFacts clock_;
+    bool       clock_owed_ = false;
+    long long  clock_left_ = 0;      // clockOffUncorrected()
 };
 
 } // namespace hms_cpap

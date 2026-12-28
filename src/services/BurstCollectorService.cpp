@@ -556,27 +556,29 @@ std::string BurstCollectorService::summaryPromptTemplate(const AppConfig* cfg, s
             "Session data:\n{metrics}";
 }
 
+namespace {
+// The Ring clock's time now; with no Ring clock, the Machine clock's, as the
+// ring's recordings are read on it (SDD-074, amended 2026-12-14).
+long long ringWallNow() {
+    const bool own = !machine_clocks::zoneFor(kOximetryDeviceId).isHost();
+    return machine_clocks::nowWall(own ? std::string(kOximetryDeviceId)
+                                       : machine_clocks::primaryDevice(),
+                                   static_cast<long long>(std::time(nullptr)));
+}
+bool ringZoneChosen() { return machine_clocks::zoneFor(kOximetryDeviceId).isNamed(); }
+}  // namespace
+
 #ifdef WITH_BLE
 namespace {
 // With set_clock (Settings, o2ring.set_clock), an O2Ring-S found off its clock
 // is set to the time now on the ring clock's setting (the Devices page);
 // without, it is left as the ring's own app set it. Unless the Ring clock is a
 // named time zone, only a small difference is set
-// (O2RingBleClient::kDefaultZoneLimitS): the default (the Machine clock) may not
+// (IO2RingClient::kDefaultZoneLimitS): the default (the Machine clock) may not
 // be the ring's zone, and a fixed offset does not follow its daylight saving.
-// SDD-074 (amended 2026-12-14): with no Ring clock the ring is aimed at the
-// Machine clock, as its recordings are read on it.
 std::shared_ptr<O2RingBleClient> makeO2RingBleClient(bool set_clock) {
     auto client = std::make_shared<O2RingBleClient>();
-    if (set_clock)
-        client->setWallNow(
-            [] {
-                const bool own = !machine_clocks::zoneFor(kOximetryDeviceId).isHost();
-                return machine_clocks::nowWall(own ? std::string(kOximetryDeviceId)
-                                                   : machine_clocks::primaryDevice(),
-                                               static_cast<long long>(std::time(nullptr)));
-            },
-            [] { return machine_clocks::zoneFor(kOximetryDeviceId).isNamed(); });
+    if (set_clock) client->setWallNow(ringWallNow, ringZoneChosen);
     return client;
 }
 }  // namespace
@@ -663,7 +665,11 @@ void BurstCollectorService::buildO2Ring(const O2RingSource& src) {
     }
 #endif
     if (!client && !src.url.empty()) {
-        client = std::make_shared<O2RingClient>(src.url);
+        // The same rule through a mule that can set the ring's clock; one that
+        // cannot does not report it, and is sent nothing.
+        auto http = std::make_shared<O2RingClient>(src.url);
+        http->setClockSource(ringWallNow, ringZoneChosen, o2_cfg_.set_clock);
+        client = http;
         if (src.source == "mule")
             std::cout << "O2Ring: Enabled (mode=http, read by Mule & Miner " << src.serial
                       << ", mule=" << src.url << ")" << std::endl;
