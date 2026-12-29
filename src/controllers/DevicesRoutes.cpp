@@ -137,6 +137,27 @@ Json::Value oximetryStatus() {
     v["last_read_at"] = static_cast<Json::Int64>(f.last_read_at);
     v["last_file"]    = f.last_file;
     v["clock_off_s"]  = static_cast<Json::Int64>(f.clock_off_s);
+    if (f.clock.read_at) {
+        // The ring's clock as last read; times in it are the ring's own.
+        Json::Value c(Json::objectValue);
+        c["read_at"]  = static_cast<Json::Int64>(f.clock.read_at);
+        c["model"]    = f.clock.model;
+        c["firmware"] = f.clock.firmware;
+        c["set"]      = f.clock.set;
+        c["time"]     = f.clock.time;
+        c["ahead_s"]  = f.clock.ahead_s ? Json::Value(static_cast<Json::Int64>(*f.clock.ahead_s))
+                                        : Json::Value(Json::nullValue);
+        if (f.clock.last_set_at) {
+            c["last_set"]["at"]     = static_cast<Json::Int64>(f.clock.last_set_at);
+            c["last_set"]["before"] = f.clock.last_set_before;
+            c["last_set"]["after"]  = f.clock.last_set_after;
+        }
+        if (f.clock.last_refused_at) {
+            c["last_refused"]["at"]     = static_cast<Json::Int64>(f.clock.last_refused_at);
+            c["last_refused"]["reason"] = f.clock.last_refused;
+        }
+        v["ring_clock"] = c;
+    }
     Json::Value live(Json::objectValue);
     live["active"] = f.live.active;
     live["valid"]  = f.live.valid;
@@ -226,7 +247,17 @@ Json::Value currentDevices(bool fresh) {
         in.source = sourceStatus();
         if (in.source.isMember("last_test")) in.source_probe = in.source["last_test"];
     }
-    if (in.o2_enabled) in.o2 = oximetryStatus();
+    in.o2 = oximetryStatus();
+    if (!in.o2_enabled && in.o2.isMember("ring_clock") && g.burst) {
+        // A ring no Setting names, read by a connected Mule & Miner: once its
+        // clock is known it has a card, which is where the Ring clock is set.
+        const Json::Value src = g.burst->o2RingSource();
+        if (src["source"].asString() == "mule") {
+            in.o2_enabled = true;
+            in.o2_mode    = "http";
+            in.o2_url     = src["url"].asString();
+        }
+    }
     if (in.as11_enabled) in.as11 = as11Status();
     if (in.ds2_enabled) in.ds2 = ds2Status();
     if (in.prisma_enabled) in.prisma = prismaStatus();

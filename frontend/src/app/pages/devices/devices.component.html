@@ -406,10 +406,20 @@
         <ng-container *ngIf="d.kind === 'o2ring'">
           <div *ngIf="d.detail.through_bridge" class="wide"><dd>{{ 'devices.o2ring.throughBridge' | translate:{ url: d.detail.url } }}</dd></div>
           <div *ngIf="d.detail.not_compiled" class="wide"><dd class="note">{{ 'devices.o2ring.notCompiled' | translate }}</dd></div>
+          <!-- The ring's own clock, read directly or through a Mule & Miner. -->
+          <ng-container *ngIf="d.detail.ring_clock as rc">
+            <div *ngIf="rc.model || rc.firmware"><dt>{{ 'devices.o2ring.model' | translate }}</dt><dd>{{ rc.model }} <span class="mono">{{ rc.firmware }}</span></dd></div>
+            <div *ngIf="ringClockLine(rc) as l"><dt>{{ 'devices.o2ring.ringTime' | translate }}</dt>
+              <dd>{{ l.key | translate:l.params }}<div class="hint">{{ 'devices.o2ring.ringTimeRead' | translate:{ at: (ms(rc.read_at) | date:'short') } }}</div></dd></div>
+            <div *ngIf="rc.last_set"><dt>{{ 'devices.o2ring.clockSet' | translate }}</dt>
+              <dd>{{ ms(rc.last_set.at) | date:'short' }}<div class="hint" *ngIf="rc.last_set.before">{{ 'devices.o2ring.clockSetFrom' | translate:{ before: ringTimeText(rc.last_set.before), after: ringTimeText(rc.last_set.after) } }}</div></dd></div>
+            <div *ngIf="ringRefusalStands(rc)"><dt>{{ 'devices.o2ring.clockRefused' | translate }}</dt>
+              <dd *ngIf="ringRefusalLine(rc.last_refused.reason) as r">{{ ms(rc.last_refused.at) | date:'short' }} · {{ r.key | translate:r.params }}</dd></div>
+          </ng-container>
+          <div class="wide" *ngIf="!d.detail.not_compiled && d.detail.clock_off_s"><dd class="amber" role="status">{{ (d.detail.clock_off_s > 0 ? 'devices.o2ring.clockBehind' : 'devices.o2ring.clockAhead') | translate:{ minutes: ((d.detail.clock_off_s > 0 ? d.detail.clock_off_s : -d.detail.clock_off_s) / 60 | number:'1.0-0') } }}</dd></div>
           <ng-container *ngIf="!d.detail.through_bridge && !d.detail.not_compiled">
             <div *ngIf="d.present === 'unknown'" class="wide"><dd class="quiet">{{ 'devices.o2ring.notAsked' | translate }}</dd></div>
             <div *ngIf="d.present !== 'unknown'"><dt></dt><dd>{{ (d.present === 'yes' ? 'devices.o2ring.connectedNow' : 'devices.o2ring.notConnected') | translate }}</dd></div>
-            <div class="wide" *ngIf="d.detail.clock_off_s"><dd class="amber" role="status">{{ (d.detail.clock_off_s > 0 ? 'devices.o2ring.clockBehind' : 'devices.o2ring.clockAhead') | translate:{ minutes: ((d.detail.clock_off_s > 0 ? d.detail.clock_off_s : -d.detail.clock_off_s) / 60 | number:'1.0-0') } }}</dd></div>
             <div *ngIf="d.detail.last_contact"><dt>{{ 'devices.o2ring.lastContact' | translate }}</dt><dd>{{ ms(d.detail.last_contact) | date:'short' }}</dd></div>
             <div *ngIf="d.detail.last_file"><dt>{{ 'devices.o2ring.lastFile' | translate }}</dt>
               <dd>{{ ms(d.detail.last_read_at) | date:'short' }} · <span class="mono">{{ d.detail.last_file }}</span></dd></div>

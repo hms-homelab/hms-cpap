@@ -48,11 +48,12 @@ public:
         wall_now_ = std::move(fn);
         zone_chosen_ = std::move(zone_chosen);
     }
-    static constexpr int kClockToleranceS = 60;
-    /// Zones differ by 15 minutes or more (nearly always 30 or more).
-    static constexpr int kDefaultZoneLimitS = 14 * 60;
     long long clockOffUncorrected() const override { return clock_off_; }
     void checkClock() override;
+    ClockFacts clockFacts() const override {
+        std::lock_guard<std::mutex> lk(clock_facts_mtx_);
+        return clock_facts_;
+    }
 
     /// `transport`: the host's when null; a test passes a fake.
     explicit O2RingBleClient(std::shared_ptr<ble::ITransport> transport = nullptr);
@@ -137,6 +138,13 @@ private:
     WallNowFn wall_now_;
     std::function<bool()> zone_chosen_;
     std::atomic<long long> clock_off_{0};
+    mutable std::mutex clock_facts_mtx_;   // the web thread reads them
+    ClockFacts clock_facts_;
+    /// What GET_INFO said of the clock, for the Devices page.
+    void noteClockRead(const std::string& firmware, const oxyii::DateTime& ring, bool set);
+    /// What became of a correction: the time it was set to, or why it was not.
+    void noteClockOutcome(const oxyii::DateTime& ring, const oxyii::DateTime* set_to,
+                          const std::string& refused);
     /// Sets the ring's clock when `ring`, what it just read, is too far off.
     void oxyCorrectClock(const oxyii::DateTime& ring);
     /// Whether the ring says a measurement is running, or does not say.

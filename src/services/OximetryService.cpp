@@ -74,6 +74,7 @@ OximetryService::CollectResult OximetryService::collect() {
         std::cout << "O2Ring: No files available" << std::endl;
         // Nothing listed: no file yet, or no ring. Its own answer says which.
         const bool connected = client_->isConnected();
+        if (connected && client_->clockCorrectionOwed()) client_->checkClock();
         noteFacts(connected);
         result.unreachable = !connected;
         return result;
@@ -186,8 +187,11 @@ OximetryService::CollectResult OximetryService::collect() {
     }
 
     // A recording just came in, so the ring is done measuring and its clock may
-    // be set. Last, so no file is waiting on it.
-    if (result.saved > 0) client_->checkClock();
+    // be set. Last, so no file is waiting on it. A list that said the clock is
+    // wrong has it set with nothing new to store too, but not with a file still
+    // to fetch.
+    if (result.saved > 0 || (result.download_failed == 0 && client_->clockCorrectionOwed()))
+        client_->checkClock();
 
     noteFacts(true);
     return result;
@@ -214,6 +218,7 @@ IO2RingClient::LiveReading OximetryService::pollLive() {
 void OximetryService::noteFacts(bool connected) {
     const int battery = client_->getBattery();   // the client's own cached value
     const long long clock_off = client_->clockOffUncorrected();
+    auto clock = client_->clockFacts();
     {
         std::lock_guard<std::mutex> lk(facts_mtx_);
         facts_.checked_at = static_cast<long long>(std::time(nullptr));
@@ -222,6 +227,7 @@ void OximetryService::noteFacts(bool connected) {
         if (battery >= 0) facts_.battery = battery;
         facts_.live = last_live_;
         facts_.clock_off_s = clock_off;
+        facts_.clock = std::move(clock);
     }
     // SDD-084: the ring answering or not is its connect and its disconnect.
     if (connected) health::model().deviceHeard("o2ring", "o2ring");

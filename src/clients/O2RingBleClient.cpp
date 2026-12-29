@@ -481,6 +481,7 @@ bool O2RingBleClient::oxySession() {
                   << int(c.hour) << ":" << int(c.minute) << ":" << int(c.second)
                   << (info->clock_valid ? "" : " (NOT SET)")
                   << (oxy_key_ ? " (encrypted)" : "") << std::endl;
+        noteClockRead(info->firmware, info->clock, info->clock_valid);
     }
     const bool clock_ok = info && info->clock_valid;
 
@@ -521,6 +522,7 @@ void O2RingBleClient::oxyCorrectClock(const oxyii::DateTime& ring) {
             } else if (oxyMeasuring()) {
                 std::cout << "O2Ring BLE: " << drift << "; not set while it is measuring"
                           << std::endl;
+                noteClockOutcome(ring, nullptr, "recording");
             } else {
                 // The time again: the question above took a while.
                 to_send = oxyii::clockToSend(ring, wall_now_(), kClockToleranceS);
@@ -532,8 +534,51 @@ void O2RingBleClient::oxyCorrectClock(const oxyii::DateTime& ring) {
         }
         clock_off_ = left_off;
     }
-    if (to_send && !oxyRequest(oxyii::kOpSetTime, oxyii::timePayload(*to_send), 3000))
+    if (!to_send) return;
+    if (oxyRequest(oxyii::kOpSetTime, oxyii::timePayload(*to_send), 3000)) {
+        noteClockOutcome(ring, &*to_send, "");
+    } else {
         std::cerr << "O2Ring BLE: O2Ring-S set time: no reply" << std::endl;
+        noteClockOutcome(ring, nullptr, "no reply");
+    }
+}
+
+namespace {
+std::string clockText(const oxyii::DateTime& t) {
+    char buf[40];
+    std::snprintf(buf, sizeof buf, "%04d-%02d-%02dT%02d:%02d:%02d", int(t.year), int(t.month),
+                  int(t.day), int(t.hour), int(t.minute), int(t.second));
+    return buf;
+}
+}  // namespace
+
+void O2RingBleClient::noteClockRead(const std::string& firmware, const oxyii::DateTime& ring,
+                                    bool set) {
+    std::lock_guard<std::mutex> lk(clock_facts_mtx_);
+    clock_facts_.model    = "O2Ring-S";
+    clock_facts_.firmware = firmware;
+    clock_facts_.read_at  = static_cast<long long>(std::time(nullptr));
+    clock_facts_.set      = set;
+    clock_facts_.time     = set ? clockText(ring) : std::string();
+    clock_facts_.ahead_s.reset();
+    if (set && wall_now_)
+        clock_facts_.ahead_s = static_cast<long long>(oxyii::epochOf(ring)) - wall_now_();
+}
+
+void O2RingBleClient::noteClockOutcome(const oxyii::DateTime& ring, const oxyii::DateTime* set_to,
+                                       const std::string& refused) {
+    std::lock_guard<std::mutex> lk(clock_facts_mtx_);
+    const auto now = static_cast<long long>(std::time(nullptr));
+    if (!set_to) {
+        clock_facts_.last_refused_at = now;
+        clock_facts_.last_refused    = refused;
+        return;
+    }
+    clock_facts_.last_set_at     = now;
+    clock_facts_.last_set_before = clockText(ring);
+    clock_facts_.last_set_after  = clockText(*set_to);
+    clock_facts_.time            = clock_facts_.last_set_after;
+    clock_facts_.ahead_s         = 0;
 }
 
 // A connection made as the ring is put on finds it measuring already, and that
@@ -551,6 +596,7 @@ void O2RingBleClient::checkClock() {
     }
     const auto info = oxyii::parseInfo(resp_buf_);
     if (!info || !info->clock_valid) return;
+    noteClockRead(info->firmware, info->clock, true);
     const auto& c = info->clock;
     std::cout << "O2Ring BLE: O2Ring-S clock after its recording: " << c.year << "-"
               << int(c.month) << "-" << int(c.day) << " " << int(c.hour) << ":"

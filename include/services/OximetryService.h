@@ -95,6 +95,7 @@ public:
         std::string last_file;
         IO2RingClient::LiveReading live;
         long long   clock_off_s = 0;       // IO2RingClient::clockOffUncorrected
+        IO2RingClient::ClockFacts clock;
     };
     Facts facts() const;
 

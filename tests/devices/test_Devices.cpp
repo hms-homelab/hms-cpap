@@ -213,6 +213,18 @@ TEST(Devices, TheRingThroughABridgeInABuildWithoutBluetoothAndDirect) {
     ASSERT_TRUE(d);
     EXPECT_TRUE((*d)["detail"]["through_bridge"].asBool()) << "D10: one line, no Bluetooth facts";
     EXPECT_EQ((*d)["present"].asString(), "unknown");
+    EXPECT_FALSE((*d)["detail"].isMember("ring_clock")) << "not read";
+
+    // The ring's own clock is shown however it was read.
+    in.o2 = parse(R"({"clock_off_s":-3600,"ring_clock":{"read_at":1762299990,"set":true,
+                      "time":"2026-11-04T18:46:30","ahead_s":3600}})");
+    out = buildDevices(in, store);
+    d = find(out, "o2ring");
+    EXPECT_TRUE((*d)["detail"]["through_bridge"].asBool());
+    EXPECT_EQ((*d)["detail"]["ring_clock"]["ahead_s"].asInt(), 3600);
+    EXPECT_EQ((*d)["detail"]["clock_off_s"].asInt(), -3600);
+    EXPECT_EQ((*d)["last_heard"].asInt64(), 1762299990) << "it was there when its clock was read";
+    in.o2 = Json::Value();
 
     in.o2_mode      = "ble";
     in.ble_compiled = false;

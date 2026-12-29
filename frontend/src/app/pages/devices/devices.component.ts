@@ -15,7 +15,7 @@ import {
   errorText, groupKeys, hostOf, latestCommand, latestConfigValues, recordingWarning, releaseLine, riskyGroups,
   switchView, groupCode, ds2PairView, ds2PairRunning, ds2RefusalKey, ds2Reads, ds2NextRead, isIsoDay,
   as11ResetRefusalKey, ClockChoice, ClockDraft, ClockView, Reread, clockChanged, clockDifference, clockDraftOf,
-  isRingClock,
+  isRingClock, ringClockLine, ringRefusalLine, ringRefusalStands, ringTimeText,
   clockSettingOf, filterZones, fixedOffsets, hasDangerActions, learnedOffer, rereadLine, cloudSwitchState, muleLimited,
   muleAs11Forgettable, muleAs11ForgetOutcome, muleAs11PairOutcome, muleAs11PairingLine, macText,
 } from './devices-model';
@@ -387,6 +387,12 @@ export class DevicesComponent implements OnInit, OnDestroy {
 
   /** A Sleep Bridge's Wi-Fi MAC, as a router lists it. */
   macText = macText;
+
+  /** The ring's own clock on its card. */
+  ringClockLine = ringClockLine;
+  ringRefusalLine = ringRefusalLine;
+  ringRefusalStands = ringRefusalStands;
+  ringTimeText = ringTimeText;
 
   /** platform SDD-074 D6: the cards a Sleep Bridge has seen, the one in its slot first. */
   bridgeCards(d: DeviceEntry): { key: string; volume_serial: string; in_use: boolean; card_read: boolean }[] {
