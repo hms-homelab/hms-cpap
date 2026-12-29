@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.3.0] - 2026-12-28
+
 ### Added
 - **An O2 ring read through a Mule & Miner has its clock corrected too**, by the
   same rule as over direct Bluetooth: more than 60 s off the Ring clock, never
