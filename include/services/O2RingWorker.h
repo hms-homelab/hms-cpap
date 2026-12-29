@@ -63,6 +63,8 @@ public:
     O2RingWorker& operator=(const O2RingWorker&) = delete;
 
     void start();
+    /// Tells the loop to end, without waiting for it.
+    void requestStop();
     /// Returns once a poll under way has finished.
     void stop();
     /// Poll now rather than at the next turn ("Sync now"). Any thread.

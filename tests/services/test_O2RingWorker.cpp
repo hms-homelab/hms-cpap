@@ -207,3 +207,16 @@ TEST_F(O2RingWorkerTest, AWakeCutsTheWaitShort) {
     w.stop();
     EXPECT_LT(std::chrono::steady_clock::now() - t, 2s) << "nor does a stop wait it out";
 }
+
+// Two minutes of asks at 30 s: a ring busy or slow for a minute is not given up on.
+TEST_F(O2RingWorkerTest, ItKeepsAskingForTwoMinutes) {
+    ring->state = 1;
+    O2RingWorker w(hooks(), db, "cpap");
+    w.poll();
+    ring->state = 2;
+    for (int i = 0; i < 4; ++i) w.poll();
+    EXPECT_EQ(saved, 0);
+    ring->files = {"20260513230000"};
+    w.poll();
+    EXPECT_EQ(saved, 1);
+}

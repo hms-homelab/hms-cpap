@@ -24,12 +24,16 @@ void O2RingWorker::start() {
     thread_ = std::thread([this] { loop(); });
 }
 
-void O2RingWorker::stop() {
+void O2RingWorker::requestStop() {
     {
         std::lock_guard<std::mutex> lk(mtx_);
         stopping_ = true;
     }
     cv_.notify_all();
+}
+
+void O2RingWorker::stop() {
+    requestStop();
     if (thread_.joinable()) thread_.join();
 }
 

@@ -33,7 +33,7 @@ TEST(O2RingFileWatch, AFileThatIsNotThereYetIsAskedForOnTheNextPolls) {
     EXPECT_EQ(w.tries(), 3);
 }
 
-TEST(O2RingFileWatch, ItGivesUpAfterThreeAsksUntilTheNextSessionEnds) {
+TEST(O2RingFileWatch, ItGivesUpAfterItsAsksUntilTheNextSessionEnds) {
     O2RingFileWatch w;
     w.shouldCollect(true, true);
     for (int i = 0; i < O2RingFileWatch::kMaxTries; ++i) {
@@ -42,7 +42,7 @@ TEST(O2RingFileWatch, ItGivesUpAfterThreeAsksUntilTheNextSessionEnds) {
     }
     for (int i = 0; i < 20; ++i) EXPECT_FALSE(w.shouldCollect(false, true));
     EXPECT_FALSE(w.owed());
-    // Worn and taken off again: owed afresh, with a fresh three asks.
+    // Worn and taken off again: owed afresh, with a fresh set of asks.
     EXPECT_FALSE(w.shouldCollect(true, true));
     EXPECT_TRUE(w.shouldCollect(false, true));
     EXPECT_TRUE(w.firstTry());

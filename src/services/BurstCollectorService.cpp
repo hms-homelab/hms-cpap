@@ -690,9 +690,12 @@ void BurstCollectorService::buildO2Ring(const O2RingSource& src) {
         service->setStoredHook([this](const std::string& night) { onRingStored(night); });
     }
     // The old one goes once a poll or a request still using it is done.
-    std::lock_guard<std::mutex> lk(o2_mtx_);
-    o2_source_ = src;
-    oximetry_service_.swap(service);
+    {
+        std::lock_guard<std::mutex> lk(o2_mtx_);
+        o2_source_ = src;
+        oximetry_service_.swap(service);
+    }
+    if (o2ring_worker_) o2ring_worker_->wake();   // a new source is read now, not next turn
 }
 
 O2RingWorker::Source BurstCollectorService::o2RingNow() {
@@ -703,8 +706,8 @@ O2RingWorker::Source BurstCollectorService::o2RingNow() {
     s.mule = o2_source_.source == "mule";
     s.mule_streaming = o2_mule_streaming_;
     // SDD-107 D3: a night that landed on the default source owes its files.
-    s.night_landed = s.mule && mule_landed_.count(o2_source_.serial) > 0;
-    mule_landed_.clear();
+    // Another's is kept: the burst thread may be about to choose that one.
+    s.night_landed = s.mule && mule_landed_.erase(o2_source_.serial) > 0;
     return s;
 }
 
@@ -1671,6 +1674,7 @@ void BurstCollectorService::stop() {
 
     std::cout << "🛑 Stopping BurstCollectorService..." << std::endl;
     running_ = false;
+    if (o2ring_worker_) o2ring_worker_->requestStop();   // both end at once
 
     if (worker_thread_.joinable()) {
         worker_thread_.join();
@@ -6511,6 +6515,8 @@ void BurstCollectorService::generateAndPublishSummary(const SessionMetrics& metr
     const std::string sleep_day = resolveSleepDay(
         requested_sleep_day, machine_clocks::nowWall(device_id_, std::chrono::system_clock::now()));
 
+    const int recordings =
+        db_service_ ? summary_refresh::ringRecordings(*db_service_, kOximetryDeviceId, sleep_day) : 0;
     std::string metrics_str = buildMetricsString(metrics, str_record, sleep_day);
     std::string prompt_source;
     const std::string prompt_template = summaryPromptTemplate(app_config_, &prompt_source);
@@ -6559,6 +6565,15 @@ void BurstCollectorService::generateAndPublishSummary(const SessionMetrics& metr
                                      + sleep_day.substr(5, 2)
                                      + sleep_day.substr(8, 2);
             data_publisher_->publishOximetrySummary(date_compact);
+        }
+
+        // The ring's thread stored the night's recording while this was being
+        // written: by its time it is older than the summary, so the next cycle
+        // would not see that the summary lacks it.
+        if (summary_refresh::ringRecordings(*db_service_, kOximetryDeviceId, sleep_day) > recordings) {
+            std::cout << "O2Ring: " << sleep_day << "'s recording landed while its summary was being "
+                      << "written; writing it again" << std::endl;
+            generateAndPublishSummary(metrics, str_record, sleep_day);
         }
     }
 }
