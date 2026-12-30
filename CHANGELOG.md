@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.2.3] - 2026-12-29
+
+### Fixed
+- **An AirSense 11 read over Bluetooth no longer teaches a wrong clock** (#269,
+  thanks @grilledcheese71). HMS-CPAP writes that machine's folder itself, so its
+  file times are this computer's, not the machine's. They are no longer read as
+  the machine's clock, and a clock already learned from them is dropped at the
+  next start. A clock you set yourself stays.
+- **A learned clock needs two nights that each show it.** A night whose files
+  did not show the time zone used to count as agreeing with the one before.
+- **"Use this" is only offered for an offset a clock can have**, UTC-12:00 to
+  UTC+14:00.
+- **AirSense 11 gaps are filled when the machine stamps two signals a few
+  milliseconds apart.** Such a stretch used to stay empty.
+
 ## [9.2.2] - 2026-12-28
 
 ### Added

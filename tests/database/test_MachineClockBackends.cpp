@@ -320,6 +320,14 @@ TEST_P(MachineClockBackendTest, UseThisIsOfferedOnlyForTheMachinesStampsOnTwoNig
     EXPECT_EQ(v["learned"]["preview"]["now"].asString(), "22:10") << engineName(GetParam());
     EXPECT_EQ(v["learned"]["preview"]["would_be"].asString(), "07:10") << engineName(GetParam());
 
+    // Issue #269: an offset no clock setting can hold is never offered.
+    c.zone_s = -14 * 3600;
+    ASSERT_TRUE(saveMachineClock(*db_, device_, c, 4243));
+    v = clockapi::view(*db_, device_, now, true);
+    EXPECT_FALSE(v["learned"]["offer"].asBool()) << engineName(GetParam());
+    EXPECT_TRUE(v["learned"]["preview"].isNull());
+    c.zone_s = 36000;
+
     // The same offset learned while recording (a BRP) is never offered.
     c.from = machine_clock::kFromBrpGrowth;
     ASSERT_TRUE(saveMachineClock(*db_, device_, c, 4244));

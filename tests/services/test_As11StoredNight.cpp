@@ -77,6 +77,27 @@ TEST(As11StoredNight, RunsHoldOnlyTheGapAndSplitWhereSamplesStop) {
     EXPECT_EQ(runs[1].a.size(), 5u);
 }
 
+// The machine can stamp the two signals of one instant a few ms apart (3 ms for a
+// whole session, seen 2026-12-29): paired only when equal, such a gap stayed empty.
+TEST(As11StoredNight, TwoSignalsStampedAFewMsApartStillPair) {
+    using S = AirSense11PageSignal;
+    const std::vector<StoredSpan> gaps = {{kT0, kT0 + kMin}};
+    const std::vector<int32_t> ten(10, 5);
+    const auto insp = chunk(S::InspiratoryPressure, kT0 + 2000, 2000, ten);
+    for (const int64_t off : {-3, 3, -900, 900}) {
+        const auto runs = storedRuns({insp}, {chunk(S::Leak, kT0 + 2000 + off, 2000, ten)}, gaps);
+        ASSERT_EQ(runs.size(), 1u) << off;
+        EXPECT_EQ(runs[0].start_ms, kT0 + 2000) << "on the first signal's times";
+        EXPECT_EQ(runs[0].a.size(), 10u);
+        EXPECT_EQ(runs[0].b.size(), 10u);
+    }
+    // Half a step away is not the same instant, and one sample pairs once.
+    EXPECT_TRUE(storedRuns({insp}, {chunk(S::Leak, kT0 + 1000, 2000, std::vector<int32_t>(11, 5))}, gaps).empty());
+    const auto one = storedRuns({insp}, {chunk(S::Leak, kT0 + 6003, 2000, {5})}, gaps);
+    ASSERT_EQ(one.size(), 1u);
+    EXPECT_EQ(one[0].a.size(), 1u);
+}
+
 TEST(As11StoredNight, APageIsKeptOnceAndReadBackInOrder) {
     const fs::path root = fs::temp_directory_path() / "as11_stored_night_test";
     std::error_code ec;

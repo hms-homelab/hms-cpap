@@ -167,6 +167,13 @@ bool LocalDataSource::isBridgeFolder(const std::string& card_root) {
     return fs::is_directory(fs::path(card_root) / "batches", ec);
 }
 
+bool LocalDataSource::isAirSense11Folder(const std::string& card_root) {
+    if (card_root.empty()) return false;
+    std::error_code ec;
+    return fs::is_directory(fs::path(card_root) / "stream", ec) ||
+           fs::is_directory(fs::path(card_root) / "AS11", ec);
+}
+
 std::string LocalDataSource::datalogDir() const {
     return datalogDirFor(card_root_);
 }

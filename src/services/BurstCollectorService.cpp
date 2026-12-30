@@ -3784,9 +3784,10 @@ bool BurstCollectorService::executeBurstCycle() {
             // a Sleep Bridge's folder came from stamps this computer wrote,
             // never the machine's: it is dropped, the setting kept. One that
             // says where it came from was not learned here (a bridge folder
-            // teaches nothing now) and stays.
-            if (!data_source_->stampsAreTheMachines() && machine_clock_.zone_known &&
-                machine_clock_.from.empty() &&
+            // teaches nothing now) and stays. Issue #269: an AirSense 11's
+            // folder taught it through 9.2.2, so there card_stamps goes too.
+            if (learnedFromOurOwnStamps(machine_clock_, data_source_->stampsAreTheMachines(),
+                                        data_source_->taughtTheClockBefore()) &&
                 forgetMachineClockLearning(*db_service_, device_id_)) {
                 std::cout << "CPAP: dropped the machine's clock learned from " << cpap_source_
                           << " (drift " << machine_clock_.drift_s << " s, zone " << machine_clock_.zone_s
