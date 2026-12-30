@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.2.3] - 2026-12-29
+
 ### Fixed
 - **An AirSense 11 read over Bluetooth no longer teaches a wrong clock** (#269,
   thanks @grilledcheese71). HMS-CPAP writes that machine's folder itself, so its
