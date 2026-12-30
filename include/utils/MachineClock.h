@@ -29,7 +29,8 @@
 // hms-cpap, stamped with THIS computer's wall clock, so its stamps move in
 // step with the stream: read as the machine's UTC they split an Eastern
 // machine into drift -5 h and zone +00:00 (the sum right, the zone wrong).
-// IDataSource::stampsAreTheMachines() says which sources those are.
+// IDataSource::stampsAreTheMachines() says which sources those are. Issue #269:
+// the folder of an AirSense 11 read over Bluetooth is the same case.
 //
 // Stored in cpap_machine_clock, one row per device, created at runtime like
 // cpap_night_quiet.
@@ -59,6 +60,10 @@ struct MachineClock {
     std::string from;
     std::string night;
     int         nights{0};
+    // Issue #269: the listing it was just learned from showed the zone itself.
+    // False: the zone is the one known before, so this says nothing new about
+    // it. Not stored.
+    bool        zone_seen{true};
 };
 
 namespace machine_clock {
@@ -148,19 +153,32 @@ inline std::optional<long long> trustedLearnedOffset(const MachineClock& c) {
 /// Issue #95: [learned] as learned from [from] in night folder [night], with
 /// the count of separate nights the same full offset was learned on carried
 /// over from [prev]. A different offset, or a different source, starts at one.
+/// Issue #269: only a listing that showed the zone counts. One that carried it
+/// over used to agree with itself, and the second "night" made it trusted.
 inline MachineClock noteLearning(const MachineClock& prev, MachineClock learned, const std::string& from,
                                  const std::string& night) {
     learned.from  = from;
     learned.night = night;
     const bool same = prev.zone_known && learned.zone_known && prev.from == from &&
                       learnedOffset(prev) == learnedOffset(learned);
-    if (!same) {
+    if (!learned.zone_seen) {
+        learned.nights = same ? prev.nights : 0;
+        learned.night  = same ? prev.night : std::string();
+    } else if (!same) {
         learned.nights = 1;
     } else {
-        const int had = prev.nights > 0 ? prev.nights : 1;
-        learned.nights = (prev.night == night || night.empty()) ? had : had + 1;
+        learned.nights = (prev.night == night || night.empty()) ? prev.nights : prev.nights + 1;
     }
     return learned;
+}
+
+/// A learning that came from stamps this computer wrote, never the machine's:
+/// on a source whose stamps are ours, one from before 7.0.0 (no source
+/// recorded, issue #95), or a card_stamps one where such a folder still taught
+/// the clock through 9.2.2 ([taught_before], issue #269).
+inline bool learnedFromOurOwnStamps(const MachineClock& c, bool machine_stamps, bool taught_before) {
+    if (machine_stamps || !c.zone_known) return false;
+    return c.from.empty() || (taught_before && c.from == machine_clock::kFromCardStamps);
 }
 
 /// The stamps of one listing, by file name, for the next listing to compare.
@@ -190,6 +208,7 @@ inline std::optional<MachineClock> learnMachineClock(
 
     MachineClock next = prev;
     next.drift_s = machine_clock::roundToStep(newest_moved - host_now);
+    next.zone_seen = false;
 
     bool any = false;
     long long best = 0;
@@ -207,6 +226,7 @@ inline std::optional<MachineClock> learnMachineClock(
         if (std::llabs(best - z) <= machine_clock::kZoneTolerance) {
             next.zone_s = z;
             next.zone_known = true;
+            next.zone_seen = true;
         }
     }
     return next;

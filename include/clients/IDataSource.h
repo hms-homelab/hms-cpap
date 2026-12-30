@@ -46,6 +46,10 @@ public:
     /// machine's clock is never learned from them (SDD-054 D3).
     virtual bool stampsAreTheMachines() const { return true; }
 
+    /// Issue #269: a source whose stamps are ours, but which taught the clock
+    /// through 9.2.2, so what is stored may have come from it.
+    virtual bool taughtTheClockBefore() const { return false; }
+
     virtual bool supportsRange() const { return true; }
 
     /**

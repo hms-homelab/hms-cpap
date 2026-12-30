@@ -174,9 +174,13 @@ std::vector<StoredRun> storedRuns(const std::vector<AirSense11PageChunk>& a,
     if (interval <= 0) return runs;
     const StoredSpan* gap = nullptr;
     for (const auto& [t, x] : va) {
-        const auto y = vb.find(t);
-        if (y == vb.end()) continue;
+        // The machine can stamp the two signals of one instant a few ms apart:
+        // the nearest sample less than half a step away, in the same gap, is
+        // the same instant.
         const StoredSpan* g = inGap(t);
+        auto y = vb.lower_bound(t);
+        if (y != vb.begin() && (y == vb.end() || t - std::prev(y)->first < y->first - t)) --y;
+        if (y == vb.end() || 2 * std::abs(y->first - t) >= interval || inGap(y->first) != g) continue;
         const bool extends = !runs.empty() && g == gap &&
                              t == runs.back().start_ms + static_cast<int64_t>(runs.back().a.size()) * interval;
         if (!extends) {
@@ -185,6 +189,7 @@ std::vector<StoredRun> storedRuns(const std::vector<AirSense11PageChunk>& a,
         }
         runs.back().a.push_back(x);
         runs.back().b.push_back(y->second);
+        vb.erase(y);   // one instant, one pair
     }
     return runs;
 }

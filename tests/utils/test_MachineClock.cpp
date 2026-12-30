@@ -216,3 +216,75 @@ TEST(MachineClock, ABridgeFolderIsNotTheMachinesStampsAndWouldSplitEasternIntoDr
     EXPECT_TRUE(LocalDataSource(root.string()).stampsAreTheMachines());
     fs::remove_all(root);
 }
+
+// ── issue #269: hms-cpap's own AirSense 11 folder, and a zone nobody saw ──
+
+TEST(MachineClock, AnAirSense11FolderHmsCpapWritesIsNotTheMachinesStamps) {
+    const fs::path root = fs::temp_directory_path() / ("hms_cpap_as11_269_" + std::to_string(::getpid()));
+    fs::remove_all(root);
+    fs::create_directories(root / "DATALOG" / "20261228");
+    EXPECT_TRUE(LocalDataSource(root.string()).stampsAreTheMachines()) << "a card";
+    EXPECT_FALSE(LocalDataSource(root.string()).taughtTheClockBefore());
+    for (const char* ours : {"stream", "AS11"}) {
+        fs::create_directories(root / ours);
+        EXPECT_FALSE(LocalDataSource(root.string()).stampsAreTheMachines()) << ours;
+        EXPECT_TRUE(LocalDataSource(root.string()).taughtTheClockBefore()) << ours;
+        EXPECT_FALSE(LocalDataSource::isBridgeFolder(root.string()));
+        fs::remove_all(root / ours);
+    }
+    fs::remove_all(root);
+}
+
+TEST(MachineClock, AListingThatShowsNoZoneNeverCountsAsANightThatAgrees) {
+    // Night one says UTC-08:45.
+    MachineClock seen;
+    seen.drift_s = -8 * 3600;
+    seen.zone_s = -45 * 60;
+    seen.zone_known = true;
+    const auto one = noteLearning({}, seen, machine_clock::kFromCardStamps, "20261225");
+    ASSERT_EQ(one.nights, 1);
+
+    // Night two, 20 seconds in, on a machine 5 minutes fast: its stamps give the
+    // same drift, and name - stamp is 5 minutes off a step, so no zone is seen.
+    const long long now = 1798354800;   // 2026-12-27 07:00:00 UTC, 23:00 at UTC-8
+    const std::vector<EzShareFileEntry> before = {entry("20261226_230500_BRP.edf", 2026, 12, 26, 22, 59, 50)};
+    const std::vector<EzShareFileEntry> after = {entry("20261226_230500_BRP.edf", 2026, 12, 26, 23, 0, 0)};
+    const auto unseen = learnMachineClock(one, stampsOf(before), after, now);
+    ASSERT_TRUE(unseen.has_value());
+    EXPECT_EQ(learnedOffset(*unseen), learnedOffset(one)) << "the zone is carried over, not seen";
+    const auto still = noteLearning(one, *unseen, machine_clock::kFromCardStamps, "20261226");
+    EXPECT_EQ(still.nights, 1);
+    EXPECT_EQ(still.night, "20261225") << "the last night that showed it";
+    EXPECT_FALSE(trustedLearnedOffset(still));
+
+    // The same night showing the zone later does count.
+    const auto two = noteLearning(still, seen, machine_clock::kFromCardStamps, "20261226");
+    EXPECT_EQ(two.nights, 2);
+    EXPECT_TRUE(trustedLearnedOffset(two));
+
+    // A new drift under a carried-over zone is a new offset no night has shown.
+    MachineClock moved = *unseen;
+    moved.drift_s += 900;
+    const auto none = noteLearning(two, moved, machine_clock::kFromCardStamps, "20261227");
+    EXPECT_EQ(none.nights, 0);
+    MachineClock shown = moved;
+    shown.zone_seen = true;
+    EXPECT_EQ(noteLearning(none, shown, machine_clock::kFromCardStamps, "20261227").nights, 1);
+}
+
+TEST(MachineClock, AClockLearnedFromOurOwnStampsIsDropped) {
+    MachineClock c;
+    c.zone_known = true;
+    c.from = machine_clock::kFromCardStamps;
+    // A card keeps it; a bridge's folder taught nothing since 7.0.0, so it came
+    // from elsewhere; the AirSense 11 folder taught until 9.2.2.
+    EXPECT_FALSE(learnedFromOurOwnStamps(c, /*machine_stamps=*/true, /*taught_before=*/false));
+    EXPECT_FALSE(learnedFromOurOwnStamps(c, false, false));
+    EXPECT_TRUE(learnedFromOurOwnStamps(c, false, true));
+    c.from = machine_clock::kFromBrpGrowth;
+    EXPECT_FALSE(learnedFromOurOwnStamps(c, false, true));
+    c.from.clear();
+    EXPECT_TRUE(learnedFromOurOwnStamps(c, false, false));
+    c.zone_known = false;
+    EXPECT_FALSE(learnedFromOurOwnStamps(c, false, true));
+}

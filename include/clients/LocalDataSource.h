@@ -46,11 +46,22 @@ public:
 
     /// Issue #95: false for a Sleep Bridge's folder (<data>/sleepbridge/<bridge>/,
     /// known by the batches/ the bridge banks beside the card files): hms-cpap
-    /// wrote those files, so their stamps are this computer's write times.
-    bool stampsAreTheMachines() const override { return !isBridgeFolder(card_root_); }
+    /// wrote those files, so their stamps are this computer's write times. Issue
+    /// #269: the same for the folder of an AirSense 11 read over Bluetooth
+    /// (<data>/as11/<serial>/), whose open files are rewritten all night.
+    bool stampsAreTheMachines() const override {
+        return !isBridgeFolder(card_root_) && !isAirSense11Folder(card_root_);
+    }
+
+    /// Issue #269: that folder did teach the clock, through 9.2.2.
+    bool taughtTheClockBefore() const override { return isAirSense11Folder(card_root_); }
 
     /// A Sleep Bridge's card folder: its batches/ directory is there.
     static bool isBridgeFolder(const std::string& card_root);
+
+    /// An AirSense 11's folder as hms-cpap writes it: stream/ or AS11/ beside
+    /// DATALOG/, which no card has.
+    static bool isAirSense11Folder(const std::string& card_root);
 
     /// How long an EDF's records run, in seconds: its record layout from the
     /// header, its record count from the file's size. -1 when the file is not

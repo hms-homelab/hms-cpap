@@ -65,9 +65,10 @@ Json::Value view(IDatabase& db, const std::string& device_id, long long now, boo
             const std::string use = MachineZone::fixed(static_cast<int>(full)).setting();
             l["use"] = use;
             // Offered only when the machine's own stamps said it, on two
-            // separate nights, and it is not the setting already.
+            // separate nights, it is not the setting already, and a setting can
+            // hold it (issue #269: "-14:00" was offered, and no zone is that).
             const bool offer = c.from == machine_clock::kFromCardStamps && c.nights >= kNightsToOffer &&
-                               zone.setting() != use;
+                               zone.setting() != use && MachineZone::parse(use).has_value();
             l["offer"]   = offer;
             l["preview"] = offer ? preview(db, device_id, zone, full) : Json::Value(Json::nullValue);
             v["learned"] = l;
