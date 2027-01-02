@@ -9,6 +9,11 @@
 // stored it: the machine has said the night ended, and the bytes we hold reach
 // that end. Until both agree the night stays open, however long it is quiet.
 //
+// A ResMed also rewrites its STR every 10 minutes of therapy, with a mask-off
+// at the end of the data so far. So the two agree mid-night too, and the night
+// is over only once its newest session has stopped growing (NightTail::closed)
+// and no live view says a mask is on.
+//
 // A night with no such word (no STR, or one that never reaches the stored
 // end) is not completed by waiting. After kNightQuiet it is PARTIAL (H4):
 // its exports may run, but it is never announced as a completed night. A

@@ -26,6 +26,7 @@
 #include "mule/LivePublisher.h"
 #include "mqtt/LiveState.h"
 #include "ha/HaWatch.h"
+#include "links/LinkWatch.h"
 #include "sleepbridge/LiveNight.h"
 #include "services/CpapDashSyncService.h"
 #include "services/CardFileFeed.h"
@@ -1030,6 +1031,16 @@ int main(int argc, char** argv) {
     hms_cpap::health::model().databaseEngine(config.database.type);
     // SDD-092: every change the health model takes (a device seen or gone, a
     // part's status) is a `device` frame for the open UI tabs.
+        // Each link that fails or comes back, whichever path it is.
+        hms_cpap::links::watch().listen([](const hms_cpap::links::Event& e) {
+            using hms_cpap::links::State;
+            if (e.state == State::Fault)
+                std::cout << "[link] " << e.source << " " << e.id << ": "
+                          << hms_cpap::links::word(e.fault) << std::endl;
+            else if (e.recovered_after)
+                std::cout << "[link] " << e.source << " " << e.id << ": back after "
+                          << e.recovered_after->count() << " s" << std::endl;
+        });
     hms_cpap::health::model().listen([] { hms_cpap::liveChanged("device"); });
     hms_cpap::health::feed::configure(hms_cpap::health::model(), config, data_dir,
                                       hms_cpap::BurstCollectorService::airSense11BleCompiled());
@@ -2427,6 +2438,11 @@ int main(int argc, char** argv) {
                         if (live_state) live_state->sourceSeen(sender);
                         slot = std::make_unique<LiveNight>(
                             (std::filesystem::path(sb_root) / sender).string(), std::move(sink));
+                        slot->setLinkJudge([sender](auto last_growth, auto now, auto need) {
+                            return hms_cpap::links::watch().judge(hms_cpap::LiveState::kSleepBridge, sender,
+                                                                  hms_cpap::links::Holds::Stream,
+                                                                  last_growth, now, need);
+                        });
                         return *slot;
                     };
                     sb.on_rebuilt = [=](const std::string& sender,
@@ -2639,6 +2655,7 @@ int main(int argc, char** argv) {
                         // SDD-107: the O2 ring follows the connected Mule & Miners
                         // (D2), and a night that lands asks for the ring's file (D3).
                         bs->setMuleUnits([ms = mule_stream.get()] { return ms->units(); });
+                        bs->setMuleTick([ms = mule_stream.get()] { ms->tick(); });
                         mule_stream->setNightLandedHook([bs](const std::string& serial) { bs->muleNightLanded(serial); });
                     }
                 }
@@ -2739,6 +2756,7 @@ int main(int argc, char** argv) {
             // SDD-107: the burst thread stops asking the Mule & Miner service
             // before that service is let go below.
             if (burst_service) burst_service->setMuleUnits(nullptr);
+            if (burst_service) burst_service->setMuleTick(nullptr);
             // SDD-100: the relay socket and every phone's channel close while
             // the link's loop is still alive.
             hms_cpap::CpapController::setRemoteApply(nullptr);

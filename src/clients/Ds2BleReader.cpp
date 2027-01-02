@@ -1,6 +1,7 @@
 #include "clients/Ds2BleReader.h"
 
 #include "health/Health.h"
+#include "links/LinkWatch.h"
 
 #include <cpapdash/ds2ble/Protocol.h>
 #include <cpapdash/ds2ble/SyncSession.h>
@@ -338,8 +339,10 @@ Ds2BleReader::ReadResult Ds2BleReader::read() {
         if (c != "not_paired") {
             const auto paired = store_.load().paired;
             const std::string id = paired && !paired->serial.empty() ? paired->serial : std::string("ds2_ble");
-            if (c == "radio_off" || c == "not_found" || c == "connect") health::model().deviceAway("ds2_ble", id);
+            const bool away = c == "radio_off" || c == "not_found" || c == "connect";
+            if (away) health::model().deviceAway("ds2_ble", id);
             else health::model().deviceHeard("ds2_ble", id);
+            links::watch().fault("ds2_ble", id, away ? links::Fault::NoAnswer : links::Fault::Incomplete);
         }
         return res;
     };
@@ -519,6 +522,7 @@ Ds2BleReader::ReadResult Ds2BleReader::read() {
     res.code = "ok";
     health::model().deviceHeard("ds2_ble", serial.empty() ? std::string("ds2_ble") : serial,
                                 s.identity().firmware);   // SDD-084: a read that answered
+    links::watch().current("ds2_ble", serial.empty() ? std::string("ds2_ble") : serial);
     std::cout << kTag << "read " << s.identity().model << ": " << res.records << " new record(s), "
               << res.walked_past << " before the import date walked past, "
               << res.sessions.size() << " session(s), newest session " << s.identity().newest_session << std::endl;

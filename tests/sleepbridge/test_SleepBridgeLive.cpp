@@ -138,7 +138,9 @@ TEST(SleepBridgeLive, TherapyWritesPutTheMaskOnAndTheStrTakesItOff) {
     live.onWritten({kBrp}, t0 + 60s);
     EXPECT_EQ(r.masks, std::vector<bool>{true}) << "said once";
     live.onWritten({"STR.edf"}, t0 + 120s);
-    EXPECT_FALSE(live.maskOn());
+    EXPECT_TRUE(live.maskOn()) << "the BRP may still be growing (SDD-093)";
+    live.tick(t0 + 160s);
+    EXPECT_FALSE(live.maskOn()) << "no BRP write for 100 s";
     EXPECT_EQ(r.masks, (std::vector<bool>{true, false}));
     // Therapy again, then nothing for the quiet span from a bridge that is
     // still delivering (a batch after the write that brought no therapy).

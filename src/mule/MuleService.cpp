@@ -1,6 +1,7 @@
 #include "mule/MuleService.h"
 
 #include "health/Health.h"
+#include "mqtt/LiveState.h"
 
 #include "mule/MuleFirmware.h"   // compareVersions
 #include "mule/PosixTz.h"
@@ -254,6 +255,33 @@ void MuleService::send(uint64_t conn, const std::string& text) {
     out(text);
 }
 
+namespace {
+
+/// The unit's own word that its Bluetooth link to the machine failed while it
+/// streamed (its miner's last error), not the machine ending therapy.
+links::Fault streamFault(const Json::Value& as11) {
+    const std::string e = as11["last_error"].isString() ? as11["last_error"].asString() : "";
+    if (e == "machine disconnected mid-stream") return links::Fault::LinkLost;
+    if (e == "stream stalled") return links::Fault::Stalled;
+    return links::Fault::None;
+}
+
+}  // namespace
+
+void MuleService::tick(links::Clock::time_point now) {
+    for (const auto& serial : hold_.expired(now)) {
+        std::string machine;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            Unit& u = unit(serial);
+            machine = u.machine;
+            u.therapy_said = false;   // a unit still streaming when it is back says so again
+        }
+        std::cout << "[mule] " << serial << " did not come back: therapy is taken as ended" << std::endl;
+        if (live_) live_->therapy(serial, machine, false);
+    }
+}
+
 void MuleService::closed(uint64_t conn) {
     std::lock_guard<std::mutex> lk(mu_);
     const auto c = conns_.find(conn);
@@ -266,7 +294,11 @@ void MuleService::closed(uint64_t conn) {
         if (it->second.sessions > 0) --it->second.sessions;
         if (it->second.live == conn) it->second.live = 0;
         // SDD-084: its last session closed (the 90 s silence close included).
-        if (it->second.sessions == 0) health::model().deviceAway("mule", gone.serial);
+        if (it->second.sessions == 0) {
+            health::model().deviceAway("mule", gone.serial);
+            links::watch().fault(LiveState::kMuleBle, gone.serial, links::Fault::LinkLost);
+            if (it->second.streaming) hold_.begin(gone.serial);
+        }
     }
     std::cout << "[mule] " << gone.serial << " disconnected" << std::endl;
 }
@@ -359,6 +391,7 @@ void MuleService::hello(uint64_t conn, const std::string& serial, const Json::Va
               << ")" << std::endl;
     // SDD-084: its session's hello, with the firmware the mule runs.
     health::model().deviceHeard("mule", serial, f.get("fw", "").asString());
+    links::watch().up(LiveState::kMuleBle, serial);
     if (f["state"].isObject()) stateOf(serial, f["state"]);
     flush(serial);
     std::function<void(const std::string&, bool)> observer;
@@ -388,12 +421,15 @@ void MuleService::applyClock(const std::string& serial, Unit& u) {
 
 void MuleService::stateOf(const std::string& serial, const Json::Value& state) {
     bool landed = false, went_on = false, went_off = false;
+    bool went_off_held = false, is_streaming = false;
     // The stream's state on this run's first word from the unit, said live
     // even when it did not change: `streaming` outlives a restart, and a night
     // that ran through one has no start to report.
     std::optional<bool> first_state;
     std::string machine;
     bool limited = false;
+    links::Fault broke = links::Fault::None;
+    bool holds = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
         Unit& u      = unit(serial);
@@ -419,6 +455,9 @@ void MuleService::stateOf(const std::string& serial, const Json::Value& state) {
         if (a.isObject() && a["streaming"].isBool()) {
             const bool streaming = a["streaming"].asBool();
             const int64_t buffered = a["stream_buffered"].isNumeric() ? a["stream_buffered"].asInt64() : 0;
+            holds = buffered > 0;
+            if (!streaming) broke = streamFault(a);
+            is_streaming = streaming;
             if (streaming) {
                 if (!u.streaming || u.end_pending) dirty = true;
                 if (!u.streaming) went_on = true;
@@ -446,12 +485,26 @@ void MuleService::stateOf(const std::string& serial, const Json::Value& state) {
         if (dirty) save(serial, u);
         machine = u.machine;
     }
+    if (broke != links::Fault::None && (went_off || hold_.held(serial))) {
+        // Its link to the machine broke in therapy: on until it is heard.
+        links::watch().fault(LiveState::kMuleBle, serial, broke);
+        if (went_off) {
+            hold_.begin(serial);
+            went_off = false;
+            went_off_held = true;
+        }
+    } else if (holds) {
+        links::watch().behind(LiveState::kMuleBle, serial);
+    } else if (!hold_.held(serial) || went_on || went_off || is_streaming) {
+        links::watch().current(LiveState::kMuleBle, serial);
+    }
+    if (went_on || went_off || is_streaming) hold_.release(serial);
     // Therapy on and off, live, before the events the same frame carries.
     if (live_ && first_state) live_->therapy(serial, machine, *first_state, /*restated=*/true);
     if (live_ && went_on) live_->therapy(serial, machine, true);
     if (!limited && state["resp_events"].isArray()) feedEvents(serial, state["resp_events"]);
     if (live_ && went_off) live_->therapy(serial, machine, false);
-    if ((went_on || went_off) && night_changed_) night_changed_();
+    if ((went_on || went_off || went_off_held) && night_changed_) night_changed_();
     if (landed) nightLanded(serial);
     std::function<void(const std::string&, bool)> observer;
     std::vector<std::function<void(const std::string&, const Json::Value&)>> state_hooks;
@@ -571,6 +624,7 @@ CommandAnswer MuleService::forget(const std::string& serial) {
     std::cout << "[mule] " << serial << " forgotten (" << dropped
               << " queued command(s) dropped; its blocks and nights stay)" << std::endl;
     health::model().deviceForgotten("mule", serial);   // SDD-084
+    links::watch().forget(LiveState::kMuleBle, serial);
     a.body["ok"]             = true;
     a.body["dropped_queued"] = static_cast<Json::UInt64>(dropped);
     return a;

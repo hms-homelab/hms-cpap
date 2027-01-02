@@ -288,8 +288,8 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
             if (isPrismaEvents(p)) readPrismaEvents(p, /*report=*/false);
         return;
     }
+    last_step_ = now;
     bool therapy = false, str = false;
-    bool str_last = false;   // SDD-093: the STR came after the step's last therapy write
     // SDD-086 P9, P10: the prisma's stop write, and whether it came after
     // the step's last write of a run's signal.
     bool prisma_stop = false, prisma_stop_last = false;
@@ -310,18 +310,17 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
             therapy_file_ = p;
         } else if (isTherapyWrite(p)) {
             therapy = true;
-            str_last = false;
             // The newest session's file, its BRP when it has one.
             const std::string s = stemOf(p), cur = stemOf(therapy_file_);
             if (therapy_file_.empty() || s > cur || (s == cur && endsWith(p, "_BRP.edf")))
                 therapy_file_ = p;
         } else if (p == "STR.edf") {
             str = true;
-            str_last = true;
         }
     }
     if (therapy) {
         last_therapy_write_ = now;
+        str_match_off_.reset();
         setMask(true);
     }
     int before = total_;
@@ -334,10 +333,9 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
     if (total_ != before && sink_.counts) sink_.counts(counts_, total_);
     if (str) {
         last_str_write_ = now;
-        // SDD-093 D1: an AirSense 10's STR is read; any other keeps the rule
-        // before it, the STR written after therapy closing the session.
-        const bool decided = readStr(str_last || !therapy);
-        if (!decided && !therapy && mask_on_) setMask(false);
+        // SDD-093: no STR takes the mask off. It says at what minute the mask
+        // came off once the BRP has stopped growing (tick).
+        readStr();
     }
     // SDD-086 P9: a prisma's stop write after its last signal write.
     if (prisma_stop && (prisma_stop_last || !therapy) && mask_on_ && isPrismaSignal(therapy_file_))
@@ -346,53 +344,36 @@ void LiveNight::onWritten(const std::vector<std::string>& paths, Clock::time_poi
 
 void LiveNight::onDelivered(Clock::time_point now) { last_delivery_ = now; }
 
-bool LiveNight::readStr(bool after_brp) {
+void LiveNight::readStr() {
+    str_match_off_.reset();
     const auto read = str_mask::readStrLastPair((std::filesystem::path(root_) / "STR.edf").string());
-    if (!str_mask::ruleApplies(read)) {
-        str_rule_ = false;
-        return false;
-    }
-    str_rule_ = true;
+    if (!read.last) return;
     // The newest session's BRP, beside its newest therapy write.
     const std::string stem = stemOf(therapy_file_);
     const auto start = stemLabel(stem);
-    if (!start || !isTherapyWrite(therapy_file_)) return true;
+    if (!start || !isTherapyWrite(therapy_file_)) return;
     const std::string brp =
         therapy_file_.substr(0, therapy_file_.rfind('/') + 1) + stem + "_BRP.edf";
     EDFFile edf;
-    if (!edf.open((std::filesystem::path(root_) / brp).string()) || edf.record_duration <= 0)
-        return true;
+    if (!edf.open((std::filesystem::path(root_) / brp).string()) || edf.record_duration <= 0) return;
     const long long end = *start + static_cast<long long>(edf.actual_records * edf.record_duration);
-
-    // The grid starts at the session's MaskOn (its BRP's start when the STR
-    // does not list it yet) and moves with every checkpoint seen.
-    if (str_grid_stem_ != stem) {
-        str_grid_stem_ = stem;
-        str_grid_from_ = *start;
-        str_match_off_.reset();
-    }
-    if (!read.last) return true;
-    if (!str_mask::matchesBrpEnd(*read.last, *start, end)) {
-        str_match_off_.reset();
-        return true;
-    }
-    if (!mask_on_) return true;
-    if (const auto off = str_mask::strSaysOff(*read.last, *start, end, after_brp, str_grid_from_)) {
-        setMask(false, instantOf(wall::point(*off)));
-        return true;
-    }
-    // A checkpoint, or the mask off in a checkpoint's minute: the fallback
-    // in tick tells which.
-    str_grid_from_ = read.last->off_s;
-    str_match_off_ = read.last->off_s;
-    return true;
+    if (str_mask::matchesBrpEnd(*read.last, *start, end)) str_match_off_ = read.last->off_s;
 }
 
 void LiveNight::tick(Clock::time_point now) {
     if (!mask_on_) return;
-    // SDD-093 D1 fallback: no BRP write for 90 s, an STR written after it.
-    if (str_rule_ && last_str_write_ > last_therapy_write_ &&
-        now - last_therapy_write_ >= std::chrono::seconds(str_mask::kFallbackS)) {
+    const auto judged = [&](std::chrono::seconds need) {
+        if (judge_) return judge_(last_therapy_write_, now, need);
+        return now - last_therapy_write_ >= need ? links::Quiet::Ended : links::Quiet::Growing;
+    };
+    // What the bridge delivered is in the card's files: a batch not rebuilt
+    // yet may hold the BRP's next record.
+    const bool rebuilt = last_delivery_ <= last_step_ || now - last_delivery_ >= kDeliverySettled;
+    // SDD-093: the BRP has stopped growing with the bridge's link working, and
+    // the STR written after it is here (in a later step, or in the same one
+    // with the BRP's end in it).
+    if ((last_str_write_ > last_therapy_write_ || str_match_off_) && rebuilt &&
+        judged(std::chrono::seconds(str_mask::kBrpStoppedS)) == links::Quiet::Ended) {
         std::optional<Clock::time_point> occurred;
         if (str_match_off_) occurred = instantOf(wall::point(*str_match_off_));
         setMask(false, occurred);
@@ -402,10 +383,13 @@ void LiveNight::tick(Clock::time_point now) {
     if (quiet < mask_quiet_) return;
     // The stream is alive and had no therapy to bring: a batch landed after
     // the last therapy write, long enough ago that its rebuild has run.
-    const bool delivering = last_delivery_ > last_therapy_write_ &&
-                            now - last_delivery_ >= kDeliverySettled;
-    // Nothing at all since the last therapy write: a stall looks the same as
-    // an end, so wait for the longer limit.
+    // Its link says it better than a batch can: after a drop, the first batch
+    // comes ahead of the rest of what the bridge held.
+    const bool delivering =
+        judge_ ? rebuilt && judged(mask_quiet_) == links::Quiet::Ended
+               : last_delivery_ > last_therapy_write_ && now - last_delivery_ >= kDeliverySettled;
+    // Nothing that shows the stream alive since the last therapy write: a
+    // stall looks the same as an end, so wait for the longer limit.
     if (delivering || quiet >= stall_limit_) setMask(false);
 }
 

@@ -11,12 +11,6 @@ namespace hms_cpap::str_mask {
 
 StrRead readStrLastPair(const std::string& path) {
     StrRead out;
-    {
-        EDFFile edf;
-        if (!edf.open(path)) return out;
-        const int idx = edf.findSignalExact("MaskOn");
-        if (idx >= 0) out.slots = edf.signals[idx].samples_per_record;
-    }
     std::vector<STRDailyRecord> records;
     {
         cpapdash::parser::WallClockLabels labels;   // SDD-074 D4: minutes as labels
@@ -41,18 +35,10 @@ bool matchesBrpEnd(const Pair& last, long long brp_start_s, long long brp_end_s)
     return std::llabs(last.off_s - brp_end_s) <= kMatchS;
 }
 
-bool onGrid(long long off_s, long long grid_from_s) {
-    const long long elapsed = off_s - grid_from_s;
-    if (elapsed < 0) return false;
-    const long long r = elapsed % kGridS;
-    return r <= kGridSlackS || r >= kGridS - kGridSlackS;
-}
-
 std::optional<long long> strSaysOff(const Pair& last, long long brp_start_s, long long brp_end_s,
-                                    bool str_after_brp, std::optional<long long> grid_from_s) {
-    if (!str_after_brp) return std::nullopt;
+                                    long long brp_still_s) {
+    if (brp_still_s < kBrpStoppedS) return std::nullopt;
     if (!matchesBrpEnd(last, brp_start_s, brp_end_s)) return std::nullopt;
-    if (grid_from_s && onGrid(last.off_s, *grid_from_s)) return std::nullopt;   // a checkpoint
     return last.off_s;
 }
 

@@ -119,6 +119,7 @@ Effects Conversation::onBinary(const std::string& frame) {
         e.texts.push_back(compact(ack));
         e.banked = a.status == 200 && stored.with_records;
         e.card   = a.status == 200 && stored.card;
+        e.heartbeat = a.status == 200 && a.body["heartbeat"].asBool();
         if (a.status != 200)
             e.log.push_back("batch refused (" + std::to_string(a.status) + "): " +
                             a.body.get("error", "").asString());

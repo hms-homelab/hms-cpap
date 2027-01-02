@@ -3,6 +3,7 @@
 #include <iterator>
 
 #include "health/Health.h"
+#include "links/LinkWatch.h"
 #include "services/PrismaNight.h"
 #include "services/PrismaStatistics.h"
 
@@ -621,6 +622,7 @@ void PrismaBleReader::linkOnce() {
     }
     if (!dev) {
         health::model().deviceAway("prisma_ble", health_id);
+        links::watch().fault("prisma_ble", health_id, links::Fault::NoAnswer);
         return setLink(LinkState::Away, st.paired->name + " was not advertising (off, out of range, or held by "
                                                           "another reader)");
     }
@@ -630,6 +632,7 @@ void PrismaBleReader::linkOnce() {
     if (!c) {
         std::cerr << kTag << "could not connect: " << why << std::endl;
         health::model().deviceAway("prisma_ble", health_id);
+        links::watch().fault("prisma_ble", health_id, links::Fault::NoAnswer);
         // Amendment A: a machine in low power often gives a link without its
         // characteristics, or none, before a full one: try again soon.
         quick_retry_ = true;
@@ -720,6 +723,7 @@ void PrismaBleReader::linkOnce() {
         if (!firmware.empty()) store_.noteFirmware(serial, firmware, nowS());
     }
     health::model().deviceHeard("prisma_ble", serial, firmware);
+    links::watch().current("prisma_ble", serial);
     std::cout << kTag << "connected to " << st.paired->name << " (therapy " << prisma::therapyName(recorder_.therapy()) << ")"
               << std::endl;
 
@@ -747,6 +751,8 @@ void PrismaBleReader::linkOnce() {
     if (lost) quick_retry_ = true;
     recorder_.linkLost(serial);
     live_->connected(false);
+    if (lost) links::watch().fault("prisma_ble", serial, links::Fault::LinkLost);
+    else links::watch().closed("prisma_ble", serial);
     if (lost) {
         std::cout << kTag << "the link dropped (" << err_text << ")" << std::endl;
         setLink(LinkState::Away, err_text);

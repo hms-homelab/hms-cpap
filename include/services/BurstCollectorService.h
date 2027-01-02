@@ -36,6 +36,7 @@
 #include "utils/FolderListingStore.h"
 #include "utils/RunLock.h"
 #include "mqtt/LiveState.h"
+#include "links/LinkWatch.h"
 #include "mule/LivePublisher.h"
 #include "mqtt_client.h"
 #include "database/IDatabase.h"
@@ -677,6 +678,12 @@ public:
     /// SDD-107: the Mule & Miners this host knows (MuleService::units()). Read
     /// on the burst thread, each cycle, to choose the O2 ring's source.
     void setMuleUnits(std::function<std::vector<MuleUnitFacts>()> units);
+    /// MuleService::tick, run at each burst's end.
+    void setMuleTick(std::function<void()> tick);
+    /// The card's place in links::watch(), whatever its transport.
+    static constexpr const char* kCardLink = "card";
+    /// The card's file last grew then: has the machine stopped writing it?
+    static links::Quiet cardQuiet(long long last_growth_s, long long now_s);
     /// SDD-107 D3: a night landed on a Mule & Miner (MuleService::setNightLandedHook).
     /// Any thread: the burst thread asks for the ring's files on its next cycle.
     void muleNightLanded(const std::string& serial);
@@ -710,10 +717,10 @@ public:
     /// After a burst: the live state's own tick (the card's off is in
     /// observeCardListing, SDD-068).
     void cardMaskTick(long long now_s);
-    /// SDD-093 D2: the open session's BRP at EOF and unchanged for the first
-    /// listing: the machine's STR read once; the off at its MaskOff when it
-    /// is the BRP's end (an AirSense 10's STR only, D5). Public for the suite.
-    std::optional<CardMask::Change> strMaskOff(const std::string& stem, bool in_place, long long now_s);
+    /// SDD-093 D2: the open session's BRP has stopped growing: the machine's
+    /// STR read once. Its MaskOff on the real clock when that is the BRP's end,
+    /// else nothing. Public for the suite.
+    std::optional<long long> strMaskOff(const std::string& stem, bool in_place, long long now_s);
     /// The AirSense 11's live figures (leak, pressure...), fed from its
     /// stream and always kept: the Dashboard card shows them whenever the
     /// machine streams; airsense11_ble.live_stats decides only whether they
@@ -751,6 +758,8 @@ private:
     O2RingSource               o2_source_;          // o2_mtx_ for other threads
     bool                       o2_mule_streaming_{false};   // burst thread: the default's night is open
     std::function<std::vector<MuleUnitFacts>()> mule_units_;   // o2_mtx_
+    std::mutex            mule_tick_mtx_;   // held across the call; nothing it reaches takes it
+    std::function<void()> mule_tick_;
     std::set<std::string>      mule_landed_;        // o2_mtx_: nights landed, by serial
     MuleNightAsk               mule_night_ask_;     // D3: the default's landed night, asked for
     mutable std::mutex         o2_mtx_;
