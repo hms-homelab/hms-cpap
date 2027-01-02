@@ -68,6 +68,8 @@ public:
     /// The open session's last record's end, its start before any is read.
     long long endS() const { return end_s_ > 0 ? end_s_ : start_s_; }
     long long startS() const { return start_s_; }
+    /// When the open session's BRP was last seen to grow, the host's clock.
+    long long grewAtS() const { return grew_at_; }
 
 private:
     bool        on_{false};

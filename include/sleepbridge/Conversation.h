@@ -69,6 +69,7 @@ struct Effects {
     bool probe{false};      // a test hello: answered, nothing else
     bool banked{false};     // a batch with records was stored: rebuild soon
     bool card{false};       // a card statement was stored
+    bool heartbeat{false};  // an empty batch
     uint64_t conn{0};       // the connection these came from
     std::optional<CommandResult> result;
     std::optional<LogChunk>      log_text;

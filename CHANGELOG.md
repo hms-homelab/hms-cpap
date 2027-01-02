@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A ResMed's night is over when its breathing file stops growing, never
+  because it wrote its STR.** AirSense 10 and 11 rewrite STR.edf every 10
+  minutes of therapy. Through a Sleep Bridge each of those could be taken as
+  the mask coming off: on an AirSense 11 the Mask sensor went off and on again,
+  the session closed and reopened, and the night was announced and summarized,
+  every 10 minutes. Now one rule holds for both machines, and for a Sleep
+  Bridge, an ez Share and a local folder: while the breathing file grows the
+  mask is on. The mask-off is said about 100 seconds after its last write, at
+  the machine's own time.
+- **A lost connection no longer ends the night.** A file also stops growing when
+  a Sleep Bridge, a card, a Mule & Miner or Bluetooth drops. HMS-CPAP now waits
+  for the link to show it is working and holds nothing back before it says the
+  mask came off. An AirSense 11 whose Bluetooth drops in therapy, directly or
+  through a Mule & Miner, keeps the Mask sensor on and carries on the same night
+  when it is back. A link gone for 15 minutes still ends it. The log says when a
+  link fails, why, and when it is back.
+
 ## [9.2.3] - 2026-12-29
 
 ### Fixed

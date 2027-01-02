@@ -1,5 +1,8 @@
 #include "sleepbridge/SleepBridgeService.h"
 
+#include "links/LinkWatch.h"
+#include "mqtt/LiveState.h"
+
 #include "health/Health.h"
 
 #include "sleepbridge/BridgeSource.h"   // holdsPhilipsCard (SDD-080 D1)
@@ -679,11 +682,13 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
                                           s["torn_dropped"].asInt64());
     }
     std::string hello_fw;   // SDD-084: the firmware its hello says
+    bool counts_unsent = false;   // its state says how much it still holds
     {
         std::lock_guard<std::mutex> lk(mu_);
         auto& b      = bridges_[sender];
         b.last_heard = std::time(nullptr);
         if (fx.state) b.state = *fx.state;
+        counts_unsent = b.state["send_queued"].isIntegral();
         if (fx.hello) hello_fw = b.state.get("fw_version", "").asString();
         if (fx.card) b.card_stated_at = b.last_heard;   // SDD-073 D5: the machine's mount
         if (fx.banked) {
@@ -781,6 +786,20 @@ void SleepBridgeService::apply(const std::string& sender, const Effects& fx) {
             }
         }
     }
+    // Its link: a bridge that counts what it has not sent says in each state
+    // whether it holds anything. One that does not sends its heartbeat only
+    // when nothing waits. (A heartbeat from the first kind proves nothing: it
+    // opens a boot, whatever is queued.)
+    if (fx.hello) links::watch().up(LiveState::kSleepBridge, sender);
+    if (fx.state && counts_unsent) {
+        const Json::Value& s = *fx.state;
+        const bool holds = s["send_queued"].asInt64() > 0 ||
+                           (s["floor"].isBool() && !s["floor"].asBool());
+        if (holds) links::watch().behind(LiveState::kSleepBridge, sender);
+        else links::watch().current(LiveState::kSleepBridge, sender);
+    } else if (fx.heartbeat && !counts_unsent) {
+        links::watch().current(LiveState::kSleepBridge, sender);
+    }
     // SDD-084: its session's hello, with the firmware it runs.
     if (fx.hello) health::model().deviceHeard("sleepbridge", sender, hello_fw);
     if (fx.hello) flush(sender);
@@ -812,7 +831,10 @@ void SleepBridgeService::closed(const Conversation& conv) {
         std::cout << "[sleepbridge] " << sender << " disconnected" << std::endl;
     }
     // SDD-084: its last session closed (the 90 s silence close included).
-    if (away) health::model().deviceAway("sleepbridge", sender);
+    if (away) {
+        health::model().deviceAway("sleepbridge", sender);
+        links::watch().fault(LiveState::kSleepBridge, sender, links::Fault::LinkLost);
+    }
     diag_.note(store_.batchesDir(sender), "closed", Json::Value(Json::objectValue), std::time(nullptr));
     if (opt_.on_event) opt_.on_event("closed", sender);
 }
@@ -1016,6 +1038,7 @@ CommandAnswer SleepBridgeService::forget(const std::string& sender) {
     std::cout << "[sleepbridge] " << sender << " forgotten (" << dropped
               << " queued command(s) dropped; its batches and files stay)" << std::endl;
     health::model().deviceForgotten("sleepbridge", sender);   // SDD-084
+    links::watch().forget(LiveState::kSleepBridge, sender);
     a.body["ok"]              = true;
     a.body["dropped_queued"]  = static_cast<Json::UInt64>(dropped);
     return a;

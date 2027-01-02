@@ -482,8 +482,8 @@ TEST(CardMask, AFileThatWillNotReadIsJudgedByItsStart) {
 // ── per source ──────────────────────────────────────────────────────────────
 
 // A Sleep Bridge: on at the first therapy write (its session's start), off at
-// the STR written at mask-off (the end of the session's last record), or
-// after five quiet minutes.
+// the end of the session's last record once it has written nothing for 100 s with
+// the STR of its mask-off in, or after five quiet minutes.
 TEST(LiveSources, SleepBridgeOnAtTherapyOffAtTheStrWithTheSessionsMoments) {
     TempDir dir;
     const std::string brp = "DATALOG/20261105/20261105_041502_BRP.edf";
@@ -504,7 +504,9 @@ TEST(LiveSources, SleepBridgeOnAtTherapyOffAtTheStrWithTheSessionsMoments) {
     EXPECT_EQ(rec.change()["session"].asString(), "20261105_041502");
     EXPECT_EQ(rec.change()["occurred_at"].asString(), LiveState::isoUtc(t0));
 
-    night.onWritten({"STR.edf"}, t0 + 200s);
+    night.onWritten({"STR.edf"}, t0 + 80s);
+    EXPECT_EQ(rec.last("mask"), "ON") << "a ResMed writes it during therapy too (SDD-093)";
+    night.tick(t0 + 160s);
     EXPECT_EQ(rec.last("mask"), "OFF");
     EXPECT_EQ(rec.change()["occurred_at"].asString(), LiveState::isoUtc(t0 + 180s))
         << "three one-minute records";
@@ -884,20 +886,33 @@ struct StrCard {
 }  // namespace
 
 TEST(LiveSources, CardStrSaysOffAtTheFirstUnchangedListingAtItsMaskOff) {
-    StrCard card(23);
+    StrCard card(23);   // its BRP last grew at 1400
     ASSERT_EQ(card.rec.last("mask"), "ON");
     card.list(kStrStart + 1420);   // the first listing: the count starts
     EXPECT_EQ(card.rec.last("mask"), "ON");
-    card.list(kStrStart + 1485);   // one unchanged: the STR is read
+    card.list(kStrStart + 1500);   // one unchanged, 100 s with no growth: the STR is read
     EXPECT_EQ(card.rec.last("mask"), "OFF") << "one listing, not two";
     const auto c = card.rec.change();
     EXPECT_EQ(c["occurred_at"].asString(), "2026-11-04T23:23:00Z") << "D4: the machine's MaskOff";
 }
 
+// A short burst interval: one unchanged listing under 100 s after the BRP's last
+// growth ends nothing, though the STR matches. The second does, and the STR
+// still gives its minute.
+TEST(LiveSources, CardStrEndsNothingWhileTheBrpMayStillGrow) {
+    StrCard card(23);
+    card.list(kStrStart + 1420);
+    card.list(kStrStart + 1485);
+    EXPECT_EQ(card.rec.last("mask"), "ON") << "85 s: the BRP's next record may still come";
+    card.list(kStrStart + 1550);
+    EXPECT_EQ(card.rec.last("mask"), "OFF");
+    EXPECT_EQ(card.rec.change()["occurred_at"].asString(), "2026-11-04T23:23:00Z") << "the machine's MaskOff";
+}
+
 TEST(LiveSources, CardStrAtACheckpointLeavesItToTheSecondListingAndIsReadOnce) {
     StrCard card(20);   // the 20-minute checkpoint: not the BRP's end
     card.list(kStrStart + 1420);
-    card.list(kStrStart + 1485);
+    card.list(kStrStart + 1505);
     EXPECT_EQ(card.rec.last("mask"), "ON") << "the STR is not the BRP's end";
     // Were it read again it would now say 23:23:00; read once, the two
     // listings decide, at the BRP's end.

@@ -1,5 +1,6 @@
 #include "services/OximetryService.h"
 #include "health/Health.h"
+#include "links/LinkWatch.h"
 #include "services/OximetryOutbox.h"
 #include "services/RemovedNights.h"
 #include "utils/OximetryDevice.h"
@@ -232,6 +233,8 @@ void OximetryService::noteFacts(bool connected) {
     // SDD-084: the ring answering or not is its connect and its disconnect.
     if (connected) health::model().deviceHeard("o2ring", "o2ring");
     else health::model().deviceAway("o2ring", "o2ring");
+    if (connected) links::watch().current("o2ring", "o2ring");
+    else links::watch().fault("o2ring", "o2ring", links::Fault::NoAnswer);
 }
 
 OximetryService::Facts OximetryService::facts() const {

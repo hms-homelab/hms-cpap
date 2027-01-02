@@ -101,6 +101,7 @@ set(TEST_SOURCES
     services/test_BurstCollectorService.cpp
     services/test_LiveHub.cpp
     utils/test_StrMaskOff.cpp
+    links/test_LinkWatch.cpp
     services/test_DataPublisherService.cpp
     models/test_CPAPModels.cpp
     utils/test_RunLock.cpp

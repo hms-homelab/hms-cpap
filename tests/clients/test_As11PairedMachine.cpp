@@ -4,6 +4,8 @@
 #include "clients/As11Protocol.h"
 #include "clients/As11Session.h"
 #include "clients/ble/BleTransport.h"
+#include "links/LinkWatch.h"
+#include "mqtt/LiveState.h"
 #include "utils/AppConfig.h"
 #include "web/As11PairingApi.h"
 
@@ -12,10 +14,12 @@
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 // Issue #108: with airsense11_ble.address blank, a neighbour's AirSense 11 in
@@ -55,6 +59,9 @@ struct Machine {
     std::string id, name, address, serial;
     bool knows_pairing = true;
     int connects = 0;
+    std::string state = "Standby";
+    std::function<void()> on_stream;      // StartStream was answered
+    std::function<void()> drop;           // takes its link down, as the radio does
 };
 
 /// The machine's side of one link: frames in, the session's opening and the
@@ -66,7 +73,9 @@ struct MachineLink : ble::ILink {
     std::optional<as11::Cipher> cipher;
     bool up = true;
 
-    MachineLink(Machine* machine, ble::LinkHandlers h) : m(machine), handlers(std::move(h)) {}
+    MachineLink(Machine* machine, ble::LinkHandlers h) : m(machine), handlers(std::move(h)) {
+        m->drop = [this] { up = false; if (handlers.disconnected) handlers.disconnected(); };
+    }
 
     void send(const json& msg) {
         const std::string text = msg.dump();
@@ -99,7 +108,12 @@ struct MachineLink : ble::ILink {
             if (ok) cipher.emplace(refKey(), hexv(kNonce));
             return;
         }
-        if (method == "Get") return send(reply(req, {{"SerialNumber", m->serial}, {"FGState", "Standby"}}));
+        if (method == "Get") return send(reply(req, {{"SerialNumber", m->serial}, {"FGState", m->state}}));
+        if (method == "SubscribeEvent" || method == "StartStream") {
+            send(reply(req, json::object()));
+            if (method == "StartStream" && m->on_stream) m->on_stream();
+            return;
+        }
         send(error(req, -1));
     }
 
@@ -425,4 +439,64 @@ TEST(As11PairedMachine, ForgetWithTheMachineToo) {
     EXPECT_TRUE(r.body["machine_forgotten"].asBool());
     EXPECT_TRUE(c.machines().address.empty());
     EXPECT_FALSE(c.paired());
+}
+
+// The link drops in the middle of therapy. The machine has not said therapy
+// ended, so nothing is said off: back in therapy it is the same night, and back
+// in standby it ended meanwhile.
+TEST(As11LostLink, ADropInTherapyIsAFaultAndOnlyTheMachineEndsTheNight) {
+    for (const bool still_on : {true, false}) {
+        SCOPED_TRACE(still_on ? "back in therapy" : "back in standby");
+        links::watch().reset();
+        auto room = twoMachines();
+        room->machines.erase(room->machines.begin());   // ours alone
+        auto& m = room->machines.front();
+        m.state = "Therapy";
+        std::mutex mu;
+        std::vector<std::string> said;
+        int streams = 0;
+        m.on_stream = [&] { std::lock_guard<std::mutex> lk(mu); ++streams; said.push_back("stream"); };
+        links::watch().listen([&](const links::Event& e) {
+            if (e.state != links::State::Fault) return;
+            std::lock_guard<std::mutex> lk(mu);
+            said.push_back(links::word(e.fault));
+        });
+        const auto has = [&](const std::string& w, int n) {
+            for (int i = 0; i < 400; ++i) {
+                {
+                    std::lock_guard<std::mutex> lk(mu);
+                    if (std::count(said.begin(), said.end(), w) >= n) return true;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            return false;
+        };
+        const std::string dir = pairedDir();
+        {
+            AirSense11BleClient client(dir, "", room, quick());
+            client.setLiveHooks({[&](const std::string&, bool on) {
+                                     std::lock_guard<std::mutex> lk(mu);
+                                     said.push_back(on ? "on" : "off");
+                                 },
+                                 {}, {}});
+            client.startNightLoop(std::make_shared<As11NightWriter>(dir, fixedOffsetClock(0)), {});
+            ASSERT_TRUE(has("on", 1));
+            if (!still_on) m.state = "Standby";
+            m.drop();
+            ASSERT_TRUE(has("link_lost", 1));
+            if (still_on) {
+                ASSERT_TRUE(has("stream", 2)) << "it reconnects by itself";
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                std::lock_guard<std::mutex> lk(mu);
+                EXPECT_EQ(std::count(said.begin(), said.end(), "off"), 0);
+                EXPECT_EQ(std::count(said.begin(), said.end(), "on"), 1) << "the same night";
+            } else {
+                EXPECT_TRUE(has("off", 1)) << "the machine, heard again, is not in therapy";
+            }
+            client.stopNightLoop();
+        }
+        EXPECT_EQ(std::count(said.begin(), said.end(), "off"), 1) << "once in all";
+        links::watch().reset();
+        std::filesystem::remove_all(dir);
+    }
 }

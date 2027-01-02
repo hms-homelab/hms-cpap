@@ -698,6 +698,11 @@ void BurstCollectorService::setMuleUnits(std::function<std::vector<MuleUnitFacts
     mule_units_ = std::move(units);
 }
 
+void BurstCollectorService::setMuleTick(std::function<void()> tick) {
+    std::lock_guard<std::mutex> lk(mule_tick_mtx_);
+    mule_tick_ = std::move(tick);
+}
+
 std::vector<MuleUnitFacts> BurstCollectorService::muleUnits() const {
     // Held across the call: setMuleUnits(nullptr) at shutdown then waits for a
     // call in flight, so the Mule & Miner service is not read once let go.
@@ -1359,9 +1364,18 @@ void BurstCollectorService::observeCardSession(const SessionFileSet& session,
     }
 }
 
+links::Quiet BurstCollectorService::cardQuiet(long long last_growth_s, long long now_s) {
+    return links::watch().judge(kCardLink, kCardLink, links::Holds::File,
+                                links::Clock::from_time_t(last_growth_s), links::Clock::from_time_t(now_s),
+                                std::chrono::seconds(str_mask::kBrpStoppedS));
+}
+
 void BurstCollectorService::observeCardListing(
     const std::map<std::string, std::vector<EzShareFileEntry>>& listings,
     const std::string& archive, bool in_place, long long now_s) {
+    // A listing that came is the card answering, with all it holds.
+    if (!listings.empty())
+        links::watch().current(kCardLink, kCardLink, links::Clock::from_time_t(now_s));
     const auto live = liveState();
     if (!live) return;
     // SDD-069 D1: no mask events from a card that cannot hold timestamps.
@@ -1395,16 +1409,22 @@ void BurstCollectorService::observeCardListing(
                                     "|" + std::to_string(machine_clock::stampOf(f));
             auto change = card_mask_.listed(stem, at_eof, sig);
             bool by_str = false;
-            // SDD-093 D2: at the first listing that shows the BRP at EOF and
-            // unchanged, the machine's STR is read once (once each time the
-            // BRP stops growing, never each burst).
-            if (!change && card_mask_.on() && stem == card_mask_.session() &&
-                card_mask_.unchangedListings() == 1) {
+            // SDD-093 D2: at a listing that shows the BRP at EOF, unchanged and
+            // not grown for kBrpStoppedS, the machine's STR is read once (once
+            // each time the BRP stops growing, never each burst).
+            // The second unchanged listing is the off without it, and reads it
+            // for the machine's own minute.
+            if (stem == card_mask_.session() &&
+                (change || (card_mask_.on() && card_mask_.unchangedListings() >= 1)) &&
+                cardQuiet(card_mask_.grewAtS(), now_s) == links::Quiet::Ended) {
                 const std::string key = stem + "|" + std::to_string(card_mask_.endS());
                 if (key != str_read_key_) {
                     str_read_key_ = key;
-                    change = strMaskOff(stem, in_place, now_s);
-                    by_str = change.has_value();
+                    if (const auto off_s = strMaskOff(stem, in_place, now_s)) {
+                        by_str = true;
+                        if (change) change->occurred_s = *off_s;
+                        else change = card_mask_.strOff(stem, *off_s);
+                    }
                 }
             }
             if (!change) continue;
@@ -1424,8 +1444,8 @@ void BurstCollectorService::observeCardListing(
     }
 }
 
-std::optional<CardMask::Change> BurstCollectorService::strMaskOff(const std::string& stem,
-                                                                 bool in_place, long long now_s) {
+std::optional<long long> BurstCollectorService::strMaskOff(const std::string& stem,
+                                                           bool in_place, long long now_s) {
     // The machine's STR: in place on a card read where it is, else pulled
     // from the card's root into the working folder.
     std::string path;
@@ -1447,27 +1467,30 @@ std::optional<CardMask::Change> BurstCollectorService::strMaskOff(const std::str
     if (path.empty()) return std::nullopt;
 
     const auto read = str_mask::readStrLastPair(path);
-    // D5: an AirSense 10's STR only; any other keeps the two listings.
-    if (!str_mask::ruleApplies(read) || !read.last) return std::nullopt;
+    if (!read.last) return std::nullopt;
     // The BRP's start and end as labels, the STR's own clock (SDD-074 D4).
     const long long start_label = machine_clock::nameTimeOf(stem + "_BRP.edf");
     if (start_label == 0) return std::nullopt;
     const long long end_label = start_label + (card_mask_.endS() - card_mask_.startS());
     const auto off = str_mask::strSaysOff(*read.last, start_label, end_label,
-                                          /*str_after_brp=*/true, /*grid_from_s=*/std::nullopt);
-    if (!off) return std::nullopt;   // a checkpoint: the second listing still decides
+                                          now_s - card_mask_.grewAtS());
+    if (!off) return std::nullopt;   // not this BRP's end: the second listing still decides
     // D4: the machine's MaskOff, read on the real clock.
     const long long offset = machineOffset(machine_clock_, machine_clocks::zoneFor(device_id_), now_s);
-    auto change = card_mask_.strOff(stem, *off - offset);
     // D3: the STR read now is the night's, stored as the hour read stores it
     // (that read stays, for a later session the same day).
-    if (change && db_service_) str_summary_ok_ = processSTRFile(in_place ? std::string() : path);
-    return change;
+    if (db_service_) str_summary_ok_ = processSTRFile(in_place ? std::string() : path);
+    return *off - offset;
 }
 
 void BurstCollectorService::cardMaskTick(long long now_s) {
     // SDD-068: the card's off comes from its listings (observeCardListing),
-    // never from a timer. What is left is the live state's own settling.
+    // never from a timer. What is left is the live state's own settling, and
+    // a Mule & Miner that dropped in therapy and never came back.
+    {
+        std::lock_guard<std::mutex> lk(mule_tick_mtx_);
+        if (mule_tick_) mule_tick_();
+    }
     const auto live = liveState();
     if (!live) return;
     live->tick(LiveState::Clock::time_point(std::chrono::seconds(now_s)));
@@ -2490,6 +2513,8 @@ void BurstCollectorService::reportCardHealth(long long now, bool answering) {
     card_health_said_ = health;
     // SDD-084: each collection's outcome is the source's and the card's.
     hms_cpap::health::model().cardAnswered(answering, health);
+    if (!answering)
+        links::watch().fault(kCardLink, kCardLink, links::Fault::NoAnswer, links::Clock::from_time_t(now));
     std::lock_guard<std::mutex> lk(facts_mtx_);
     card_facts_.last_attempt         = now;
     card_facts_.answering            = answering;
@@ -5411,7 +5436,21 @@ int BurstCollectorService::announceQuietNights(std::chrono::system_clock::time_p
 
     // SDD-099 H1: a night ends when the machine says so: the STR's last
     // mask-off is the stored end of its newest session (utils/NightEnd.h).
+    // Not while that session still grows, whatever the STR says: a ResMed also
+    // writes it every 10 minutes of therapy.
     struct Judged { QuietNight n; NightTail tail; bool ended = false; };
+    const auto live = liveState();
+    // With no live view, a card's session closes on one unchanged burst: its
+    // newest night also waits out the BRP's next record.
+    const bool card = cpap_source_ == "local" || cpap_source_ == "ezshare" || cpap_source_ == "flashair";
+    const auto mayGrow = [&](const QuietNight& n) {
+        if (live) return live->maskOn();
+        if (!card) return false;
+        // A card not heard from yet in this run has the time alone to go by.
+        if (links::watch().status(kCardLink, kCardLink).state == links::State::Unknown)
+            return night_quiet::epochOf(now) - n.last_growth < str_mask::kBrpStoppedS;
+        return cardQuiet(n.last_growth, night_quiet::epochOf(now)) != links::Quiet::Ended;
+    };
     const auto judge = [&] {
         std::vector<Judged> out;
         for (const auto& n : pending) {
@@ -5419,7 +5458,8 @@ int BurstCollectorService::announceQuietNights(std::chrono::system_clock::time_p
             const std::chrono::system_clock::time_point start{std::chrono::seconds(n.newest_start)};
             j.tail = nightTail(*db_service_, device_id_, start);
             const STRDailyRecord* rec = j.tail.found ? strRecordForNight(start) : nullptr;
-            j.ended = rec && strEndsNight(*rec, j.tail.end);
+            const bool growing = !j.tail.closed || (out.empty() && mayGrow(n));   // newest first
+            j.ended = rec && !growing && strEndsNight(*rec, j.tail.end);
             out.push_back(std::move(j));
         }
         return out;

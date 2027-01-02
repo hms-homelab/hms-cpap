@@ -8,12 +8,10 @@
 // EVE and CSL grow by one annotation per machine event; each look that
 // rewrites one is read and the annotations past the ones already seen are
 // the new events. The STR is written by a ResMed at mask-off (SDD-053), and
-// also at mask-on and every ~10 minutes of therapy (a checkpoint). On an
-// AirSense 10 (SDD-093) an STR is the mask off when its MaskOff is the BRP's
-// end, it came after the last BRP write, and it is off the checkpoints'
-// 10-minute grid; or, failing that, when no BRP has been written for 90 s
-// with an STR after it. Any other STR keeps the rule before it: the STR
-// growing after therapy is the mask coming off. A mask that writes
+// also at mask-on and every ~10 minutes of therapy, always with a MaskOff at
+// the BRP's end. So no STR takes the mask off: while the BRP grows the mask is
+// on. The off is said once the BRP has not grown for 90 s and the STR after
+// its last write is in, at that STR's MaskOff (SDD-093). A mask that writes
 // nothing for `mask_quiet` is taken off too, but only once the bridge has
 // shown it is still delivering (issue #57).
 //
@@ -48,8 +46,8 @@
 // parseEventTail) and each new event with a name is a live event, timed from
 // the signal header's start. The RespEventIDs whose meaning is open (330,
 // 1230, 1240, 1241) are stored by the burst and never said here. The
-// machine's stop write, statistic.psstat, after therapy is the mask off, as
-// the STR is a ResMed's: in a step that also grew the signal, only when it
+// machine's stop write, statistic.psstat, after therapy is the mask off:
+// in a step that also grew the signal, only when it
 // comes after the signal in the step's writes. The quiet rule stays the
 // stall guard it is for every source.
 //
@@ -57,6 +55,7 @@
 // parses the files and owns the numbers. This is the live view, pushed as
 // it happens, to the house's MQTT and the log.
 //
+#include "links/LinkWatch.h"
 #include "services/ComputedEvents.h"   // kComputedEventsOpen (SDD-058 D6)
 
 #include <chrono>
@@ -117,6 +116,13 @@ public:
     void onWritten(const std::vector<std::string>& paths, Clock::time_point now = Clock::now(),
                    bool catch_up = false);
 
+    /// Whether that much quiet since the last therapy write is the machine
+    /// having stopped, or the bridge's link (links::LinkWatch::judge for this
+    /// bridge). Unset: the time alone decides.
+    using Judge = std::function<links::Quiet(Clock::time_point last_growth, Clock::time_point now,
+                                             std::chrono::seconds need)>;
+    void setLinkJudge(Judge j) { judge_ = std::move(j); }
+
     /// The bridge delivered a batch with records (stored, whatever it holds).
     void onDelivered(Clock::time_point now = Clock::now());
 
@@ -131,11 +137,9 @@ private:
     /// occurred: the moment to say, when known better than the therapy
     /// file's header (SDD-093 D4: the machine's own MaskOff).
     void setMask(bool on, std::optional<Clock::time_point> occurred = std::nullopt);
-    /// SDD-093 D1: an STR.edf this step wrote, read against the newest BRP.
-    /// after_brp: it came after the step's last therapy write (or the step
-    /// wrote none). False when the STR is not an AirSense 10's (D5): the
-    /// rule before it then decides.
-    bool readStr(bool after_brp);
+    /// SDD-093: an STR.edf this step wrote, read against the newest BRP: the
+    /// MaskOff to say if that BRP has stopped growing. It takes no mask off.
+    void readStr();
     void readEvents(const std::string& path, bool report);
     /// SDD-058 D1: the Luna card's new apneas, the machine's (when its .evt
     /// was written) and the computed ones (when on and the .000 grew).
@@ -161,14 +165,11 @@ private:
     bool                        mask_on_{false};
     Clock::time_point           last_therapy_write_{};
     Clock::time_point           last_delivery_{};
+    Clock::time_point           last_step_{};   // the last rebuild step that wrote files
+    Judge                       judge_;
     std::string                 therapy_file_;   // the newest therapy write, card-relative
-    // SDD-093: the STR rule, once an AirSense 10's STR has been read; the
-    // session the checkpoint grid belongs to and where it stands (a label);
-    // the last STR write; and the MaskOff of the last STR that matched the
-    // BRP's end (the 90 s fallback's moment).
-    bool                        str_rule_{false};
-    std::string                 str_grid_stem_;
-    long long                   str_grid_from_{0};
+    // SDD-093: the last STR write, and its MaskOff when that is the end of the
+    // BRP as it stands now (none again as soon as the BRP grows).
     Clock::time_point           last_str_write_{};
     std::optional<long long>    str_match_off_;
     std::map<std::string, size_t> seen_;      // annotations already reported, per file

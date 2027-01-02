@@ -1,5 +1,6 @@
 #include "clients/AirSense11BleClient.h"
 #include "health/Health.h"
+#include "mqtt/LiveState.h"
 #include "services/As11Settings.h"
 #include "services/As11StrWriter.h"
 #include "services/CardFileFeed.h"
@@ -582,6 +583,7 @@ void AirSense11BleClient::dropLink() {
             serial = serial_;
         }
         health::model().deviceAway("as11_ble", serial.empty() ? std::string("as11_ble") : serial);
+        if (!serial.empty()) links::watch().closed(LiveState::kAs11Ble, serial);
     }
     session_.onDisconnect();
     if (link_) link_->close();
@@ -660,6 +662,7 @@ std::vector<uint8_t> AirSense11BleClient::fetchSummary(const std::string& from) 
     after_night_ = false;
     // Issue #214: a Summary read during therapy ends no night.
     summary_in_therapy_ = recording;
+    if (r == as11::Result::Ok && !recording) endHeld(serial);   // it ended while the link was down
     if (r == as11::Result::Ok && writer_ && session_.getIdentification(&ident) == as11::Result::Ok)
         writeIdentification(writer_->rootFor(serial), ident);
     // The settings, for the STR.edf the Summary is laid into: not needed for
@@ -908,6 +911,12 @@ void AirSense11BleClient::stopNightLoop() {
     running_ = false;
     wake_.notify_all();
     if (night_thread_.joinable()) night_thread_.join();
+    for (const auto& serial : hold_.all())
+        if (live_.therapy) live_.therapy(serial, false);
+}
+
+void AirSense11BleClient::endHeld(const std::string& serial) {
+    if (hold_.release(serial) && live_.therapy) live_.therapy(serial, false);
 }
 
 void AirSense11BleClient::nightLoop() {
@@ -922,6 +931,10 @@ void AirSense11BleClient::nightLoop() {
             });
         }
         if (!running_) break;
+        for (const auto& serial : hold_.expired()) {
+            std::cout << kTag << "the machine did not come back: therapy is taken as ended" << std::endl;
+            if (live_.therapy) live_.therapy(serial, false);
+        }
         if (want_radio_ || session_.pairPending() || pairing_lost_ || !paired()) continue;
         const bool reached = streamOnce();
         if (!reached && running_) {
@@ -943,6 +956,8 @@ bool AirSense11BleClient::streamOnce() {
     // #108: only the paired machine; one that does not know the pairing is
     // passed over for the run, never asked again every 30 s.
     if (openSession(*creds, kScanMs, &serial, &therapy) != as11::Result::Ok) return false;   // it said why
+    links::watch().current(LiveState::kAs11Ble, serial);
+    if (!therapy) endHeld(serial);   // it ended while the link was down
     // SDD-071: a capture night records from here, once the session is open
     // (nothing of the pairing or the session's opening is ever seen). A new
     // connect is a new file; one that never reached a stream leaves none.
@@ -1069,7 +1084,9 @@ bool AirSense11BleClient::streamOnce() {
     streamed = true;
     if (capturing) std::cout << kTag << "capturing the night to " << capture_.path() << std::endl;
     std::cout << kTag << "streaming the night from " << device_.name << std::endl;
-    if (live_.therapy) live_.therapy(serial, true);
+    // The same night when the link came back to it: it was never said off.
+    if (!hold_.release(serial) && live_.therapy) live_.therapy(serial, true);
+    bool stalled = false;
     {
         // The computer stays awake while the night streams, and only then: a
         // computer that idle-sleeps drops the link. Released as this block
@@ -1088,19 +1105,29 @@ bool AirSense11BleClient::streamOnce() {
             if (reports_ != last) { last = reports_; last_progress = std::chrono::steady_clock::now(); }
             else if (std::chrono::steady_clock::now() - last_progress > std::chrono::milliseconds(kStallMs)) {
                 note("the stream stalled");
+                stalled = true;
                 break;
             }
         }
     }
     const bool still_up = session_.connected();
+    // The machine says when therapy ends. A stream that ended without that
+    // word is the link's fault, and therapy is held on until it is heard.
+    const bool fault = running_ && therapy_;
     streaming_ = false;
     assembler.flush();
     if (still_up) session_.stopStream();
     session_.setStreamHandlers({});
     writer_->onStreamEnd(serial);
-    if (live_.therapy) live_.therapy(serial, false);
+    if (fault) hold_.begin(serial);
+    else if (live_.therapy) live_.therapy(serial, false);
     dropLink();
-    std::cout << kTag << "the night's stream ended" << (still_up ? "" : " (the machine let go)") << std::endl;
+    if (fault)
+        links::watch().fault(LiveState::kAs11Ble, serial,
+                             stalled ? links::Fault::Stalled : links::Fault::LinkLost);
+    std::cout << kTag
+              << (fault ? "the stream broke in therapy: the night is held open" : "the night's stream ended")
+              << (still_up ? "" : " (the machine let go)") << std::endl;
     after_night_ = true;
     op.unlock();
     if (night_ended_) night_ended_();

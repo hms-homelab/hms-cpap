@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include "database/SQLiteDatabase.h"
+#include "mqtt/LiveState.h"
 #include "services/BurstCollectorService.h"
 #include "services/DataPublisherService.h"
 #include "services/NightLanded.h"
@@ -65,13 +66,15 @@ protected:
         db_.reset();
         fs::remove(path_);
     }
-    void save(const std::string& dev, system_clock::time_point start) {
+    void save(const std::string& dev, system_clock::time_point start, bool stopped = true) {
         CPAPSession s;
         s.device_id = dev;
         s.device_name = "AirSense 11";
         s.session_start = start;
         s.duration_seconds = 7 * 3600;
         ASSERT_TRUE(db_->saveSession(s));
+        // Its files have stopped growing, as the collector closes it.
+        if (stopped) { ASSERT_TRUE(db_->markSessionCompletedAt(dev, start, start + hours(7))); }
     }
 
     /// SDD-099: the STR record a ResMed writes at mask-off for the night that
@@ -294,10 +297,57 @@ TEST_F(NightQuietTest, TheMachinesMaskOffEndsTheNightAtOnce) {
     EXPECT_EQ(svc.announceQuietNightsForTest(now_), 0) << "no word from the machine yet";
 
     svc.setStrRecordsForTest({strEnding(start, hours(7))});
-    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 1) << "a minute after the last growth";
-    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(1)), 0) << "once";
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 0) << "a minute after the last growth: it may still grow";
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(1)), 1) << "its next record never came";
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(2)), 0) << "once";
     EXPECT_TRUE(nightHourPassed(nightHourStates(*db_, "q_dev"), "20260923"));
     EXPECT_EQ(newestAnnouncedNight(*db_, "q_dev").size(), 1u) << "a completed night";
+}
+
+// A ResMed also rewrites its STR every 10 minutes of therapy, with a mask-off
+// at the end of the data so far. While a mask is on that is no night's end.
+TEST_F(NightQuietTest, AnStrWrittenWhileAMaskIsOnEndsNothing) {
+    setEnv("CPAP_DEVICE_ID", "q_on");
+    BurstCollectorService svc(300);
+    setEnv("CPAP_DEVICE_ID", nullptr);
+    svc.injectDependenciesForTest(db_, nullptr, nullptr);
+    svc.setSourceForTest("local");
+    auto live = std::make_shared<LiveState>(
+        [](const std::string&, const std::string&, int, bool) { return true; }, "q_on", "AirSense 11", now_);
+    svc.setLiveState(live);
+
+    const auto start = now_ - hours(8);
+    save("q_on", start);
+    ASSERT_TRUE(noteNightGrowth(*db_, "q_on", "20260923", start, now_ - minutes(1)));
+    svc.setStrRecordsForTest({strEnding(start, hours(7))});
+
+    live->mask({LiveState::kSleepBridge, "bridge", true, start, "20260923_230000"}, now_);
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 0) << "a checkpoint: the mask is on";
+    EXPECT_TRUE(newestAnnouncedNight(*db_, "q_on").empty());
+
+    live->mask({LiveState::kSleepBridge, "bridge", false, now_, "20260923_230000"}, now_);
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 1) << "the mask came off";
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(1)), 0) << "once";
+}
+
+// The BRP still growing is the night still going, whatever the STR says: its
+// session is open until its files stop. No live view is needed for it.
+TEST_F(NightQuietTest, AnStrEndsNothingWhileTheBrpStillGrows) {
+    setEnv("CPAP_DEVICE_ID", "q_grow");
+    BurstCollectorService svc(300);
+    setEnv("CPAP_DEVICE_ID", nullptr);
+    svc.injectDependenciesForTest(db_, nullptr, nullptr);
+    svc.setSourceForTest("local");
+
+    const auto start = now_ - hours(8);
+    save("q_grow", start, /*stopped=*/false);
+    ASSERT_TRUE(noteNightGrowth(*db_, "q_grow", "20260923", start, now_ - minutes(1)));
+    svc.setStrRecordsForTest({strEnding(start, hours(7))});
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_), 0) << "the STR was written and the BRP still grows";
+    EXPECT_TRUE(newestAnnouncedNight(*db_, "q_grow").empty());
+
+    ASSERT_TRUE(db_->markSessionCompletedAt("q_grow", start, start + hours(7)));
+    EXPECT_EQ(svc.announceQuietNightsForTest(now_ + minutes(2)), 1) << "its files stopped";
 }
 
 // The STR's minute resolution: a mask-off within two minutes of the stored
@@ -389,7 +439,7 @@ TEST_F(NightQuietTest, EveryNightClosedListenerIsToldOnce) {
     save("q_two", next);
     ASSERT_TRUE(noteNightGrowth(*db_, "q_two", "20260924", next, next + minutes(1)));
     svc.setStrRecordsForTest({strEnding(start, hours(7)), strEnding(next, hours(7))});
-    EXPECT_EQ(svc.announceQuietNightsForTest(next + minutes(2)), 1);
+    EXPECT_EQ(svc.announceQuietNightsForTest(next + minutes(3)), 1);
     EXPECT_EQ(first.size(), 1u) << "a cleared listener is not told";
 }
 
@@ -447,6 +497,7 @@ TEST_F(NightQuietTest, ANightsSummaryIsFiledUnderItsNightNotTheDayItIsWritten) {
     m.ahi = 1.0;
     s.metrics = m;
     ASSERT_TRUE(db_->saveSession(s));
+    ASSERT_TRUE(db_->markSessionCompletedAt("q_sum", start, start + hours(7)));
     ASSERT_TRUE(noteNightGrowth(*db_, "q_sum", "20200313", start, now_ - hours(2)));
     svc.setStrRecordsForTest({strEnding(start, hours(7))});
     EXPECT_EQ(svc.announceQuietNightsForTest(now_), 1);

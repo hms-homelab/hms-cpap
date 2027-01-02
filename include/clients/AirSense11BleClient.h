@@ -6,6 +6,7 @@
 #include "clients/IAirSense11Pairing.h"
 #include "clients/ble/BleTransport.h"
 #include "clients/ble/LinkRecovery.h"
+#include "links/LinkWatch.h"
 #include "services/As11NightWriter.h"
 
 #include <atomic>
@@ -164,6 +165,10 @@ private:
     std::shared_ptr<As11NightWriter> writer_;
     std::function<void()> night_ended_;
     LiveHooks live_;
+    /// Therapy said on and the link lost: on until the machine says otherwise.
+    links::TherapyHold hold_;
+    /// The machine, or the hold's limit, says therapy is over.
+    void endHeld(const std::string& serial);
     std::atomic<bool> capture_on_{false};
     as11::As11Capture capture_;
     std::thread night_thread_;

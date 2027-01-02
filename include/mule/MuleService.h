@@ -39,6 +39,7 @@
 // nothing else.
 //
 #include "devices/Recording.h"
+#include "links/LinkWatch.h"
 #include "mule/LivePublisher.h"
 #include "services/As11NightWriter.h"
 #include "services/O2RingSource.h"
@@ -216,6 +217,9 @@ public:
     /// asked for, outside this service's lock, with the unit's serial.
     void setNightLandedHook(std::function<void(const std::string& serial)> hook);
 
+    /// Time passing: therapy held over a lost link longer than the limit ends.
+    void tick(links::Clock::time_point now = links::Clock::now());
+
     Json::Value status() const;
 
     std::string unitDir(const std::string& serial) const;
@@ -294,6 +298,7 @@ private:
     std::shared_ptr<IAs11NightSink> sink_;
     std::function<void()>           night_changed_;
     std::shared_ptr<LivePublisher>  live_;
+    links::TherapyHold              hold_;   // therapy on, and the link that says so lost
     std::function<void(const std::string&, bool)> observer_;
     std::function<void(const Answered&)>          answer_hook_;
     std::vector<std::function<void(const std::string&, const Json::Value&)>> state_hooks_;
