@@ -204,6 +204,17 @@ if(MSVC)
 else()
     find_library(PAHO_MQTTPP3_LIB paho-mqttpp3)
     find_library(PAHO_MQTT3AS_LIB paho-mqtt3as)
+    # A raw library path carries no include directory, and Paho may be in a
+    # prefix the compiler does not search (build_and_deploy.sh's, on macOS).
+    # BEFORE: Homebrew's own Paho C headers must not shadow the ones that
+    # belong to the library linked.
+    find_path(PAHO_MQTTPP_INCLUDE_DIR mqtt/async_client.h)
+    if(NOT PAHO_MQTTPP_INCLUDE_DIR)
+        message(FATAL_ERROR "mqtt/async_client.h (Paho MQTT C++) not found. "
+            "Debian: sudo apt install libpaho-mqttpp-dev. "
+            "macOS: ./build_and_deploy.sh builds it.")
+    endif()
+    include_directories(BEFORE ${PAHO_MQTTPP_INCLUDE_DIR})
 endif()
 
 if(BUILD_WITH_POSTGRESQL)

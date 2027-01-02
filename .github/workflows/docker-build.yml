@@ -1320,7 +1320,7 @@ jobs:
         run: |
           brew install cmake ninja drogon jsoncpp openssl@3 libpq libpqxx \
             spdlog nlohmann-json libharu gnuplot hiredis brotli yaml-cpp sqlite \
-            mysql-client
+            mysql-client googletest
 
       # ── Paho MQTT C++ (no Homebrew formula — build from source) ──
       # hms-cpap links paho-mqttpp3 (C++) + paho-mqtt3as (async+SSL C). The C++
@@ -1379,7 +1379,7 @@ jobs:
             -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_STANDARD=20 \
-            -DBUILD_TESTS=OFF \
+            -DBUILD_TESTS=ON \
             -DBUILD_WITH_WEB=ON \
             -DBUILD_WITH_POSTGRESQL=ON \
             -DBUILD_WITH_MYSQL=ON \
@@ -1532,6 +1532,19 @@ jobs:
         with:
           name: hms-cpap-macos-arm64
           path: release/
+
+      # The unit tests on macOS. Last on purpose, as in windows-build: the
+      # artifacts above are already uploaded, so a failing test turns this job
+      # red without holding back the Mac downloads. Same exclusions as the
+      # Linux job (no MQTT broker here); PostgreSQL and MySQL arms skip, SQLite
+      # runs.
+      - name: Run tests (macOS)
+        timeout-minutes: 30
+        run: cd build && ./tests/run_tests --gtest_filter='-MqttClientTest.*:STRMqttIntegrationTest.*:SummaryRegenerationE2ETest.*'
+
+      - name: Run the fragmented WebSocket test (macOS)
+        timeout-minutes: 5
+        run: cd build && ./tests/ws_fragments_test
 
   # ── GitHub Release (on tag push) ──────────────────────────────────
   # ── Linux armhf (32-bit Raspberry Pi) ──────────────────────────────

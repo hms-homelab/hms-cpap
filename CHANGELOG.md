@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`build_and_deploy.sh` builds on a Mac** when Paho MQTT C++ is only
+  where the script puts it (`~/.local/opt/hms-cpap-deps`): the build linked the
+  library but did not look there for its headers, and stopped at
+  `'mqtt/async_client.h' file not found`.
+
 ## [9.2.4] - 2027-01-02
 
 ### Fixed
