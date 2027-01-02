@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.2.4] - 2027-01-02
+
 ### Fixed
 - **A ResMed's night is over when its breathing file stops growing, never
   because it wrote its STR.** AirSense 10 and 11 rewrite STR.edf every 10
