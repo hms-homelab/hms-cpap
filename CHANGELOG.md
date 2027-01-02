@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The session page is no longer blank on a night with nothing recorded.** The
+  arrow past the newest night led to an empty page with no way back. It is now
+  disabled there, and any other night without data says so and keeps its date
+  and arrows. The arrows no longer stick on the day the clocks go forward.
+
 ## [9.2.4] - 2027-01-02
 
 ### Fixed

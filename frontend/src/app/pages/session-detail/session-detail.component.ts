@@ -23,6 +23,7 @@ import { NightEventCount, NightEventsCardComponent, nightEventCounts } from '../
 import { ApneaTypeTime, apneaTimeByType } from '../../components/dashboard/apnea-time';
 import { DEFAULT_USAGE_TARGET_HOURS } from '../dashboard/card-data';
 import { nightAhi, sessionSeconds } from './night-ahi';
+import { hasLaterNight, shiftNight } from './night-nav';
 import { nightDesaturations } from './night-odi';
 import { hasAnyValue, hasReading, sessionPressurePlan, SessionPressurePlan } from './session-pressure';
 import { signalStats, validFor, statsDigits, SignalStats } from './signal-stats';
@@ -106,15 +107,23 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
   imports: [CommonModule, MetricCardComponent, FormsModule, TranslatePipe, GaugeComponent, NightEventsCardComponent,
             SleepStagesStripComponent, WatchReadingsComponent],
   template: `
-    <div class="detail-page" *ngIf="session">
+    <!-- The date and its arrows stay on a night with nothing recorded, so the
+         page is never blank and there is a way back. -->
+    <div class="detail-page">
       <div class="top-bar">
         <h2>Session: {{ date }}</h2>
         <div class="date-nav">
           <button class="nav-btn" (click)="prevDay()">&lt;</button>
           <input type="date" [value]="date" (change)="goToDate($event)" class="date-input" />
-          <button class="nav-btn" (click)="nextDay()">&gt;</button>
+          <button class="nav-btn" (click)="nextDay()" [disabled]="!canGoNext">&gt;</button>
         </div>
       </div>
+
+      <div class="no-night" role="status" *ngIf="noData">
+        {{ (loadFailed ? 'sessionDetail.loadFailed' : 'sessionDetail.noData') | translate }}
+      </div>
+
+      <ng-container *ngIf="session">
 
       <div class="o2-only-note" *ngIf="signalData?.archive_note">{{ signalData?.archive_note }}</div>
       <!-- LIVE BANNER -->
@@ -342,6 +351,7 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
       <div class="loading" *ngIf="loadError">
         <p>{{ loadError }}</p>
       </div>
+      </ng-container>
     </div>
   `,
   styles: [`
@@ -352,7 +362,9 @@ const EVENT_TYPE_KEYS: Record<string, string> = {
     .hint { color: #666; font-size: 0.7rem; font-weight: normal; }
     .date-nav { display: flex; gap: 0.25rem; align-items: center; }
     .nav-btn { background: #2a2a3a; border: 1px solid #444; color: #ccc; padding: 0.3rem 0.6rem; border-radius: 4px; cursor: pointer; font-size: 0.9rem; }
-    .nav-btn:hover { background: #3a3a4a; }
+    .nav-btn:hover:not(:disabled) { background: #3a3a4a; }
+    .nav-btn:disabled { opacity: 0.35; cursor: default; }
+    .no-night { padding: 3rem 1rem; text-align: center; color: #999; }
     .date-input { background: #1e1e2f; border: 1px solid #444; color: #e0e0e0; padding: 0.3rem 0.5rem; border-radius: 4px; font-size: 0.8rem; }
     .cards { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
     .night-gauges { display: grid; grid-template-columns: 200px 200px 1fr; gap: 0.75rem; margin-bottom: 0.75rem; }
@@ -483,6 +495,14 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
   // SDD-092: a live night reloads when the server stores a minute of it.
   private readonly live = inject(LiveService);
   private liveSub: Subscription | null = null;
+  private loadSub: Subscription | null = null;
+  /** The night was asked for and there is nothing to show of it. */
+  noData = false;
+  /** That is because the server did not answer, not because it has nothing. */
+  loadFailed = false;
+  /** The newest night with anything recorded, '' until known. */
+  private latestNight = '';
+  get canGoNext(): boolean { return hasLaterNight(this.date, this.latestNight); }
   // Ticks the shown duration on this screen; asks the server nothing.
   private durationTimer: any = null;
   private sessionStart: Date | null = null;
@@ -589,6 +609,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.loadSub?.unsubscribe();
     this.destroyCharts();
     this.stopPolling();
   }
@@ -723,6 +744,8 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
     this.selectedSignal = null;
     this.signalLabels = [];
     this.loadError = '';
+    this.noData = false;
+    this.loadFailed = false;
     this.session = null;
     this.isLive = false;
     this.oximetryOnly = false;
@@ -732,10 +755,18 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
     // SDD-098: the watch's night, beside the rest. An install with no watch
     // answers with nothing to show.
     this.watch = null;
-    this.api.getWatchNight(this.date).subscribe({ next: w => this.watch = w, error: () => {} });
+    // The arrows stay up while a night loads: an answer for a night already
+    // left must not land on the one now shown.
+    this.loadSub?.unsubscribe();
+    this.loadSub = new Subscription();
+    this.loadSub.add(this.api.getWatchNight(this.date).subscribe({ next: w => this.watch = w, error: () => {} }));
+    this.loadSub.add(this.api.getSessions(1).subscribe({
+      next: l => this.latestNight = l[0]?.sleep_day || '',
+      error: () => {},
+    }));
 
-    forkJoin({
-      detail: this.api.getSessionDetail(this.date).pipe(catchError(() => of([]))),
+    this.loadSub.add(forkJoin({
+      detail: this.api.getSessionDetail(this.date).pipe(catchError(() => { this.loadFailed = true; return of([]); })),
       signals: this.api.getSessionSignals(this.date).pipe(catchError(() => of(null))),
       vitals: this.api.getSessionVitals(this.date).pipe(catchError(() => of(null))),
       oximetry: this.api.getSessionOximetry(this.date).pipe(catchError(() => of(null))),
@@ -759,6 +790,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
         const hours = (last.getTime() - first.getTime()) / 3600000;
         this.session = { duration_hours: hours > 0 ? hours.toFixed(2) : '0' } as SessionDetail;
       }
+      this.noData = !this.session;
 
       // SDD-008: the ledger's night_state is the authority when present, so
       // this banner agrees with the sessions list; the open-session test is
@@ -859,7 +891,7 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
           this.selectSignal(this.availableSignals[0]);
         }
       }, 50);
-    });
+    }));
   }
 
   selectSignal(sig: SignalDef) {
@@ -892,16 +924,13 @@ export class SessionDetailComponent implements OnInit, OnDestroy {
   }
 
   prevDay() {
-    const d = new Date(this.date);
-    d.setDate(d.getDate() - 1);
-    this.date = d.toISOString().slice(0, 10);
+    this.date = shiftNight(this.date, -1);
     this.loadSession();
   }
 
   nextDay() {
-    const d = new Date(this.date);
-    d.setDate(d.getDate() + 1);
-    this.date = d.toISOString().slice(0, 10);
+    if (!this.canGoNext) return;
+    this.date = shiftNight(this.date, 1);
     this.loadSession();
   }
 
