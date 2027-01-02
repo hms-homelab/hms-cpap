@@ -58,10 +58,11 @@ RadioInUse::~RadioInUse() {
     if (it != v.end()) v.erase(it);
 }
 
-std::vector<std::string> radioInUse() {
+std::vector<std::string> radioInUse(const std::string& except) {
     std::lock_guard<std::mutex> lk(inUseMutex());
     std::vector<std::string> out;
-    for (const auto& e : inUseList()) out.push_back(e.second);
+    for (const auto& e : inUseList())
+        if (except.empty() || e.first != except) out.push_back(e.second);
     return out;
 }
 

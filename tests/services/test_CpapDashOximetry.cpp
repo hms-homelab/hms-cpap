@@ -561,7 +561,7 @@ TEST(CpapDashOximetrySites, EveryOximetryStoreCallsTheOutbox) {
         "src/services/OximetryService.cpp",       // the ring over Bluetooth
         "src/services/OximetryImport.cpp",        // .vld/.o2s upload, card-folder scan, CSV upload
         "src/services/GarminService.cpp",         // Garmin
-        "src/services/BurstCollectorService.cpp", // live samples
+        "src/services/O2RingWorker.cpp",          // live samples
     };
     const std::regex store(R"((saveOximetrySession|saveOximetrySessionFrom|saveLiveOximetrySample)\s*\()");
     int calls = 0;

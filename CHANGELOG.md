@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The O2 ring is read on a thread of its own**, no longer as a step of the
+  burst cycle. A ring says nothing when it comes off the finger, and an
+  O2Ring-S has been seen to go to sleep about a minute after its recording
+  ended, so a cycle held up by something else (an AirSense 11's stored pages, a
+  slow card) could miss the night until the ring was woken by hand. Connected
+  over this computer's Bluetooth it is now asked every 30 s, or every burst
+  interval if that is shorter. A ring that is out of reach, or read through a
+  Mule & Miner, is asked once per burst interval as before.
+- **An AirSense 11's stored night no longer waits for the O2 ring.** It was put
+  off to the next Summary pull while the ring was being read. The two have
+  connections of their own; the Bluetooth adapter is still never reset under
+  either.
+
+### Fixed
+- SQLite: a live SpO2 reading is saved under the database's lock, like every
+  other write.
+
 ## [9.2.4] - 2027-01-02
 
 ### Fixed

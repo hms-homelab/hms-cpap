@@ -148,8 +148,8 @@ public:
     static constexpr int kRadioWaitMs = kConnectMs + 10000;
 
     /// SDD-070 D1/D7: why the machine's stored pages may not be read now (the
-    /// machine is recording, or a night streaming or an O2 Ring transfer has
-    /// the radio), or empty when they may. A night held off is asked for by
+    /// machine is recording, or a night streaming has the radio), or empty
+    /// when they may. An O2 Ring being read does not hold them off. A night held off is asked for by
     /// the next Summary pull.
     static std::string storedPullHeldBy(bool recording);
 

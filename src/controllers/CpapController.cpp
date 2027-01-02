@@ -426,8 +426,8 @@ void CpapController::realtime(const drogon::HttpRequestPtr&,
     }
 
     // O2Ring live data from BurstCollectorService
-    if (burst_service_ && burst_service_->getOximetryService()) {
-        auto live = burst_service_->getOximetryService()->getLastLive();
+    if (const auto oximetry = burst_service_ ? burst_service_->getOximetryService() : nullptr) {
+        const auto live = oximetry->facts().live;
         Json::Value oxi;
         oxi["active"] = live.active;
         oxi["spo2"] = live.spo2;
@@ -2452,11 +2452,12 @@ void CpapController::updateApply(const drogon::HttpRequestPtr& req,
 
 void CpapController::oximetryCollect(const drogon::HttpRequestPtr&,
                                       std::function<void(const drogon::HttpResponsePtr&)>&& cb) {
-    if (!burst_service_ || !burst_service_->getOximetryService()) {
+    const auto oximetry = burst_service_ ? burst_service_->getOximetryService() : nullptr;
+    if (!oximetry) {
         cb(jsonError("Oximetry service not available", drogon::k503ServiceUnavailable));
         return;
     }
-    const auto r = burst_service_->getOximetryService()->collect();
+    const auto r = oximetry->collect();
     const std::string status = OximetryService::collectStatus(r);
     // A failure is not an empty ring: the caller is told, with a 502.
     if (status == "download_failed" || status == "ring_unreachable") {

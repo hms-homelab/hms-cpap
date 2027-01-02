@@ -841,8 +841,9 @@ void AirSense11BleClient::afterPull(const std::string& serial, const std::string
 
 std::string AirSense11BleClient::storedPullHeldBy(bool recording) {
     if (recording) return "the machine is recording a night";
-    // D7, the #67 rule: a night streaming or an O2 Ring transfer has the radio.
-    const auto held = ble::radioInUse();
+    // D7, the #67 rule: a night streaming has the radio. An O2 Ring does not
+    // hold this off: it has its own connection, and the stack shares the adapter.
+    const auto held = ble::radioInUse("o2ring_transfer");
     return held.empty() ? "" : held.front();
 }
 

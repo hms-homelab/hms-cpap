@@ -23,8 +23,9 @@
 class O2RingFileWatch {
 public:
     /// How many asks one session's end buys before the file is given up on
-    /// until the next session ends.
-    static constexpr int kMaxTries = 3;
+    /// until the next session ends. At a poll every 30 s (O2RingWorker) they
+    /// span two minutes.
+    static constexpr int kMaxTries = 5;
 
     /// How long without an answer makes the next answer worth an ask.
     static constexpr std::chrono::minutes kLongAbsence{30};

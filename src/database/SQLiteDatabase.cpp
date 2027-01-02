@@ -3653,6 +3653,7 @@ bool SQLiteDatabase::oximetrySessionExists(const std::string& device_id,
 bool SQLiteDatabase::saveLiveOximetrySample(const std::string& device_id,
                                               std::chrono::system_clock::time_point wall_clock,
                                               int spo2, int hr, int motion) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!db_) return false;
 
     try {

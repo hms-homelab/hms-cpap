@@ -609,6 +609,25 @@ TEST_P(OximetryBackendTest, RecordingAfterTheSummaryAsksForItAgain) {
     EXPECT_FALSE(landed()) << "the summary already had the recording";
 }
 
+// A summary takes seconds to write; a recording stored meanwhile is older than
+// it, so the times say nothing and the count does.
+TEST_P(OximetryBackendTest, ARecordingStoredWhileTheSummaryIsWrittenIsCounted) {
+    const std::string night = "2026-06-19";
+    const auto count = [&] { return summary_refresh::ringRecordings(db(), device_, night); };
+    ASSERT_TRUE(db().saveOximetrySession(device_, makeSession("live_20260619.vld", "20260619", 28800, 95, 88)));
+    ASSERT_TRUE(db().saveOximetrySession(device_, makeSession("20260620120000.o2s", "20260620", 28800, 95, 88)));
+    EXPECT_EQ(count(), 0) << "live readings and another night's are not it";
+
+    ASSERT_TRUE(db().saveOximetrySession(device_, makeSession("20260619120000.o2s", "20260619", 28800, 95, 88)));
+    ASSERT_TRUE(db().saveSummary(device_, "daily", night, night, 1, 0.9, 8.2, 100, "text", "llm"));
+    db().executeQuery("UPDATE oximetry_sessions SET created_at = ? WHERE device_id = ?",
+                      {"2026-06-20 13:38:30", device_});
+    db().executeQuery("UPDATE cpap_summaries SET created_at = ? WHERE device_id = ?",
+                      {"2026-06-20 13:38:38", device_});
+    EXPECT_FALSE(summary_refresh::oximetryLandedAfterSummary(db(), device_, device_, night, "llm"));
+    EXPECT_EQ(count(), 1);
+}
+
 TEST_P(OximetryBackendTest, OnlyTheNightsOwnRecordingAsksForItsSummaryAgain) {
     const std::string night = "2026-06-19";
     ASSERT_TRUE(db().saveSummary(device_, "daily", night, night, 1, 0.9, 8.2, 100, "text", "llm"));

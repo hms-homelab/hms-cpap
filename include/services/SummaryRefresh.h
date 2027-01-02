@@ -21,4 +21,10 @@ bool oximetryLandedAfterSummary(IDatabase& db, const std::string& cpap_device_id
                                 const std::string& oximetry_device_id, const std::string& sleep_day,
                                 const std::string& source);
 
+/// How many recordings of the night [sleep_day] are stored, by the same rule. A
+/// summary takes seconds to write and the ring is read on another thread: a
+/// recording stored meanwhile is older than the summary without being in it, so
+/// only a count from before and after tells.
+int ringRecordings(IDatabase& db, const std::string& oximetry_device_id, const std::string& sleep_day);
+
 }  // namespace hms_cpap::summary_refresh

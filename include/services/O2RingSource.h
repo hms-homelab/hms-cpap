@@ -74,7 +74,7 @@ O2RingSource resolveO2RingSource(const O2RingChoice& choice, bool ble_compiled,
 /// would take the miner's radio from the AirSense 11. Once a night has landed
 /// the ring is asked on each poll until an ask stores a file, or kTries asks
 /// have been made. landed() may be called from any thread; the rest from the
-/// burst thread.
+/// ring's thread (O2RingWorker).
 class MuleNightAsk {
 public:
     static constexpr int kTries = 12;
