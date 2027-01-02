@@ -135,7 +135,8 @@ std::unique_ptr<IRebuilder> makeRebuilder(const RebuildStart& start,
     ::sleepbridge::Options opt;
     if (start.geometry.valid()) opt.geometry = toComponent(start.geometry);
     else opt.saved_state = start.legacy_state;
-    opt.log = std::move(log);
+    opt.replay = start.replay;
+    opt.log    = std::move(log);
     return std::make_unique<LibraryRebuilder>(std::move(opt));
 }
 

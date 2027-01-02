@@ -157,6 +157,30 @@ TEST(SleepBridgeAddressing, AByteStatementDividesEveryAddressAndRefusesAnOddOne)
     EXPECT_FALSE(r.readdress);
 }
 
+TEST(SleepBridgeAddressing, RecordsReadBackKeepTheirOwnMountsAddressing) {
+    TempDir t;
+    BatchStore store(t.path.string());
+    auto log = std::make_shared<FakeLog>();
+    RebuildWorker w(store, kSender, fakeFactory(log));
+    bank(store, statement(R"(,"ccs":false)"));
+    bank(store, batchOf(0, {{512 * 100, sector(100, 0)}, {512 * 101 + 3, sector(101, 1)},
+                            {512 * 102, sector(102, 2)}}));
+    w.step();
+    bank(store, statement(R"(,"ccs":true)"));   // the card was changed for a larger one
+    bank(store, batchOf(3, {{512, sector(512, 3)}}));
+    w.step();
+    ASSERT_EQ(log->lbas, (std::vector<uint32_t>{100, 102, 512}));
+
+    std::vector<uint64_t> seqs;
+    std::vector<uint32_t> lbas;
+    log->starts.at(0).replay(0, 10, [&](uint64_t seq, uint32_t lba, const uint8_t*, bool) {
+        seqs.push_back(seq);
+        lbas.push_back(lba);
+    });
+    EXPECT_EQ(seqs, log->seqs);
+    EXPECT_EQ(lbas, log->lbas);
+}
+
 TEST(SleepBridgeAddressing, ABlockStatementNeverFlips) {
     TempDir t;
     BatchStore store(t.path.string());

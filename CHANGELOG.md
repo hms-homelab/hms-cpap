@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through a Mule & Miner, keeps the Mask sensor on and carries on the same night
   when it is back. A link gone for 15 minutes still ends it. The log says when a
   link fails, why, and when it is back.
+- **Memory no longer grows with every sector a Sleep Bridge sends.** The
+  rebuild kept each one in memory until the bridge's next restart, though
+  batches/ already holds them all. It now reads them back from there in the few
+  cases that need them (a card swapped while the bridge runs, a session held
+  until its card is known).
 
 ## [9.2.3] - 2026-12-29
 

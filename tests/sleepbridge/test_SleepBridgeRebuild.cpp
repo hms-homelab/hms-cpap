@@ -105,6 +105,51 @@ TEST(SleepBridgeRebuild, EveryRecordIsFedOnceAcrossOverlapsAndSteps) {
     EXPECT_EQ(*w.fedThrough(), 5);
 }
 
+// The records are on disk: a rebuilder that needs them again reads them there,
+// exactly as they were fed, and nothing keeps them in memory.
+TEST(SleepBridgeRebuild, BankedRecordsAreReadBackAsTheyWereFed) {
+    TempDir t;
+    BatchStore store(t.path.string());
+    auto log = std::make_shared<FakeLog>();
+    RebuildWorker w(store, kSender, fakeFactory(log));
+    ASSERT_EQ(log->starts.size(), 1u);
+    const auto replay = log->starts[0].replay;
+    ASSERT_TRUE(replay);
+    std::vector<uint64_t>    seqs;
+    std::vector<std::string> data;
+    const auto read = [&](uint64_t from, uint64_t to) {
+        seqs.clear();
+        data.clear();
+        replay(from, to, [&](uint64_t seq, uint32_t, const uint8_t* d, bool) {
+            seqs.push_back(seq);
+            data.emplace_back(reinterpret_cast<const char*>(d), kSectorSize);
+        });
+    };
+    read(0, 100);
+    EXPECT_TRUE(seqs.empty()) << "nothing fed yet";
+
+    bank(store, cardStatement(kCard));
+    bank(store, run(0, 4, 100));    // 0..3
+    w.step();
+    bank(store, run(2, 4, 102));    // 2..5, a resend cut differently
+    bank(store, run(8, 2, 300));    // 8, 9: 6 and 7 are not here yet
+    w.step();
+    bank(store, run(6, 2, 200));    // too late for this rebuild: never fed
+    w.step();
+    const std::vector<uint64_t> fed{0, 1, 2, 3, 4, 5, 8, 9};
+    ASSERT_EQ(log->seqs, fed);
+
+    read(0, 100);
+    EXPECT_EQ(seqs, fed) << "each once, in order, the late ones not among them";
+    ASSERT_EQ(data.size(), 8u);
+    EXPECT_EQ(data[3], sector(103, 3));
+    EXPECT_EQ(data[4], sector(104, 4));
+    read(3, 8);
+    EXPECT_EQ(seqs, (std::vector<uint64_t>{3, 4, 5, 8}));
+    read(6, 7);
+    EXPECT_TRUE(seqs.empty());
+}
+
 TEST(SleepBridgeRebuild, OnlyWhatTheLookReturnsIsWritten) {
     TempDir t;
     BatchStore store(t.path.string());

@@ -403,13 +403,15 @@ TEST(SleepBridgeLinked, ABootSectorOfAnotherCardWinsOverTheLearn) {
 // places. For looking into a report; skipped unless
 // HMS_SLEEPBRIDGE_REPLAY_ROOT names a data root holding <bridge>/batches/ and
 // HMS_SLEEPBRIDGE_REPLAY_BRIDGE the bridge. The files are written into that
-// root, so point it at a copy.
+// root, so point it at a copy. HMS_SLEEPBRIDGE_REPLAY_KEEP=1 keeps every record
+// in memory instead of reading it back from batches/: the files must be the same.
 TEST(SleepBridgeLinked, ReplaysABridgeFolder) {
     const char* root   = std::getenv("HMS_SLEEPBRIDGE_REPLAY_ROOT");
     const char* bridge = std::getenv("HMS_SLEEPBRIDGE_REPLAY_BRIDGE");
     if (!root || !bridge) GTEST_SKIP() << "no bridge folder to replay";
     BatchStore    store(root);
-    RebuildWorker w(store, bridge, [](const RebuildStart& start) {
+    RebuildWorker w(store, bridge, [](RebuildStart start) {
+        if (std::getenv("HMS_SLEEPBRIDGE_REPLAY_KEEP")) start.replay = nullptr;
         return makeRebuilder(start, [](const std::string& line) { std::cout << "  component: " << line << "\n"; });
     });
     ASSERT_TRUE(w.ready());

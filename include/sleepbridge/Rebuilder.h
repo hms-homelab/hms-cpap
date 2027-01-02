@@ -185,6 +185,12 @@ public:
 struct RebuildStart {
     RebuildGeometry geometry;
     std::string     legacy_state;
+    /// Reads banked records back: every record fed with a sequence in
+    /// [from, to], in order, each once, as record() got it (the one going in
+    /// now included). A rebuilder that has it keeps no record in memory to
+    /// feed again. Valid as long as the worker that built the rebuilder.
+    using Record = std::function<void(uint64_t seq, uint32_t lba, const uint8_t* sector512, bool read)>;
+    std::function<void(uint64_t from, uint64_t to, const Record& record)> replay;
 };
 
 /// Builds one bridge's rebuilder from what it starts from. Answers nullptr

@@ -136,7 +136,10 @@ public:
 
 private:
     /// False when the feed stopped for a readdress (r.readdress set).
-    bool feedBatchFile(const std::string& path, StepReport& r);
+    bool feedBatchFile(const std::string& path, const std::string& name, StepReport& r);
+    /// RebuildStart::replay: the records fed from `from` to `to`, read again
+    /// from batches/ and addressed as they were the first time.
+    void replay(uint64_t from, uint64_t to, const RebuildStart::Record& record) const;
     /// cpapdash-coyote SDD-019: a card statement banked ahead of `at` begins a
     /// mount; its addressing is what the statement says, else what this bank
     /// proved before (batches/addressing.json), else unknown.
@@ -160,6 +163,15 @@ private:
     std::string                 sender_;
     std::unique_ptr<IRebuilder> rebuilder_;
     std::set<std::string>       fed_files_;
+    /// What each banked file put into the stream, in feed order: the sequences
+    /// fed from it. One small row per file; the records stay on disk.
+    struct Fed {
+        int64_t            first{0}, last{0};
+        const std::string* name{nullptr};   // in fed_files_
+    };
+    std::vector<Fed>            fed_;
+    /// The addressing of each mount, by the first sequence fed in it.
+    std::map<int64_t, addressing::Mode> modes_;
     bool                        first_step_{true};
     std::optional<int64_t>      fed_through_;
     RebuildGeometry             geometry_;

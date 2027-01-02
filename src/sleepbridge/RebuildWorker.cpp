@@ -158,6 +158,9 @@ RebuildWorker::RebuildWorker(BatchStore& store, std::string sender, const Rebuil
     // A build before the geometry file kept the rebuild's opaque state; read
     // once, replaced by the file after the next look.
     if (!start.geometry.valid()) readAll(bdir / "rebuild.state", start.legacy_state);
+    start.replay = [this](uint64_t from, uint64_t to, const RebuildStart::Record& record) {
+        replay(from, to, record);
+    };
     if (factory) rebuilder_ = factory(start);
     if (rebuilder_) {
         loadLearned();
@@ -384,7 +387,37 @@ void RebuildWorker::applyLearned(int64_t seq, StepReport& r) {
               << std::endl;
 }
 
-bool RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
+void RebuildWorker::replay(uint64_t from, uint64_t to, const RebuildStart::Record& record) const {
+    const fs::path bdir = store_.batchesDir(sender_);
+    const auto lo = static_cast<int64_t>(from);
+    const auto hi = static_cast<int64_t>(to);
+    auto it = std::lower_bound(fed_.begin(), fed_.end(), lo,
+                               [](const Fed& f, int64_t seq) { return f.last < seq; });
+    for (size_t k = static_cast<size_t>(it - fed_.begin()); k < fed_.size() && fed_[k].first <= hi; ++k) {
+        const Fed   f = fed_[k];
+        std::string bytes;
+        Batch       b;
+        if (!readAll(bdir / *f.name, bytes) ||
+            parseBatch(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), b) !=
+                BatchError::None) {
+            std::cout << "[sleepbridge] " << sender_ << " banked file unreadable when read again, "
+                      << "its records are missing from the rebuild: " << *f.name << std::endl;
+            continue;
+        }
+        for (size_t i = 0; i < b.records.size(); i++) {
+            const auto seq = static_cast<int64_t>(b.first_sequence + i);
+            if (seq < f.first || seq < lo) continue;
+            if (seq > f.last || seq > hi) break;
+            const auto m = modes_.upper_bound(seq);
+            const auto mode = m == modes_.begin() ? addressing::Mode::Unknown : std::prev(m)->second;
+            uint32_t lba = 0;
+            if (!addressing::toBlock(mode, b.records[i].lba, lba)) continue;   // refused then too
+            record(static_cast<uint64_t>(seq), lba, b.records[i].data, b.reads);
+        }
+    }
+}
+
+bool RebuildWorker::feedBatchFile(const std::string& path, const std::string& name, StepReport& r) {
     std::string bytes;
     Batch       b;
     if (!readAll(path, bytes) ||
@@ -396,6 +429,8 @@ bool RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
                   << std::endl;
         return true;
     }
+    const std::string* const kept = &*fed_files_.insert(name).first;
+    bool any = false;
     for (size_t i = 0; i < b.records.size(); i++) {
         const auto seq = static_cast<int64_t>(b.first_sequence + i);
         if (fed_through_ && seq <= *fed_through_) {
@@ -437,6 +472,10 @@ bool RebuildWorker::feedBatchFile(const std::string& path, StepReport& r) {
         }
         // SDD-061: the card read, just before the first record past its place.
         while (readDue(seq)) applyLearned(seq, r);
+        if (!any) fed_.push_back({seq, seq, kept});
+        any = true;
+        fed_.back().last = seq;
+        if (mount_records_ == 0) modes_[seq] = mode_;
         rebuilder_->record(static_cast<uint64_t>(seq), lba, data, b.reads);
         fed_through_ = seq;
         ++mount_records_;
@@ -496,7 +535,7 @@ StepReport RebuildWorker::step(bool force) {
             } else {
                 ++r.unreadable;
             }
-        } else if (!feedBatchFile(it.path, r)) {
+        } else if (!feedBatchFile(it.path, it.name, r)) {
             // SDD-019 D3: stopped for a readdress; the service starts over.
             r.addressing      = addressing::name(mode_);
             r.refused_records = refused_;
